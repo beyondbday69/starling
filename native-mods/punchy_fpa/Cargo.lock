@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "horizon-mod-punchy-moves"
-version = "1.0.9"
+name = "punchy_fpa"
+version = "3.2.0"
