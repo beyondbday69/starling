@@ -1,5 +1,5 @@
-//! Pure-Rust runtime port of Punchy First Person Animations (`punchy-fpa` 3.2b)
-//! targeting Horizon's `horizon-mixins` (`native-mods/punchy_fpa/`) layer.
+// Pure-Rust runtime port of Punchy First Person Animations (`punchy-fpa` 3.2b)
+// targeting Horizon's `horizon-mixins` (`native-mods/punchy_fpa/`) layer.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
