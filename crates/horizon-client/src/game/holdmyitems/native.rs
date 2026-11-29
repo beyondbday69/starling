@@ -154,7 +154,7 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
 fn to_punchy_use_kind(kind: UseKind) -> punchy::PunchyUseKind {
     match kind {
         UseKind::None => punchy::PunchyUseKind::None,
-        UseKind::Food => punchy::PunchyUseKind::Food,
+        UseKind::Eat => punchy::PunchyUseKind::Food,
         UseKind::Drink => punchy::PunchyUseKind::Drink,
         UseKind::Bow => punchy::PunchyUseKind::Bow,
         UseKind::Crossbow => punchy::PunchyUseKind::Crossbow,
@@ -841,7 +841,7 @@ impl Game<'_> {
                         arm_pose: Mat4f(p_out.arm_pose),
                         item_pose: Mat4f(p_out.item_pose),
                         render_as_3d_block: cfg.block_render_3d
-                            && this_flags.is_block_3d(&s.hmi.overrides),
+                            && this_flags.should_render_as_block(&s.hmi.overrides),
                         render_arm: p_out.render_arm,
                         effective_empty: p_out.effective_empty,
                         animator: ModelPartAnimator::default(),
