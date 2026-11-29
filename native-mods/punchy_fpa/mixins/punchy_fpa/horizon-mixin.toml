@@ -88,7 +88,7 @@ bindings = [
 [[injection]]
 id = "hand"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::Game<'_>::native_render_hand_pose"
+target = "horizon_client::game::livingmotion::Game<'_>::livingmotion_hand_pose"
 helper = "h_hand.rs"
 bindings = [
   { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
