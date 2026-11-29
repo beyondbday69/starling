@@ -203,7 +203,7 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
                         bindings.actions,
                         bindings.items,
                         bindings.speeds,
-                        bindings.disabled,
+                        bindings.disabled.into_iter().collect(),
                     );
                 }
                 Err(err) => eprintln!("Custom bindings parse error: {err}"),
