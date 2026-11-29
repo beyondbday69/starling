@@ -1,6 +1,6 @@
 [mod]
 id = "holdmyitems"
-version = "5.2.0"
+version = "5.2.2"
 priority = 100
 
 # Pinned to Horizon Nightly 2026-11-01 (c9d474dd9116e84c243f8992d75c11314df56f06,
@@ -19,6 +19,12 @@ id = "native"
 file = "crates/horizon-client/src/game.rs"
 name = "holdmyitems_native"
 source = "native.rs"
+
+[[module]]
+id = "punchy"
+file = "crates/horizon-client/src/game.rs"
+name = "holdmyitems_punchy"
+source = "punchy.rs"
 
 # Names the other built-in features this bundle asks for (sound physics, camera
 # overhaul). No injection: the client reads the feature ids out of the sources.
