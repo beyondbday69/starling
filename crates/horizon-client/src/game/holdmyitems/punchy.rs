@@ -1349,6 +1349,19 @@ pub mod clip {
             let max_key = Self::time_key(time);
             self.timeline_effects.range(..=max_key).any(|(_, l)| l.iter().any(|e| e == effect))
         }
+        pub fn last_effect_time(&self, effect: &str, time: f32) -> Option<f32> {
+            let max_key = Self::time_key(time);
+            let mut found = None;
+            for (k, list) in self.timeline_effects.range(..=max_key) {
+                if list.iter().any(|e| e == effect) {
+                    found = Some((*k as f32) / 10000.0);
+                }
+            }
+            if found.is_none() && self.effects.contains(effect) {
+                found = Some(0.0);
+            }
+            found
+        }
         pub fn active_effects_at(&self, time: f32) -> Vec<String> {
             let mut out: Vec<String> = self.effects.iter().cloned().collect();
             for (_, list) in self.timeline_effects.range(..=Self::time_key(time)) {
@@ -1665,6 +1678,15 @@ pub mod pose {
     }
 
     impl Sample {
+        pub fn mirrored_x(&self) -> Self {
+            Self {
+                pos: Vec3::new(-self.pos.x, self.pos.y, self.pos.z),
+                rot: Quat::new(self.rot.x, -self.rot.y, -self.rot.z, self.rot.w),
+                scl: self.scl,
+                rot_euler_v2: self.rot_euler_v2.map(|e| Vec3::new(e.x, -e.y, -e.z)),
+            }
+        }
+
         pub fn blend(&self, to: &Self, t: f32) -> Self {
             let t = t.clamp(0.0, 1.0);
             Self {
@@ -1873,6 +1895,104 @@ pub mod pose {
             } else {
                 None
             }
+        }
+
+        pub fn resolve_bone_arm(bone_name: &str) -> Option<Arm> {
+            let is_l = bone_name.starts_with("left_") || bone_name.ends_with("_left");
+            let is_r = bone_name.starts_with("right_") || bone_name.ends_with("_right");
+            match (is_l, is_r) {
+                (true, false) => Some(Arm::Left),
+                (false, true) => Some(Arm::Right),
+                _ => None,
+            }
+        }
+
+        pub fn opposite_bone_name(bone_name: &str) -> String {
+            if let Some(rest) = bone_name.strip_prefix("left_") {
+                format!("right_{rest}")
+            } else if let Some(rest) = bone_name.strip_prefix("right_") {
+                format!("left_{rest}")
+            } else if let Some(stem) = bone_name.strip_suffix("_left") {
+                format!("{stem}_right")
+            } else if let Some(stem) = bone_name.strip_suffix("_right") {
+                format!("{stem}_left")
+            } else {
+                bone_name.to_owned()
+            }
+        }
+
+        pub fn is_dual_handed_at(clip: &AnimationClip, time: f32, offhand_has_item: bool) -> bool {
+            if clip.is_effect_active("dual_handed", time) {
+                return true;
+            }
+            let bone_arm_count = clip.tracks.contains_key("right_arm") as u8
+                + clip.tracks.contains_key("left_arm") as u8;
+            if bone_arm_count < 2 {
+                return false;
+            }
+            if !offhand_has_item {
+                return true;
+            }
+            let start_t = clip
+                .last_effect_time("start_here_if_off_hand_item", time)
+                .or_else(|| clip.last_effect_time("start_if_offhand_item", time));
+            let stop_t = clip.last_effect_time("stop_if_offhand_item", time);
+            match (start_t, stop_t) {
+                (None, None) => true,
+                (None, Some(_)) => false,
+                (Some(_), None) => true,
+                (Some(s), Some(e)) => s > e,
+            }
+        }
+
+        /// Samples `bone_name` respecting arm ownership (`active_arm`), conditional offhand timeline
+        /// effects (`dual_handed` / `stop_if_offhand_item` / `start_if_offhand_item`), and X-mirroring
+        /// when retargeting single-sided clips onto the opposite arm.
+        pub fn sample_bone_for_arm(
+            &self,
+            bone_name: &str,
+            target_arm: Arm,
+            offhand_has_item: bool,
+            partial: f32,
+        ) -> Option<Sample> {
+            let clip = if self.is_playing {
+                self.current_clip.as_ref()?
+            } else if self.blend_remaining > 0.0 {
+                return self
+                    .sample_bone(bone_name, partial)
+                    .or_else(|| {
+                        let opp = Self::opposite_bone_name(bone_name);
+                        if opp != bone_name && Some(target_arm) == self.active_arm {
+                            self.sample_bone(&opp, partial).map(|s| s.mirrored_x())
+                        } else {
+                            None
+                        }
+                    });
+            } else {
+                return None;
+            };
+
+            let p = partial.clamp(0.0, 1.0);
+            let t = math::lerp(self.prev_time, self.current_time, p);
+            let bone_arm = Self::resolve_bone_arm(bone_name);
+            if let (Some(owner), Some(b_arm)) = (self.active_arm, bone_arm) {
+                if owner != b_arm && !Self::is_dual_handed_at(clip, t, offhand_has_item) {
+                    return None;
+                }
+            }
+
+            if clip.tracks.contains_key(bone_name) {
+                return self.sample_bone(bone_name, partial);
+            }
+
+            // Mirror single-sided animation tracks onto the active arm if authored on the opposite side
+            if self.active_arm == Some(target_arm) {
+                let opp = Self::opposite_bone_name(bone_name);
+                if opp != bone_name && clip.tracks.contains_key(&opp) {
+                    return self.sample_bone(&opp, partial).map(|s| s.mirrored_x());
+                }
+            }
+            None
         }
 
         fn capture_current(&self, partial: f32) -> HashMap<String, Sample> {
@@ -2403,8 +2523,13 @@ pub struct PunchyEngine {
     pub clips: HashMap<String, clip::AnimationClip>,
     pub geo_rig: clip::GeoRig,
     pub pose_handler: pose::PoseHandler,
+    pub offhand_handler: pose::PoseHandler,
     pub swim_handler: pose::PoseHandler,
     pub camera: camera::CameraAnimState,
+    pub custom_actions: HashMap<String, String>,
+    pub custom_item_actions: HashMap<String, HashMap<String, String>>,
+    pub custom_speeds: HashMap<String, f32>,
+    pub disabled_clips: std::collections::HashSet<String>,
     locomotion: LocomotionState,
     pending: Option<PendingIntent>,
     combo_idx: usize,
@@ -2433,8 +2558,13 @@ impl PunchyEngine {
             clips: HashMap::new(),
             geo_rig: clip::GeoRig::default(),
             pose_handler: pose::PoseHandler::default(),
+            offhand_handler: pose::PoseHandler::default(),
             swim_handler: pose::PoseHandler::default(),
             camera: camera::CameraAnimState::default(),
+            custom_actions: HashMap::new(),
+            custom_item_actions: HashMap::new(),
+            custom_speeds: HashMap::new(),
+            disabled_clips: std::collections::HashSet::new(),
             locomotion: LocomotionState::default(),
             pending: None,
             combo_idx: 0,
@@ -2460,6 +2590,79 @@ impl PunchyEngine {
         Ok(self.clips.len())
     }
 
+    /// Merges additional custom `.animation.json` clips into the loaded library (overriding by clip name).
+    pub fn merge_animation_json(&mut self, anim_json: &str) -> Result<usize, String> {
+        let extra = clip::parse_animation_json(anim_json)?;
+        let n = extra.len();
+        for (k, v) in extra {
+            self.clips.insert(k, v);
+        }
+        self.loaded = !self.clips.is_empty();
+        Ok(n)
+    }
+
+    pub fn set_custom_bindings(
+        &mut self,
+        actions: HashMap<String, String>,
+        items: HashMap<String, HashMap<String, String>>,
+        speeds: HashMap<String, f32>,
+        disabled: std::collections::HashSet<String>,
+    ) {
+        self.custom_actions = actions;
+        self.custom_item_actions = items;
+        self.custom_speeds = speeds;
+        self.disabled_clips = disabled;
+    }
+
+    fn resolve_bound_clip(&self, action: &str, item_id: &str) -> Option<String> {
+        let act = action.to_ascii_lowercase();
+        let item_lc = item_id.to_ascii_lowercase();
+        if let Some(m) = self.custom_item_actions.get(&item_lc) {
+            if let Some(c) = m.get(&act) {
+                if !self.disabled_clips.contains(c) && self.clips.contains_key(c) {
+                    return Some(c.clone());
+                }
+            }
+        }
+        if let Some(c) = self.custom_actions.get(&act) {
+            if !self.disabled_clips.contains(c) && self.clips.contains_key(c) {
+                return Some(c.clone());
+            }
+        }
+        None
+    }
+
+    fn clip_speed(&self, clip_name: &str) -> f32 {
+        self.custom_speeds.get(clip_name).copied().unwrap_or(1.0).clamp(0.1, 10.0)
+    }
+
+    /// Plays any loaded clip by exact name on Main or Off hand (great for `/hmi anim play <clip>`).
+    pub fn play_clip_by_name(
+        &mut self,
+        name: &str,
+        main_hand: bool,
+        main_hand_right: bool,
+        looping: bool,
+    ) -> bool {
+        let Some(c) = self.clips.get(name).cloned() else {
+            return false;
+        };
+        let main = if main_hand_right { pose::Arm::Right } else { pose::Arm::Left };
+        let arm = if main_hand { main } else { main.opposite() };
+        let spd = self.clip_speed(name);
+        let handler = if main_hand { &mut self.pose_handler } else { &mut self.offhand_handler };
+        handler.active_arm = Some(arm);
+        handler.force_loop = looping || c.is_loop();
+        handler.play(c, spd, false, false);
+        true
+    }
+
+    pub fn stop_all_clips(&mut self, partial: f32) {
+        self.pose_handler.stop_with_blend_out(partial);
+        self.offhand_handler.stop_with_blend_out(partial);
+        self.swim_handler.stop_with_blend_out(partial);
+    }
+
     fn request(&mut self, intent: PendingIntent) {
         let take = match &self.pending {
             None => true,
@@ -2481,7 +2684,9 @@ impl PunchyEngine {
         let low = item_id.to_ascii_lowercase();
         let arm = self.arm_for(snap, main_hand);
 
-        let clip_name = if low.contains("mace") && self.clips.contains_key("attack_mace") {
+        let clip_name = if let Some(bound) = self.resolve_bound_clip(if main_hand { "attack" } else { "offhand_swing" }, item_id) {
+            bound
+        } else if low.contains("mace") && self.clips.contains_key("attack_mace") {
             "attack_mace".to_string()
         } else if low.contains("trident") && self.clips.contains_key("attack_trident") {
             "attack_trident".to_string()
@@ -2495,7 +2700,10 @@ impl PunchyEngine {
             }
         } else {
             let pool = ["attack_1", "attack_2", "attack_3", "attack_4", "attack_5"];
-            let avail: Vec<&str> = pool.into_iter().filter(|n| self.clips.contains_key(*n)).collect();
+            let avail: Vec<&str> = pool
+                .into_iter()
+                .filter(|n| self.clips.contains_key(*n) && !self.disabled_clips.contains(*n))
+                .collect();
             if avail.is_empty() {
                 "attack".to_string()
             } else {
@@ -2506,9 +2714,15 @@ impl PunchyEngine {
         };
 
         if let Some(c) = self.clips.get(&clip_name).cloned() {
-            self.pose_handler.active_arm = Some(arm);
-            self.pose_handler.force_loop = false;
-            self.pose_handler.play(c, 1.0, false, false);
+            let spd = self.clip_speed(&clip_name);
+            let handler = if main_hand {
+                &mut self.pose_handler
+            } else {
+                &mut self.offhand_handler
+            };
+            handler.active_arm = Some(arm);
+            handler.force_loop = false;
+            handler.play(c, spd, false, false);
         }
     }
 
@@ -2582,14 +2796,17 @@ impl PunchyEngine {
         self.was_mining = snap.block_breaking;
 
         // 2. Use item state machine (bow, crossbow, shield, eat, drink, trident, spear, horn)
+        //    One-handed offhand uses (`use_shield`, offhand `eat_loop`, etc.) route to `offhand_handler`
+        //    so main-hand swings/mining stay completely independent from offhand actions.
         let use_kind = if snap.active_main_hand { snap.main_use_kind } else { snap.off_use_kind };
         if snap.using_item && !matches!(use_kind, PunchyUseKind::None | PunchyUseKind::Spyglass) {
             let use_arm = self.arm_for(snap, snap.active_main_hand);
             let is_right = use_arm == pose::Arm::Right;
-            let (source, cname, hold, looping) = match use_kind {
+            let two_handed = matches!(use_kind, PunchyUseKind::Bow | PunchyUseKind::Crossbow);
+            let (source, default_cname, hold, looping) = match use_kind {
                 PunchyUseKind::Bow => (IntentSource::TwoHandedUse, if is_right { "use_bow_right" } else { "use_bow_left" }, true, false),
                 PunchyUseKind::Crossbow => (IntentSource::TwoHandedUse, if is_right { "use_crossbow_right" } else { "use_crossbow_left" }, true, false),
-                PunchyUseKind::Block => (IntentSource::SustainedUse, "use_shield", true, false),
+                PunchyUseKind::Block => (IntentSource::SustainedUse, if is_right { "use_shield_right" } else { "use_shield_left" }, true, false),
                 PunchyUseKind::Trident => (IntentSource::SustainedUse, "use_trident", true, false),
                 PunchyUseKind::Spear => (IntentSource::SustainedUse, "use_spear_pose_1", true, false),
                 PunchyUseKind::Food => (IntentSource::SustainedUse, "eat_loop", false, true),
@@ -2597,25 +2814,47 @@ impl PunchyEngine {
                 PunchyUseKind::TootHorn => (IntentSource::SustainedUse, "use_horn", true, false),
                 PunchyUseKind::Brush | PunchyUseKind::None | PunchyUseKind::Spyglass => (IntentSource::SustainedUse, "interact", false, true),
             };
-            if (!self.was_using || self.last_use_kind != use_kind || self.last_use_main != snap.active_main_hand)
-                && self.clips.contains_key(cname)
-            {
-                self.request(PendingIntent {
-                    source,
-                    clip_name: cname.to_string(),
-                    arm: Some(use_arm),
-                    speed_multiplier: 1.0,
-                    skip_blend_in: false,
-                    hold,
-                    looping,
-                    blend_from_current: true,
+            let active_item = if snap.active_main_hand { &snap.main_item_id } else { &snap.off_item_id };
+            let resolved = self
+                .resolve_bound_clip("use", active_item)
+                .unwrap_or_else(|| {
+                    if self.clips.contains_key(default_cname) {
+                        default_cname.to_string()
+                    } else if use_kind == PunchyUseKind::Block && self.clips.contains_key("use_shield") {
+                        "use_shield".to_string()
+                    } else {
+                        default_cname.to_string()
+                    }
                 });
+            if (!self.was_using || self.last_use_kind != use_kind || self.last_use_main != snap.active_main_hand)
+                && self.clips.contains_key(&resolved)
+            {
+                if !snap.active_main_hand && !two_handed {
+                    if let Some(c) = self.clips.get(&resolved).cloned() {
+                        let spd = self.clip_speed(&resolved);
+                        self.offhand_handler.active_arm = Some(use_arm);
+                        self.offhand_handler.force_loop = looping;
+                        self.offhand_handler.play_with_blend_from_current(c, spd, hold, partial);
+                    }
+                } else {
+                    self.request(PendingIntent {
+                        source,
+                        clip_name: resolved,
+                        arm: Some(use_arm),
+                        speed_multiplier: 1.0,
+                        skip_blend_in: false,
+                        hold,
+                        looping,
+                        blend_from_current: true,
+                    });
+                }
             }
             self.was_using = true;
             self.last_use_kind = use_kind;
             self.last_use_main = snap.active_main_hand;
         } else if self.was_using {
             let use_arm = self.arm_for(snap, self.last_use_main);
+            let two_handed = matches!(self.last_use_kind, PunchyUseKind::Bow | PunchyUseKind::Crossbow);
             let rel = match self.last_use_kind {
                 PunchyUseKind::Bow => Some(if use_arm == pose::Arm::Right { "use_bow_shoot_right" } else { "use_bow_shoot_left" }),
                 PunchyUseKind::Crossbow => Some("use_crossbow_shot"),
@@ -2624,7 +2863,15 @@ impl PunchyEngine {
                 PunchyUseKind::Drink => Some("drink_end"),
                 _ => None,
             };
-            if let Some(rc) = rel.filter(|n| self.clips.contains_key(*n)) {
+            if !self.last_use_main && !two_handed {
+                if let Some(c) = rel.and_then(|n| self.clips.get(n).cloned()) {
+                    self.offhand_handler.active_arm = Some(use_arm);
+                    self.offhand_handler.force_loop = false;
+                    self.offhand_handler.play(c, 1.0, true, false);
+                } else {
+                    self.offhand_handler.stop_with_blend_out(partial);
+                }
+            } else if let Some(rc) = rel.filter(|n| self.clips.contains_key(*n)) {
                 self.request(PendingIntent {
                     source: IntentSource::SustainedUse,
                     clip_name: rc.to_string(),
@@ -2651,7 +2898,7 @@ impl PunchyEngine {
             self.last_use_kind = PunchyUseKind::None;
         }
 
-        // 3. Hand equip (`hand_in` / `hand_out`)
+        // 3. Hand equip (`hand_in` / `hand_out`, split across mainhand and offhand)
         if !self.equip_init {
             self.equip_init = true;
             self.last_main_id = snap.main_item_id.clone();
@@ -2679,28 +2926,22 @@ impl PunchyEngine {
             } else if off_changed && !snap.using_item {
                 let empty = snap.off_item_id.is_empty() || snap.off_item_id == "minecraft:air";
                 let cn = if empty { "hand_out" } else { "hand_in" };
-                if self.clips.contains_key(cn) {
-                    self.request(PendingIntent {
-                        source: IntentSource::Equip,
-                        clip_name: cn.to_string(),
-                        arm: Some(self.arm_for(snap, false)),
-                        speed_multiplier: 1.0,
-                        skip_blend_in: false,
-                        hold: false,
-                        looping: false,
-                        blend_from_current: false,
-                    });
+                if let Some(c) = self.clips.get(cn).cloned() {
+                    let off_arm = self.arm_for(snap, false);
+                    self.offhand_handler.active_arm = Some(off_arm);
+                    self.offhand_handler.force_loop = false;
+                    self.offhand_handler.play(c, 1.0, false, false);
                 }
             }
         }
 
-        // 4. Inspect key
+        // 4. Inspect key (checks custom binding first)
         let inspect_edge = snap.inspect_held && !self.was_inspect;
         self.was_inspect = snap.inspect_held;
         if inspect_edge {
             let low = snap.main_item_id.to_ascii_lowercase();
             let is_left = main_arm == pose::Arm::Left;
-            let cn = if low.ends_with("_sword") {
+            let default_cn = if low.ends_with("_sword") {
                 if is_left { "sword_inspect_rework_left" } else { "sword_inspect_rework_right" }
             } else if low.ends_with("_pickaxe") {
                 if is_left { "new_inspect_pickaxe_left" } else { "new_inspect_pickaxe_right" }
@@ -2711,10 +2952,13 @@ impl PunchyEngine {
             } else {
                 "new_inspect_right"
             };
-            if self.clips.contains_key(cn) {
+            let cn = self
+                .resolve_bound_clip("inspect", &snap.main_item_id)
+                .unwrap_or_else(|| default_cn.to_string());
+            if self.clips.contains_key(&cn) {
                 self.request(PendingIntent {
                     source: IntentSource::ActionVariation,
-                    clip_name: cn.to_string(),
+                    clip_name: cn,
                     arm: Some(main_arm),
                     speed_multiplier: 1.0,
                     skip_blend_in: false,
@@ -2746,22 +2990,26 @@ impl PunchyEngine {
             if intent.source == IntentSource::SafetyStop && intent.clip_name.is_empty() {
                 self.pose_handler.stop_with_blend_out(partial);
             } else if let Some(c) = self.clips.get(&intent.clip_name).cloned() {
+                let spd = (intent.speed_multiplier * self.clip_speed(&intent.clip_name)).max(0.05);
                 self.pose_handler.active_arm = intent.arm;
                 self.pose_handler.force_loop = intent.looping;
                 if intent.blend_from_current {
-                    self.pose_handler.play_with_blend_from_current(c, intent.speed_multiplier, intent.hold, partial);
+                    self.pose_handler.play_with_blend_from_current(c, spd, intent.hold, partial);
                 } else {
-                    self.pose_handler.play(c, intent.speed_multiplier, intent.skip_blend_in, intent.hold);
+                    self.pose_handler.play(c, spd, intent.skip_blend_in, intent.hold);
                 }
             }
         }
 
         self.pose_handler.step(dt, cfg.animation_speed);
+        self.offhand_handler.step(dt, cfg.animation_speed);
         self.swim_handler.step(dt, cfg.animation_speed);
         self.locomotion.step(dt, snap, cfg);
 
         let cam_bone = self.geo_rig.bones.get("camera");
         let cam_sample = self.pose_handler.sample_bone("camera", partial)
+            .or_else(|| self.pose_handler.sample_bone("camera_animation", partial))
+            .or_else(|| self.offhand_handler.sample_bone("camera", partial))
             .or_else(|| self.swim_handler.sample_bone("camera", partial));
         let cam_mat = match (cam_bone, cam_sample) {
             (Some(b), Some(s)) => Some(s.to_local_matrix(b)),
@@ -2782,6 +3030,26 @@ impl PunchyEngine {
         )
     }
 
+    fn sample_split_bone(
+        &self,
+        bone_name: &str,
+        main_hand: bool,
+        arm: pose::Arm,
+        offhand_has_item: bool,
+        partial: f32,
+    ) -> Option<pose::Sample> {
+        if main_hand {
+            self.pose_handler
+                .sample_bone_for_arm(bone_name, arm, offhand_has_item, partial)
+                .or_else(|| self.swim_handler.sample_bone_for_arm(bone_name, arm, offhand_has_item, partial))
+        } else {
+            self.offhand_handler
+                .sample_bone_for_arm(bone_name, arm, offhand_has_item, partial)
+                .or_else(|| self.pose_handler.sample_bone_for_arm(bone_name, arm, offhand_has_item, partial))
+                .or_else(|| self.swim_handler.sample_bone_for_arm(bone_name, arm, offhand_has_item, partial))
+        }
+    }
+
     pub fn evaluate_hand(
         &self,
         main_hand: bool,
@@ -2795,23 +3063,28 @@ impl PunchyEngine {
         let l = if right_arm { 1.0f32 } else { -1.0f32 };
         let arm = if right_arm { pose::Arm::Right } else { pose::Arm::Left };
         let is_empty = item_id.is_empty() || item_id == "minecraft:air";
+        let offhand_has_item = !snap.off_item_id.is_empty() && snap.off_item_id != "minecraft:air";
         let active_other = snap.using_item && (snap.active_main_hand != main_hand);
         let hide_for_other_use = active_other
             && matches!(other_use_kind, PunchyUseKind::Spyglass | PunchyUseKind::Bow | PunchyUseKind::Crossbow);
 
+        let arm_bone_name = if right_arm { "right_arm" } else { "left_arm" };
+        let item_bone_name = if right_arm { "item_right" } else { "item_left" };
+        let grip_bone_name = if right_arm { "itemgrip_right" } else { "itemgrip_left" };
+
+        let arm_sample = self.sample_split_bone(arm_bone_name, main_hand, arm, offhand_has_item, partial);
+        let item_sample = self.sample_split_bone(item_bone_name, main_hand, arm, offhand_has_item, partial);
+        let grip_sample = self.sample_split_bone(grip_bone_name, main_hand, arm, offhand_has_item, partial);
+        let body_sample = self.sample_split_bone("body", main_hand, arm, offhand_has_item, partial);
+
         let render_arm = if !main_hand && is_empty {
-            cfg.show_empty_offhand || self.pose_handler.is_playing || self.swim_handler.is_playing
+            cfg.show_empty_offhand
+                || arm_sample.is_some()
+                || self.offhand_handler.is_playing
+                || self.swim_handler.is_playing
         } else {
             true
         };
-
-        let arm_bone_name = if right_arm { "right_arm" } else { "left_arm" };
-        let grip_bone_name = if right_arm { "itemgrip_right" } else { "itemgrip_left" };
-
-        let arm_sample = self.pose_handler.sample_bone(arm_bone_name, partial)
-            .or_else(|| self.swim_handler.sample_bone(arm_bone_name, partial));
-        let grip_sample = self.pose_handler.sample_bone(grip_bone_name, partial)
-            .or_else(|| self.swim_handler.sample_bone(grip_bone_name, partial));
 
         // Base view-space scene pose matching Horizon's hand frame
         let mut scene = math::Mat4::IDENTITY
@@ -2820,6 +3093,10 @@ impl PunchyEngine {
             scene = scene.translate(math::Vec3::new(0.0, -0.35, 0.04));
         } else {
             scene = scene.translate(math::Vec3::new(0.0, 0.0, -0.08));
+        }
+
+        if let Some(bs) = body_sample {
+            scene = scene.translate(bs.pos.mul(0.0625)).rotate_quat(bs.rot);
         }
 
         // Apply Bedrock arm bone delta in view-space (1/16 scale)
@@ -2842,11 +3119,14 @@ impl PunchyEngine {
                 .scale(math::Vec3::splat(0.9));
         }
 
-        // Item grip pose
+        // Item + grip pose
         let mut item_mat = scene
             .translate(math::Vec3::new(0.5 * l, -0.15, -0.85))
             .rotate_x(15.0 * math::DEG_TO_RAD)
             .scale(math::Vec3::splat(0.9));
+        if let Some(is) = item_sample {
+            item_mat = item_mat.translate(is.pos.mul(0.0625)).rotate_quat(is.rot).scale(is.scl);
+        }
         if let Some(gs) = grip_sample {
             item_mat = item_mat.translate(gs.pos.mul(0.0625)).rotate_quat(gs.rot).scale(gs.scl);
         }
@@ -2864,17 +3144,34 @@ impl PunchyEngine {
     // ========================================================================
 
     pub fn active_clip_label(&self) -> String {
-        if self.pose_handler.is_playing {
-            if let Some(c) = &self.pose_handler.current_clip {
-                return format!("{} ({:.2}s/{:.2}s)", c.name, self.pose_handler.current_time, c.length);
+        let main = if self.pose_handler.is_playing {
+            self.pose_handler.current_clip.as_ref().map(|c| {
+                format!("{} ({:.2}s/{:.2}s)", c.name, self.pose_handler.current_time, c.length)
+            })
+        } else {
+            None
+        };
+        let off = if self.offhand_handler.is_playing {
+            self.offhand_handler
+                .current_clip
+                .as_ref()
+                .map(|c| format!("off:{}", c.name))
+        } else {
+            None
+        };
+        match (main, off) {
+            (Some(m), Some(o)) => format!("{m} | {o}"),
+            (Some(m), None) => m,
+            (None, Some(o)) => o,
+            (None, None) => {
+                if self.swim_handler.is_playing
+                    && let Some(c) = &self.swim_handler.current_clip
+                {
+                    return format!("swim: {}", c.name);
+                }
+                "procedural-idle".to_string()
             }
         }
-        if self.swim_handler.is_playing {
-            if let Some(c) = &self.swim_handler.current_clip {
-                return format!("swim: {}", c.name);
-            }
-        }
-        "procedural-idle".to_string()
     }
 }
 
@@ -2899,30 +3196,41 @@ mod tests {
     }
 
     #[test]
-    fn swing_and_evaluate_hand_produces_valid_pose() {
-        let data_dir = Path::new("mixins/holdmyitems/data");
-        if !data_dir.join("player.animation.json").is_file() {
-            return;
-        }
-        let anim = std::fs::read_to_string(data_dir.join("player.animation.json")).unwrap();
-        let geo = std::fs::read_to_string(data_dir.join("player.geo.json")).unwrap();
+    fn swing_and_dual_hand_split_and_mirror_work() {
+        let custom = r#"{
+          "format_version": "1.8.0",
+          "animations": {
+            "custom_slash": {
+              "animation_length": 0.5,
+              "timeline": { "0.0": ["stop_if_offhand_item;"] },
+              "bones": {
+                "right_arm": { "rotation": [15, 25, -10] },
+                "left_arm": { "rotation": [-40, 0, 0] }
+              }
+            },
+            "shield_raise": {
+              "animation_length": 0.3,
+              "loop": "hold_on_last_frame",
+              "bones": {
+                "left_arm": { "rotation": [20, 30, 0] }
+              }
+            }
+          }
+        }"#;
         let mut engine = PunchyEngine::new();
-        engine.load_assets(&anim, &geo).unwrap();
+        engine.clips = clip::parse_animation_json(custom).unwrap();
+        engine.loaded = true;
 
-        let snap = PunchySnapshot {
-            main_hand_right: true,
-            on_ground: true,
-            main_item_id: "minecraft:diamond_sword".to_string(),
-            off_item_id: "minecraft:air".to_string(),
-            ..Default::default()
-        };
-        let cfg = PunchySettings::default();
-        engine.on_swing(true, &snap, false);
-        assert!(engine.pose_handler.is_playing);
-        engine.step_frame(0.05, 0.5, &snap, &cfg);
-        let out = engine.evaluate_hand(true, true, "minecraft:diamond_sword", PunchyUseKind::None, 0.5, &snap, &cfg);
-        assert!(out.render_arm);
-        assert!(!out.effective_empty);
-        assert_ne!(out.arm_pose, math::Mat4::IDENTITY.m);
+        // With an offhand shield held, main hand `custom_slash` (`stop_if_offhand_item`) must NOT
+        // sample `left_arm` from `custom_slash`, while `shield_raise` plays independently on offhand.
+        assert!(engine.play_clip_by_name("custom_slash", true, true, false));
+        assert!(engine.play_clip_by_name("shield_raise", false, true, true));
+
+        let right_sample = engine.pose_handler.sample_bone_for_arm("right_arm", pose::Arm::Right, true, 0.0);
+        let suppressed_left = engine.pose_handler.sample_bone_for_arm("left_arm", pose::Arm::Left, true, 0.0);
+        let offhand_left = engine.offhand_handler.sample_bone_for_arm("left_arm", pose::Arm::Left, true, 0.0);
+        assert!(right_sample.is_some());
+        assert!(suppressed_left.is_none());
+        assert!(offhand_left.is_some());
     }
 }

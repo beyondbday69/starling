@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 pub const ID: &str = "holdmyitems";
-pub const TITLE: &str = "Hold My Items 5.2.2 + Punchy!";
+pub const TITLE: &str = "Hold My Items 5.2.3 + Punchy!";
 pub const DESCRIPTION: &str =
     "First-person hand & item physics, 3D block/item poses, Punchy! FPA animation engine toggle, and custom tabbed UI.";
 pub const CONFIG_FILE: &str = "config.json";

@@ -12,6 +12,7 @@ use super::runtime::{
 use crate::block_entity_render::{diffuse_lights, vertex_light};
 use crate::first_person::{self, Hand};
 use crate::game::holdmyitems_punchy as punchy;
+use crate::game::holdmyitems_punchy_loader as punchy_loader;
 use crate::game::maps;
 use crate::game::native_hooks::{NativeColoredLight, NativeMod, NativeShake};
 use crate::game::{Dim, Game, Screen};
@@ -45,6 +46,7 @@ struct State {
     last_partial: f32,
     hmi: HmiState,
     punchy: punchy::PunchyEngine,
+    punchy_catalog: punchy_loader::AnimationCatalog,
     /// Pre-baked local-space map vertices (`Mat4::IDENTITY`) for mainhand/offhand maps,
     /// refreshed each frame in `holdmyitems_frame(&mut self)` so `holdmyitems_render_hands(&self)`
     /// can pose and emit them without needing `&mut self`.
@@ -126,6 +128,7 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
         return;
     }
     state.punchy_loaded = true;
+    state.punchy_catalog.clear();
     let built_dir = game.native_built_data(hmi::ID);
     let data_dir = game.native_data_dir(hmi::ID);
 
@@ -147,6 +150,64 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
     ) {
         if let Err(err) = state.punchy.load_assets(&anim, &geo) {
             eprintln!("Hold My Items Punchy asset load error: {err}");
+        } else {
+            let _ = state.punchy_catalog.ingest_animation_json("bundled:punchy", &anim, false);
+        }
+    }
+
+    // Load custom animation packs (`animations/*.json` and `custom_animations.json`)
+    let mut anim_dirs = vec![data_dir.join("animations")];
+    if let Some(dir) = &built_dir {
+        anim_dirs.push(dir.join("animations"));
+    }
+    for dir in anim_dirs {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            let mut paths: Vec<std::path::PathBuf> = entries
+                .filter_map(|e| e.ok().map(|x| x.path()))
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+                .collect();
+            paths.sort();
+            for path in paths {
+                let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if fname == "custom_bindings.json" {
+                    continue;
+                }
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    if let Err(err) = state.punchy.merge_animation_json(&text) {
+                        eprintln!("Custom animation load error ({fname}): {err}");
+                    } else {
+                        let _ = state.punchy_catalog.ingest_animation_json(fname, &text, true);
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(custom_text) = std::fs::read_to_string(data_dir.join("custom_animations.json")) {
+        if state.punchy.merge_animation_json(&custom_text).is_ok() {
+            let _ = state.punchy_catalog.ingest_animation_json("custom_animations.json", &custom_text, true);
+        }
+    }
+
+    // Load optional `custom_bindings.json` for action / item -> clip overrides
+    for bind_path in [
+        data_dir.join("custom_bindings.json"),
+        data_dir.join("animations").join("custom_bindings.json"),
+    ] {
+        if let Ok(bind_text) = std::fs::read_to_string(&bind_path) {
+            match punchy_loader::parse_custom_bindings_json(&bind_text) {
+                Ok(bindings) => {
+                    state.punchy_catalog.bindings = bindings.clone();
+                    state.punchy.set_custom_bindings(
+                        bindings.actions,
+                        bindings.items,
+                        bindings.speeds,
+                        bindings.disabled,
+                    );
+                }
+                Err(err) => eprintln!("Custom bindings parse error: {err}"),
+            }
         }
     }
 }
@@ -1441,9 +1502,9 @@ impl Game<'_> {
                     format!("Engine: PUNCHY! FPA ({clip_count} clips)")
                 }
             } else if framed {
-                "| Engine: HOLD MY ITEMS 5.2.1 (Classic)".to_owned()
+                "| Engine: HOLD MY ITEMS 5.2.3 (Classic)".to_owned()
             } else {
-                "Engine: HOLD MY ITEMS 5.2.1".to_owned()
+                "Engine: HOLD MY ITEMS 5.2.3".to_owned()
             };
             self.native_text(
                 batch,
@@ -1583,6 +1644,87 @@ impl Game<'_> {
                     if open { "ON" } else { "OFF" }
                 ));
             }
+            "anim" => {
+                let sub2 = parts.next().unwrap_or("stats");
+                let main_hand_right = !self.settings.main_hand_left;
+                match sub2 {
+                    "list" => {
+                        let filter = parts.next().unwrap_or("").to_ascii_lowercase();
+                        let matches: Vec<String> = with_state(|s| {
+                            ensure_punchy_loaded(self, s);
+                            s.punchy_catalog
+                                .clips
+                                .keys()
+                                .filter(|k| filter.is_empty() || k.to_ascii_lowercase().contains(&filter))
+                                .take(15)
+                                .cloned()
+                                .collect()
+                        });
+                        if matches.is_empty() {
+                            self.native_chat("§c[Punchy Loader] No animations matched that filter.");
+                        } else {
+                            self.native_chat(&format!("§6[Punchy Loader] Clips: §f{}", matches.join(", ")));
+                        }
+                    }
+                    "info" => {
+                        let Some(clip_name) = parts.next() else {
+                            self.native_chat("§cUsage: /hmi anim info <clip_name>");
+                            return;
+                        };
+                        let desc = with_state(|s| {
+                            ensure_punchy_loaded(self, s);
+                            s.punchy_catalog.describe_clip(clip_name)
+                        });
+                        match desc {
+                            Some(txt) => self.native_chat(&format!("§6[Punchy Loader] §f{txt}")),
+                            None => self.native_chat(&format!("§c[Punchy Loader] Unknown clip '{clip_name}'.")),
+                        }
+                    }
+                    "play" => {
+                        let Some(clip_name) = parts.next() else {
+                            self.native_chat("§cUsage: /hmi anim play <clip_name> [main|off] [loop]");
+                            return;
+                        };
+                        let arg2 = parts.next().unwrap_or("main");
+                        let arg3 = parts.next().unwrap_or("");
+                        let is_off = arg2.eq_ignore_ascii_case("off") || arg3.eq_ignore_ascii_case("off");
+                        let looping = arg2.eq_ignore_ascii_case("loop") || arg3.eq_ignore_ascii_case("loop");
+                        let ok = with_state(|s| {
+                            ensure_punchy_loaded(self, s);
+                            s.punchy.play_clip_by_name(clip_name, !is_off, main_hand_right, looping)
+                        });
+                        if ok {
+                            self.native_chat(&format!(
+                                "§a[Punchy Loader] Playing '{clip_name}' on {} hand{}.",
+                                if is_off { "OFF" } else { "MAIN" },
+                                if looping { " (loop)" } else { "" }
+                            ));
+                        } else {
+                            self.native_chat(&format!("§c[Punchy Loader] Clip '{clip_name}' not found."));
+                        }
+                    }
+                    "stop" => {
+                        with_state(|s| s.punchy.stop_all_clips(0.0));
+                        self.native_chat("§e[Punchy Loader] Stopped all active clips.");
+                    }
+                    _ => {
+                        let sum = with_state(|s| {
+                            ensure_punchy_loaded(self, s);
+                            s.punchy_catalog.summary()
+                        });
+                        self.native_chat(&format!(
+                            "§6[Punchy Loader] §f{} clips §7| SplitHands: {} | DualHanded: {} | RightOnly: {} | LeftOnly: {} | CustomOverrides: {} | Sources: {} | Cmds: /hmi anim list [q], info <clip>, play <clip> [main|off] [loop], stop",
+                            sum.total_clips,
+                            sum.split_hands,
+                            sum.dual_handed,
+                            sum.right_only,
+                            sum.left_only,
+                            sum.custom_override_count,
+                            sum.sources.join(", "),
+                        ));
+                    }
+                }
+            }
             "inspect" => {
                 let now = with_state(|s| {
                     s.inspect_down = !s.inspect_down;
@@ -1645,8 +1787,8 @@ impl Game<'_> {
             _ => {
                 let cfg = active_config(self).unwrap_or_default();
                 self.native_chat(&format!(
-                    "§b[Hold My Items 5.2.1] §6Mode: {} ({:.2}x) §7| 3D Blocks: {} | Lights: {} | Speed: {}t | Commands: /hmi punchy [on|off|speed], /hmi ui, /hmi reload, /hmi inspect, /hmi outline, /hmi speed <ticks>, /hmi offset <x> <y> <z>, /hmi reset",
-                    if cfg.punchy_mode { "Punchy! FPA" } else { "HMI 5.2.1" },
+                    "§b[Hold My Items 5.2.3] §6Mode: {} ({:.2}x) §7| 3D Blocks: {} | Lights: {} | Speed: {}t | Commands: /hmi punchy [on|off|speed], /hmi ui, /hmi anim [list|info|play|stop], /hmi reload, /hmi inspect, /hmi outline, /hmi speed <ticks>, /hmi offset <x> <y> <z>, /hmi reset",
+                    if cfg.punchy_mode { "Punchy! FPA" } else { "HMI 5.2.3" },
                     cfg.punchy_anim_speed,
                     if cfg.block_render_3d { "ON" } else { "OFF" },
                     if cfg.dynamic_lights { "ON" } else { "OFF" },
