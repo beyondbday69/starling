@@ -1,4 +1,3 @@
-#[allow(clippy::too_many_arguments)]
 fn punchy_fpa_hand(
     game: &crate::game::Game<'_>,
     hand: horizon_client::first_person::Hand,
