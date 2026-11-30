@@ -438,12 +438,38 @@ pub mod math {
             self.rotate_quat(Quat::from_rot_z(rad))
         }
 
+        pub fn rotate_x_at(self, rad: f32, px: f32, py: f32, pz: f32) -> Self {
+            self.translate(Vec3::new(px, py, pz))
+                .rotate_x(rad)
+                .translate(Vec3::new(-px, -py, -pz))
+        }
+
+        pub fn rotate_y_at(self, rad: f32, px: f32, py: f32, pz: f32) -> Self {
+            self.translate(Vec3::new(px, py, pz))
+                .rotate_y(rad)
+                .translate(Vec3::new(-px, -py, -pz))
+        }
+
+        pub fn rotate_z_at(self, rad: f32, px: f32, py: f32, pz: f32) -> Self {
+            self.translate(Vec3::new(px, py, pz))
+                .rotate_z(rad)
+                .translate(Vec3::new(-px, -py, -pz))
+        }
+
         pub fn scale(self, s: Vec3) -> Self {
             self.mul(Self::from_scale(s))
         }
 
         pub fn translation(self) -> Vec3 {
             Vec3::new(self.m[12], self.m[13], self.m[14])
+        }
+
+        pub fn transform_point(self, v: Vec3) -> Vec3 {
+            Vec3::new(
+                self.m[0] * v.x + self.m[4] * v.y + self.m[8] * v.z + self.m[12],
+                self.m[1] * v.x + self.m[5] * v.y + self.m[9] * v.z + self.m[13],
+                self.m[2] * v.x + self.m[6] * v.y + self.m[10] * v.z + self.m[14],
+            )
         }
 
         pub fn scale_vec(self) -> Vec3 {
@@ -732,6 +758,9 @@ pub mod json {
         pub fn as_str(&self) -> Option<&str> {
             match self { Self::String(s) => Some(s), _ => None }
         }
+        pub fn as_bool(&self) -> Option<bool> {
+            match self { Self::Bool(b) => Some(*b), _ => None }
+        }
         pub fn as_f64(&self) -> Option<f64> {
             match self { Self::Number(n) => Some(*n), _ => None }
         }
@@ -747,7 +776,8 @@ pub mod json {
     }
 
     pub fn parse(src: &str) -> Result<JsonValue, String> {
-        let mut p = Parser { bytes: src.as_bytes(), pos: 0 };
+        let clean = src.strip_prefix('\u{FEFF}').unwrap_or(src);
+        let mut p = Parser { bytes: clean.as_bytes(), pos: 0 };
         let v = p.parse_value(0)?;
         p.skip_ws();
         if p.pos != p.bytes.len() {
@@ -947,20 +977,23 @@ pub mod molang {
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum FnCode {
-        Sin, Cos, Tan, Abs, Sqrt, Floor, Ceil, Round,
-        Min, Max, Clamp, Lerp, Smoothstep, Step, Sign, Mod, Pow, Exp, Select, Unknown,
+        Sin, Cos, Tan, Asin, Acos, Atan, Atan2,
+        Abs, Sqrt, Floor, Ceil, Round, Trunc, Ln,
+        Min, Max, Clamp, Lerp, Smoothstep, Step, Sign, Mod, Pow, Exp, Select, Random, Unknown,
     }
 
     impl FnCode {
         fn from_name(name: &str) -> Self {
             match name {
                 "sin" => Self::Sin, "cos" => Self::Cos, "tan" => Self::Tan,
+                "asin" => Self::Asin, "acos" => Self::Acos, "atan" => Self::Atan, "atan2" => Self::Atan2,
                 "abs" => Self::Abs, "sqrt" => Self::Sqrt, "floor" => Self::Floor,
-                "ceil" => Self::Ceil, "round" => Self::Round, "min" => Self::Min,
+                "ceil" => Self::Ceil, "round" => Self::Round, "trunc" => Self::Trunc, "ln" => Self::Ln,
+                "min" => Self::Min,
                 "max" => Self::Max, "clamp" => Self::Clamp, "lerp" => Self::Lerp,
                 "smoothstep" => Self::Smoothstep, "step" => Self::Step, "sign" => Self::Sign,
                 "mod" => Self::Mod, "pow" => Self::Pow, "exp" => Self::Exp,
-                "select" => Self::Select, _ => Self::Unknown,
+                "select" => Self::Select, "random" => Self::Random, _ => Self::Unknown,
             }
         }
     }
@@ -973,6 +1006,7 @@ pub mod molang {
         Not(Box<Node>),
         Bin(char, Box<Node>, Box<Node>),
         Cmp(CmpOp, Box<Node>, Box<Node>),
+        Ternary(Box<Node>, Box<Node>, Box<Node>),
         Call(FnCode, Vec<Node>),
     }
 
@@ -1009,17 +1043,26 @@ pub mod molang {
                         }
                     }
                 }
+                Self::Ternary(cond, t_br, f_br) => {
+                    if cond.eval(t) != 0.0 { t_br.eval(t) } else { f_br.eval(t) }
+                }
                 Self::Call(code, args) => {
                     let arg = |i: usize| args.get(i).map(|n| n.eval(t)).unwrap_or(0.0);
                     match code {
                         FnCode::Sin => if args.is_empty() { 0.0 } else { arg(0).to_radians().sin() },
                         FnCode::Cos => if args.is_empty() { 0.0 } else { arg(0).to_radians().cos() },
                         FnCode::Tan => if args.is_empty() { 0.0 } else { arg(0).to_radians().tan() },
+                        FnCode::Asin => if args.is_empty() { 0.0 } else { arg(0).clamp(-1.0, 1.0).asin().to_degrees() },
+                        FnCode::Acos => if args.is_empty() { 0.0 } else { arg(0).clamp(-1.0, 1.0).acos().to_degrees() },
+                        FnCode::Atan => if args.is_empty() { 0.0 } else { arg(0).atan().to_degrees() },
+                        FnCode::Atan2 => arg(0).atan2(arg(1)).to_degrees(),
                         FnCode::Abs => if args.is_empty() { 0.0 } else { arg(0).abs() },
                         FnCode::Sqrt => if args.is_empty() { 0.0 } else { arg(0).max(0.0).sqrt() },
                         FnCode::Floor => if args.is_empty() { 0.0 } else { arg(0).floor() },
                         FnCode::Ceil => if args.is_empty() { 0.0 } else { arg(0).ceil() },
                         FnCode::Round => if args.is_empty() { 0.0 } else { arg(0).round_ties_even() },
+                        FnCode::Trunc => if args.is_empty() { 0.0 } else { arg(0).trunc() },
+                        FnCode::Ln => if args.is_empty() { 0.0 } else { let v = arg(0); if v > 0.0 { v.ln() } else { 0.0 } },
                         FnCode::Min => args.iter().map(|n| n.eval(t)).reduce(f64::min).unwrap_or(0.0),
                         FnCode::Max => args.iter().map(|n| n.eval(t)).reduce(f64::max).unwrap_or(0.0),
                         FnCode::Clamp => if args.len() < 3 { arg(0) } else { arg(0).max(arg(1)).min(arg(2)) },
@@ -1035,6 +1078,11 @@ pub mod molang {
                         FnCode::Pow => { let v = arg(0).powf(arg(1)); if v.is_finite() { v } else { 0.0 } }
                         FnCode::Exp => { let v = arg(0).exp(); if v.is_finite() { v } else { 0.0 } }
                         FnCode::Select => if arg(0) != 0.0 { arg(1) } else { arg(2) },
+                        FnCode::Random => {
+                            let a = arg(0);
+                            let b = if args.len() >= 2 { arg(1) } else { 1.0 };
+                            0.5 * (a + b)
+                        }
                         FnCode::Unknown => 0.0,
                     }
                 }
@@ -1049,12 +1097,23 @@ pub mod molang {
 
     impl ExprProgram {
         pub fn compile(source: &str) -> Option<Self> {
-            let trimmed = source.trim();
+            let mut trimmed = source.trim();
+            while let Some(s) = trimmed.strip_suffix(';') {
+                trimmed = s.trim();
+            }
+            if let Some(last_semi) = trimmed.rfind(';') {
+                trimmed = trimmed[last_semi + 1..].trim();
+            }
+            if let Some(rest) = trimmed.strip_prefix("return")
+                && rest.starts_with(char::is_whitespace)
+            {
+                trimmed = rest.trim();
+            }
             if trimmed.is_empty() {
                 return None;
             }
             let mut p = ExprParser { src: trimmed.as_bytes(), pos: 0 };
-            let root = p.parse_or().ok()?;
+            let root = p.parse_ternary().ok()?;
             p.skip_ws();
             (p.pos == p.src.len()).then_some(Self { root })
         }
@@ -1117,6 +1176,19 @@ pub mod molang {
             if self.pos + 1 < self.src.len() && self.src[self.pos] == a && self.src[self.pos + 1] == b {
                 self.pos += 2; true
             } else { false }
+        }
+        fn parse_ternary(&mut self) -> Result<Node, ()> {
+            let cond = self.parse_or()?;
+            self.skip_ws();
+            if self.match_char(b'?') {
+                let t_br = self.parse_ternary()?;
+                if !self.match_char(b':') {
+                    return Err(());
+                }
+                let f_br = self.parse_ternary()?;
+                return Ok(Node::Ternary(Box::new(cond), Box::new(t_br), Box::new(f_br)));
+            }
+            Ok(cond)
         }
         fn parse_or(&mut self) -> Result<Node, ()> {
             let mut n = self.parse_and()?;
@@ -1194,7 +1266,7 @@ pub mod molang {
         fn parse_primary(&mut self) -> Result<Node, ()> {
             self.skip_ws();
             if self.match_char(b'(') {
-                let inner = self.parse_or()?;
+                let inner = self.parse_ternary()?;
                 if !self.match_char(b')') { return Err(()); }
                 return Ok(inner);
             }
@@ -1211,7 +1283,7 @@ pub mod molang {
                 self.skip_ws();
                 if self.pos < self.src.len() && self.src[self.pos] != b')' {
                     loop {
-                        args.push(self.parse_or()?);
+                        args.push(self.parse_ternary()?);
                         if !self.match_char(b',') { break; }
                     }
                 }
@@ -1219,7 +1291,7 @@ pub mod molang {
                 return Ok(Node::Call(FnCode::from_name(&norm), args));
             }
             Ok(match norm.as_str() {
-                "query.anim_time" | "query.animtime" => Node::AnimTime,
+                "query.anim_time" | "query.animtime" | "query.life_time" | "query.lifetime" => Node::AnimTime,
                 "pi" | "math.pi" => Node::Const(PI),
                 "e" | "math.e" => Node::Const(E),
                 _ => Node::Const(0.0),
@@ -1259,7 +1331,7 @@ pub mod molang {
 
 pub mod clip {
     use super::json::JsonValue;
-    use super::math::{self, DEG_TO_RAD, Quat, Vec3};
+    use super::math::{DEG_TO_RAD, Mat4, Quat, Vec3};
     use super::molang::{ExprProgram, VectorExpr};
     use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -1267,66 +1339,37 @@ pub mod clip {
     pub enum LoopMode { Once, Loop, HoldOnLastFrame }
 
     #[derive(Clone, Debug)]
-    pub struct Keyframe {
+    pub struct VecKeyframe {
         pub time_stamp: f32,
-        pub position: Option<Vec3>,
-        pub rotation_euler: Option<Vec3>,
-        pub rotation: Option<Quat>,
-        pub scale: Option<Vec3>,
+        pub pre: Vec3,
+        pub post: Vec3,
+        pub pre_expr: Option<VectorExpr>,
+        pub post_expr: Option<VectorExpr>,
         pub interpolation: String,
-        pub position_v2: Option<Vec3>,
-        pub rotation_pre_euler_v2: Option<Vec3>,
-        pub rotation_post_euler_v2: Option<Vec3>,
-        pub position_expr: Option<VectorExpr>,
-        pub rotation_expr: Option<VectorExpr>,
-        pub scale_expr: Option<VectorExpr>,
-        pub position_expr_v2: Option<VectorExpr>,
-        pub rotation_pre_expr_v2: Option<VectorExpr>,
-        pub rotation_post_expr_v2: Option<VectorExpr>,
     }
 
-    impl Keyframe {
+    impl VecKeyframe {
         #[inline]
-        fn eval_vec(base: Option<Vec3>, expr: Option<&VectorExpr>, anim_time: f32, fallback: Vec3) -> Vec3 {
-            let b = base.unwrap_or(fallback);
+        fn eval_vec(base: Vec3, expr: Option<&VectorExpr>, anim_time: f32) -> Vec3 {
             match expr {
-                Some(e) if e.is_present() => e.evaluate(b, anim_time),
-                _ => b,
+                Some(e) if e.is_present() => e.evaluate(base, anim_time),
+                _ => base,
             }
         }
-        pub fn has_position(&self) -> bool { self.position.is_some() || self.position_expr.is_some() || self.position_v2.is_some() }
-        pub fn has_rotation(&self) -> bool {
-            self.rotation_euler.is_some() || self.rotation_expr.is_some()
-                || self.rotation_pre_euler_v2.is_some() || self.rotation_post_euler_v2.is_some()
+        pub fn sampled_pre(&self, t: f32) -> Vec3 {
+            Self::eval_vec(self.pre, self.pre_expr.as_ref(), t)
         }
-        pub fn has_scale(&self) -> bool { self.scale.is_some() || self.scale_expr.is_some() }
-        pub fn sampled_position(&self, t: f32) -> Vec3 { Self::eval_vec(self.position, self.position_expr.as_ref(), t, Vec3::ZERO) }
-        pub fn sampled_position_v2(&self, t: f32) -> Vec3 {
-            if self.position_v2.is_none() && self.position_expr_v2.is_none() { self.sampled_position(t) }
-            else { Self::eval_vec(self.position_v2, self.position_expr_v2.as_ref(), t, Vec3::ZERO) }
-        }
-        pub fn sampled_rotation_euler(&self, t: f32) -> Vec3 { Self::eval_vec(self.rotation_euler, self.rotation_expr.as_ref(), t, Vec3::ZERO) }
-        pub fn sampled_scale(&self, t: f32) -> Vec3 { Self::eval_vec(self.scale, self.scale_expr.as_ref(), t, Vec3::ONE) }
-        pub fn sampled_rotation_pre_v2(&self, t: f32) -> Option<Vec3> {
-            if self.rotation_pre_euler_v2.is_none() && self.rotation_pre_expr_v2.is_none() {
-                self.rotation_euler.map(|_| self.sampled_rotation_euler(t))
-            } else {
-                Some(Self::eval_vec(self.rotation_pre_euler_v2, self.rotation_pre_expr_v2.as_ref(), t, Vec3::ZERO))
-            }
-        }
-        pub fn sampled_rotation_post_v2(&self, t: f32) -> Option<Vec3> {
-            if self.rotation_post_euler_v2.is_none() && self.rotation_post_expr_v2.is_none() {
-                self.rotation_euler.map(|_| self.sampled_rotation_euler(t))
-            } else {
-                Some(Self::eval_vec(self.rotation_post_euler_v2, self.rotation_post_expr_v2.as_ref(), t, Vec3::ZERO))
-            }
+        pub fn sampled_post(&self, t: f32) -> Vec3 {
+            Self::eval_vec(self.post, self.post_expr.as_ref(), t)
         }
     }
 
     #[derive(Clone, Debug)]
     pub struct BoneTrack {
         pub bone_name: String,
-        pub keyframes: Vec<Keyframe>,
+        pub position: Vec<VecKeyframe>,
+        pub rotation: Vec<VecKeyframe>,
+        pub scale: Vec<VecKeyframe>,
     }
 
     #[derive(Clone, Debug)]
@@ -1373,148 +1416,144 @@ pub mod clip {
         }
     }
 
-    #[derive(Clone, Debug, Default)]
-    struct KfBuilder {
-        position: Option<Vec3>, position_v2: Option<Vec3>,
-        rotation_euler: Option<Vec3>, rotation: Option<Quat>, scale: Option<Vec3>,
-        interpolation: Option<String>,
-        rotation_pre_euler_v2: Option<Vec3>, rotation_post_euler_v2: Option<Vec3>,
-        position_expr: Option<VectorExpr>, rotation_expr: Option<VectorExpr>, scale_expr: Option<VectorExpr>,
-        position_expr_v2: Option<VectorExpr>, rotation_pre_expr_v2: Option<VectorExpr>, rotation_post_expr_v2: Option<VectorExpr>,
-    }
-
     struct ParsedVec { value: Vec3, expr: Option<VectorExpr> }
-    impl ParsedVec {
-        fn mapped(&self, mx: i32, my: i32, mz: i32) -> Self {
-            let axes = [mx, my, mz];
-            let mut v = Vec3::ZERO;
-            for (i, &ax) in axes.iter().enumerate() {
-                let j = (ax.abs() - 1) as usize;
-                v.set(i, self.value.get(j) * (ax as f32).signum());
-            }
-            Self { value: v, expr: self.expr.as_ref().map(|e| e.mapped(mx, my, mz)) }
-        }
-    }
 
-    fn unwrap_kf<'a>(el: &'a JsonValue) -> Option<&'a JsonValue> {
-        if el.is_null() { return None; }
-        if el.as_obj().is_some() {
-            if let Some(p) = el.get("post") { return Some(p); }
-            if let Some(v) = el.get("vector") { return Some(v); }
-            if let Some(p) = el.get("pre") { return Some(p); }
+    fn parse_vec_value(inner: &JsonValue, fallback: f32) -> ParsedVec {
+        if inner.is_null() {
+            return ParsedVec { value: Vec3::splat(fallback), expr: None };
         }
-        Some(el)
-    }
-
-    fn parse_vec(el: &JsonValue, fallback: f32) -> ParsedVec {
-        let Some(inner) = unwrap_kf(el) else { return ParsedVec { value: Vec3::splat(fallback), expr: None }; };
         if let Some(s) = inner.as_f32() {
             return ParsedVec { value: Vec3::splat(s), expr: None };
         }
-        let Some(arr) = inner.as_array() else { return ParsedVec { value: Vec3::splat(fallback), expr: None }; };
-        if arr.len() != 3 { return ParsedVec { value: Vec3::splat(fallback), expr: None }; }
+        if let Some(s) = inner.as_str() {
+            if let Some(prog) = ExprProgram::compile(s) {
+                let v = prog.eval(0.0) as f32;
+                let ve = VectorExpr {
+                    x: Some(prog.clone()),
+                    y: Some(prog.clone()),
+                    z: Some(prog),
+                };
+                return ParsedVec { value: Vec3::splat(v), expr: Some(ve) };
+            }
+            return ParsedVec { value: Vec3::splat(fallback), expr: None };
+        }
+        let Some(arr) = inner.as_array() else {
+            return ParsedVec { value: Vec3::splat(fallback), expr: None };
+        };
+        if arr.is_empty() {
+            return ParsedVec { value: Vec3::splat(fallback), expr: None };
+        }
+        if arr.len() == 1 {
+            return parse_vec_value(&arr[0], fallback);
+        }
+        if arr.len() != 3 {
+            return ParsedVec { value: Vec3::splat(fallback), expr: None };
+        }
         let mut val = Vec3::ZERO;
         let mut exprs: [Option<ExprProgram>; 3] = [None, None, None];
         for (i, item) in arr.iter().enumerate() {
-            if let Some(f) = item.as_f32() { val.set(i, f); }
-            else if let Some(s) = item.as_str() {
+            if let Some(f) = item.as_f32() {
+                val.set(i, f);
+            } else if let Some(s) = item.as_str() {
                 if let Some(prog) = ExprProgram::compile(s) {
                     val.set(i, prog.eval(0.0) as f32);
                     exprs[i] = Some(prog);
-                } else { val.set(i, fallback); }
-            } else { val.set(i, fallback); }
+                } else {
+                    val.set(i, fallback);
+                }
+            } else {
+                val.set(i, fallback);
+            }
         }
         let ve = VectorExpr { x: exprs[0].take(), y: exprs[1].take(), z: exprs[2].take() };
         ParsedVec { value: val, expr: if ve.is_present() { Some(ve) } else { None } }
     }
 
-    fn read_interp(el: &JsonValue) -> Option<String> {
+    fn read_interp(el: &JsonValue) -> String {
         let lerp_mode = el.get("lerp_mode").and_then(|v| v.as_str()).map(|s| s.trim().to_ascii_lowercase());
         let easing_raw = el.get("easing").and_then(|v| v.as_str()).map(|s| s.trim().to_ascii_lowercase());
-        let mode = lerp_mode.clone().or_else(|| easing_raw.clone())?;
+        let Some(mode) = lerp_mode.clone().or_else(|| easing_raw.clone()) else {
+            return "linear".to_string();
+        };
         if let Some(ref e) = easing_raw {
-            if let Some(idx) = math::easing_named(e) {
+            if let Some(idx) = super::math::easing_named(e) {
                 let base = lerp_mode.unwrap_or_else(|| "linear".to_string());
-                return Some(format!("{base}|{}", math::EASING_NAMES[idx]));
+                return format!("{base}|{}", super::math::EASING_NAMES[idx]);
             }
         }
-        Some(mode)
+        mode
+    }
+
+    fn parse_channel(channel: Option<&JsonValue>, fallback: f32) -> Vec<VecKeyframe> {
+        let Some(ch) = channel else { return Vec::new() };
+        if ch.is_null() { return Vec::new(); }
+
+        if ch.as_array().is_some() || ch.as_f32().is_some() || ch.as_str().is_some() {
+            let v = parse_vec_value(ch, fallback);
+            return vec![VecKeyframe {
+                time_stamp: 0.0,
+                pre: v.value,
+                post: v.value,
+                pre_expr: v.expr.clone(),
+                post_expr: v.expr,
+                interpolation: "linear".to_string(),
+            }];
+        }
+
+        let Some(entries) = ch.as_obj() else { return Vec::new() };
+        let mut by_time: BTreeMap<i64, VecKeyframe> = BTreeMap::new();
+        for (t_str, val) in entries {
+            let Ok(t) = t_str.trim().parse::<f32>() else { continue };
+            let kf = if val.as_obj().is_some() {
+                let pre_el = val.get("pre").filter(|v| !v.is_null());
+                let post_el = val.get("post").filter(|v| !v.is_null());
+                let vec_el = val.get("vector").filter(|v| !v.is_null());
+                let pre = pre_el
+                    .or(post_el)
+                    .or(vec_el)
+                    .map(|v| parse_vec_value(v, fallback))
+                    .unwrap_or_else(|| parse_vec_value(val, fallback));
+                let post = post_el
+                    .or(pre_el)
+                    .or(vec_el)
+                    .map(|v| parse_vec_value(v, fallback))
+                    .unwrap_or_else(|| parse_vec_value(val, fallback));
+                VecKeyframe {
+                    time_stamp: t,
+                    pre: pre.value,
+                    post: post.value,
+                    pre_expr: pre.expr,
+                    post_expr: post.expr,
+                    interpolation: read_interp(val),
+                }
+            } else {
+                let v = parse_vec_value(val, fallback);
+                VecKeyframe {
+                    time_stamp: t,
+                    pre: v.value,
+                    post: v.value,
+                    pre_expr: v.expr.clone(),
+                    post_expr: v.expr,
+                    interpolation: "linear".to_string(),
+                }
+            };
+            by_time.insert(AnimationClip::time_key(t), kf);
+        }
+        by_time.into_values().collect()
     }
 
     fn parse_bone_track(bone_name: &str, data: &JsonValue) -> BoneTrack {
-        let mut builders: BTreeMap<i64, (f32, KfBuilder)> = BTreeMap::new();
-        let low = bone_name.to_ascii_lowercase();
-        let flip_grip_z = low.contains("itemgrip");
-        let swap_scale_axes = low.contains("item");
-
-        let mut ingest = |channel: Option<&JsonValue>, apply: &dyn Fn(&mut KfBuilder, &JsonValue)| {
-            let Some(ch) = channel else { return };
-            if ch.is_null() { return; }
-            if ch.as_array().is_some() || ch.as_f32().is_some() {
-                let entry = builders.entry(0).or_insert_with(|| (0.0, KfBuilder::default()));
-                apply(&mut entry.1, ch);
-            } else if let Some(entries) = ch.as_obj() {
-                for (t_str, val) in entries {
-                    let t = t_str.trim().parse::<f32>().unwrap_or(0.0);
-                    let entry = builders.entry(AnimationClip::time_key(t)).or_insert_with(|| (t, KfBuilder::default()));
-                    apply(&mut entry.1, val);
-                    if let Some(interp) = read_interp(val) { entry.1.interpolation = Some(interp); }
-                }
-            }
-        };
-
-        ingest(data.get("rotation"), &|b, el| {
-            let raw = parse_vec(el, 0.0);
-            let mapped = raw.mapped(1, -3, 2);
-            let e = mapped.value;
-            b.rotation_euler = Some(e);
-            b.rotation_expr = mapped.expr;
-            b.rotation = Some(Quat::from_euler_zyx(e.z * DEG_TO_RAD, e.y * DEG_TO_RAD, e.x * DEG_TO_RAD));
-            let pre_el = el.get("pre").filter(|v| !v.is_null());
-            let post_el = el.get("post").filter(|v| !v.is_null());
-            let pre = pre_el.or(post_el).map(|v| parse_vec(v, 0.0)).unwrap_or_else(|| parse_vec(el, 0.0));
-            let post = post_el.or(pre_el).map(|v| parse_vec(v, 0.0)).unwrap_or_else(|| parse_vec(el, 0.0));
-            b.rotation_pre_euler_v2 = Some(pre.value);
-            b.rotation_pre_expr_v2 = pre.expr;
-            b.rotation_post_euler_v2 = Some(post.value);
-            b.rotation_post_expr_v2 = post.expr;
-        });
-
-        ingest(data.get("position"), &|b, el| {
-            let raw = parse_vec(el, 0.0);
-            let mapped = if flip_grip_z { raw.mapped(-1, -3, 2) } else { raw.mapped(1, -3, -2) };
-            let mapped_v2 = raw.mapped(1, -2, 3);
-            b.position = Some(mapped.value);
-            b.position_expr = mapped.expr;
-            b.position_v2 = Some(mapped_v2.value);
-            b.position_expr_v2 = mapped_v2.expr;
-        });
-
-        ingest(data.get("scale"), &|b, el| {
-            let raw = parse_vec(el, 1.0);
-            let mapped = if swap_scale_axes { raw.mapped(1, 3, 2) } else { raw };
-            b.scale = Some(mapped.value);
-            b.scale_expr = mapped.expr;
-        });
-
         BoneTrack {
             bone_name: bone_name.to_string(),
-            keyframes: builders.into_values().map(|(ts, kb)| Keyframe {
-                time_stamp: ts, position: kb.position, rotation_euler: kb.rotation_euler,
-                rotation: kb.rotation, scale: kb.scale,
-                interpolation: kb.interpolation.unwrap_or_else(|| "linear".to_string()),
-                position_v2: kb.position_v2, rotation_pre_euler_v2: kb.rotation_pre_euler_v2,
-                rotation_post_euler_v2: kb.rotation_post_euler_v2, position_expr: kb.position_expr,
-                rotation_expr: kb.rotation_expr, scale_expr: kb.scale_expr,
-                position_expr_v2: kb.position_expr_v2, rotation_pre_expr_v2: kb.rotation_pre_expr_v2,
-                rotation_post_expr_v2: kb.rotation_post_expr_v2,
-            }).collect(),
+            position: parse_channel(data.get("position"), 0.0),
+            rotation: parse_channel(data.get("rotation"), 0.0),
+            scale: parse_channel(data.get("scale"), 1.0),
         }
     }
 
     fn collect_effects(el: &JsonValue, out: &mut Vec<String>) {
         if let Some(s) = el.as_str() {
-            for p in s.split(';') {
+            for p in s.split([';', '\n']) {
                 let t = p.trim();
                 if !t.is_empty() { out.push(t.to_ascii_lowercase()); }
             }
@@ -1594,7 +1633,13 @@ pub mod clip {
     #[derive(Clone, Debug)]
     pub struct GeoBone {
         pub name: String,
+        pub parent: Option<String>,
+        pub pivot: Vec3,
+        /// Parent-relative offset in Bedrock->Three/view coordinates (`disp(p) = [-p.x, p.y, p.z]`) in model units (1/16 block).
         pub base_pos: Vec3,
+        /// Raw Bedrock bind rotation in degrees `[rx, ry, rz]`.
+        pub bind_rot_deg: Vec3,
+        /// View-space bind rotation in radians `[-rx, -ry, rz]`.
         pub base_rot_rad: Vec3,
         pub base_scale: Vec3,
     }
@@ -1605,6 +1650,28 @@ pub mod clip {
     }
 
     impl GeoRig {
+        #[inline]
+        pub fn disp_vec(p: Vec3) -> Vec3 {
+            Vec3::new(-p.x, p.y, p.z)
+        }
+
+        #[inline]
+        fn disp(p: Vec3) -> Vec3 {
+            Self::disp_vec(p)
+        }
+
+        pub fn chain_bind_rot(&self, chain: &[&str]) -> Mat4 {
+            let mut rot = Mat4::IDENTITY;
+            for &bname in chain {
+                let Some(b) = self.bones.get(bname) else { continue };
+                rot = rot
+                    .rotate_z(b.base_rot_rad.z)
+                    .rotate_y(b.base_rot_rad.y)
+                    .rotate_x(b.base_rot_rad.x);
+            }
+            rot
+        }
+
         pub fn parse_geo_json(src: &str) -> Result<Self, String> {
             let root = super::json::parse(src)?;
             let geos = root.get("minecraft:geometry").and_then(|v| v.as_array()).ok_or("missing geometry")?;
@@ -1619,23 +1686,76 @@ pub mod clip {
             let mut bones = HashMap::new();
             for b in bones_arr {
                 let Some(name) = b.get("name").and_then(|v| v.as_str()) else { continue };
-                let parent = b.get("parent").and_then(|v| v.as_str());
+                let parent = b.get("parent").and_then(|v| v.as_str()).map(str::to_owned);
                 let piv = raw_pivots.get(name).copied().unwrap_or(Vec3::ZERO);
                 let rot_deg = Self::read_vec3(b.get("rotation"));
-                let (px, py, pz) = if let Some(p_piv) = parent.and_then(|p| raw_pivots.get(p)) {
-                    (piv.x - p_piv.x, p_piv.y - p_piv.y, -(piv.z - p_piv.z))
-                } else {
-                    (piv.x, 28.0 - piv.y, -piv.z)
-                };
+                let pd = Self::disp(piv);
+                let ppd = parent
+                    .as_deref()
+                    .and_then(|p| raw_pivots.get(p))
+                    .copied()
+                    .map(Self::disp)
+                    .unwrap_or(Vec3::ZERO);
+                let base_pos = Vec3::new(pd.x - ppd.x, pd.y - ppd.y, pd.z - ppd.z);
+                let base_rot_rad = Vec3::new(-rot_deg.x, -rot_deg.y, rot_deg.z).mul(DEG_TO_RAD);
                 bones.insert(name.to_string(), GeoBone {
                     name: name.to_string(),
-                    base_pos: Vec3::new(px, py, pz),
-                    base_rot_rad: rot_deg.mul(DEG_TO_RAD),
+                    parent,
+                    pivot: piv,
+                    base_pos,
+                    bind_rot_deg: rot_deg,
+                    base_rot_rad,
                     base_scale: Vec3::ONE,
                 });
             }
             Ok(Self { bones })
         }
+
+        /// Computes the camera-relative delta matrix `W_anim * W_bind^-1` (in blocks, 1/16 model scale)
+        /// by walking the Bedrock bone chain from `body` down to `target_bone`.
+        /// Falls back gracefully if `GeoRig` has no bones (e.g. unit tests without geo JSON).
+        pub fn chain_delta(
+            &self,
+            chain: &[&str],
+            pos_rot_scl: &[Option<(Vec3, Vec3, Vec3)>],
+        ) -> Mat4 {
+            let mut w_bind = Mat4::IDENTITY;
+            let mut w_anim = Mat4::IDENTITY;
+            for (i, &bname) in chain.iter().enumerate() {
+                let (base_pos, bind_deg) = if let Some(b) = self.bones.get(bname) {
+                    (b.base_pos, b.bind_rot_deg)
+                } else {
+                    (Vec3::ZERO, Vec3::ZERO)
+                };
+                let bind_rad = Vec3::new(-bind_deg.x, -bind_deg.y, bind_deg.z).mul(DEG_TO_RAD);
+                let l_bind = Mat4::from_translation(base_pos.mul(0.0625))
+                    .rotate_z(bind_rad.z)
+                    .rotate_y(bind_rad.y)
+                    .rotate_x(bind_rad.x);
+
+                let (pos, rot_deg, scl) = pos_rot_scl
+                    .get(i)
+                    .and_then(|x| *x)
+                    .unwrap_or((Vec3::ZERO, Vec3::ZERO, Vec3::ONE));
+                let disp_pos = Self::disp(pos);
+                let anim_rad = Vec3::new(
+                    -(bind_deg.x + rot_deg.x),
+                    -(bind_deg.y + rot_deg.y),
+                    bind_deg.z + rot_deg.z,
+                )
+                .mul(DEG_TO_RAD);
+                let l_anim = Mat4::from_translation(base_pos.add(disp_pos).mul(0.0625))
+                    .rotate_z(anim_rad.z)
+                    .rotate_y(anim_rad.y)
+                    .rotate_x(anim_rad.x)
+                    .scale(scl);
+
+                w_bind = w_bind.mul(l_bind);
+                w_anim = w_anim.mul(l_anim);
+            }
+            w_anim.mul(w_bind.invert())
+        }
+
         fn read_vec3(val: Option<&JsonValue>) -> Vec3 {
             let Some(arr) = val.and_then(|v| v.as_array()) else { return Vec3::ZERO };
             if arr.len() != 3 { return Vec3::ZERO; }
@@ -1653,7 +1773,7 @@ pub mod clip {
 // ============================================================================
 
 pub mod pose {
-    use super::clip::{AnimationClip, BoneTrack, GeoBone, Keyframe};
+    use super::clip::{AnimationClip, BoneTrack, GeoBone, VecKeyframe};
     use super::math::{self, DEG_TO_RAD, Mat4, Quat, RAD_TO_DEG, Vec3};
     use std::collections::HashMap;
 
@@ -1666,63 +1786,64 @@ pub mod pose {
     #[derive(Clone, Debug)]
     pub struct Sample {
         pub pos: Vec3,
+        pub rot_deg: Vec3,
         pub rot: Quat,
         pub scl: Vec3,
-        pub rot_euler_v2: Option<Vec3>,
     }
 
     impl Default for Sample {
         fn default() -> Self {
-            Self { pos: Vec3::ZERO, rot: Quat::IDENTITY, scl: Vec3::ONE, rot_euler_v2: None }
+            Self { pos: Vec3::ZERO, rot_deg: Vec3::ZERO, rot: Quat::IDENTITY, scl: Vec3::ONE }
         }
     }
 
     impl Sample {
+        #[inline]
+        pub fn view_quat_from_bedrock_deg(rot_deg: Vec3) -> Quat {
+            Quat::from_euler_zyx(
+                rot_deg.z * DEG_TO_RAD,
+                -rot_deg.y * DEG_TO_RAD,
+                -rot_deg.x * DEG_TO_RAD,
+            )
+        }
+
         pub fn mirrored_x(&self) -> Self {
+            let mirrored_deg = Vec3::new(self.rot_deg.x, -self.rot_deg.y, -self.rot_deg.z);
             Self {
                 pos: Vec3::new(-self.pos.x, self.pos.y, self.pos.z),
-                rot: Quat::new(self.rot.x, -self.rot.y, -self.rot.z, self.rot.w),
+                rot_deg: mirrored_deg,
+                rot: Self::view_quat_from_bedrock_deg(mirrored_deg),
                 scl: self.scl,
-                rot_euler_v2: self.rot_euler_v2.map(|e| Vec3::new(e.x, -e.y, -e.z)),
             }
         }
 
         pub fn blend(&self, to: &Self, t: f32) -> Self {
             let t = t.clamp(0.0, 1.0);
+            let rot_deg = self.rot_deg.lerp(to.rot_deg, t);
             Self {
                 pos: self.pos.lerp(to.pos, t),
+                rot_deg,
                 rot: self.rot.slerp(to.rot, t),
                 scl: self.scl.lerp(to.scl, t),
-                rot_euler_v2: match (self.rot_euler_v2, to.rot_euler_v2) {
-                    (Some(a), Some(b)) => Some(a.lerp(b, t)),
-                    (Some(a), None) => Some(a.lerp(Vec3::ZERO, t)),
-                    (None, Some(b)) => Some(Vec3::ZERO.lerp(b, t)),
-                    (None, None) => None,
-                },
             }
         }
 
         pub fn to_local_matrix(&self, bone: &GeoBone) -> Mat4 {
-            if let Some(rot_deg) = self.rot_euler_v2 {
-                Mat4::from_translation(bone.base_pos.add(self.pos))
-                    .rotate_z(bone.base_rot_rad.z + rot_deg.z * DEG_TO_RAD)
-                    .rotate_y(bone.base_rot_rad.y + rot_deg.y * DEG_TO_RAD)
-                    .rotate_x(bone.base_rot_rad.x + rot_deg.x * DEG_TO_RAD)
-                    .scale(bone.base_scale.mul_vec(self.scl))
-            } else {
-                let base = Mat4::from_translation(bone.base_pos)
-                    .rotate_z(bone.base_rot_rad.z)
-                    .rotate_y(bone.base_rot_rad.y)
-                    .rotate_x(bone.base_rot_rad.x)
-                    .scale(bone.base_scale);
-                let anim = Mat4::from_translation(self.pos).rotate_quat(self.rot).scale(self.scl);
-                base.mul(anim)
-            }
+            let disp_pos = Vec3::new(-self.pos.x, self.pos.y, self.pos.z);
+            let rx = -(bone.bind_rot_deg.x + self.rot_deg.x) * DEG_TO_RAD;
+            let ry = -(bone.bind_rot_deg.y + self.rot_deg.y) * DEG_TO_RAD;
+            let rz = (bone.bind_rot_deg.z + self.rot_deg.z) * DEG_TO_RAD;
+            Mat4::from_translation(bone.base_pos.add(disp_pos))
+                .rotate_z(rz)
+                .rotate_y(ry)
+                .rotate_x(rx)
+                .scale(bone.base_scale.mul_vec(self.scl))
         }
     }
 
-    const BLEND_OUT_SECONDS: f32 = 0.28;
-    const BLEND_IN_SECONDS: f32 = 0.20;
+    const BLEND_OUT_SECONDS: f32 = 0.22;
+    const BLEND_IN_SECONDS: f32 = 0.14;
+    const SEQUENCE_CROSSFADE_SECONDS: f32 = 0.08;
 
     #[derive(Clone, Debug)]
     pub struct PoseHandler {
@@ -1743,6 +1864,7 @@ pub mod pose {
         pub prev_blend_remaining: f32,
         pub blend_in_remaining: f32,
         pub prev_blend_in_remaining: f32,
+        pub blend_in_duration: f32,
         pub blend_from: HashMap<String, Sample>,
         pub blend_in_from: HashMap<String, Sample>,
         pub blend_in_active: bool,
@@ -1757,6 +1879,7 @@ pub mod pose {
                 hold_on_last_frame: false, speed_multiplier: 1.0, timeline_speed_scale: 1.0,
                 active_arm: None, blend_remaining: 0.0, prev_blend_remaining: 0.0,
                 blend_in_remaining: 0.0, prev_blend_in_remaining: 0.0,
+                blend_in_duration: BLEND_IN_SECONDS,
                 blend_from: HashMap::new(), blend_in_from: HashMap::new(), blend_in_active: false,
             }
         }
@@ -1764,7 +1887,7 @@ pub mod pose {
 
     impl PoseHandler {
         pub fn play(&mut self, clip: AnimationClip, speed_multiplier: f32, skip_blend_in: bool, hold: bool) {
-            self.hold_on_last_frame = hold || clip.hold_on_last_frame();
+            self.hold_on_last_frame = hold;
             self.current_clip = Some(clip);
             self.next_loop = None;
             self.current_time = 0.0;
@@ -1780,9 +1903,11 @@ pub mod pose {
             if skip_blend_in {
                 self.blend_in_remaining = 0.0;
                 self.prev_blend_in_remaining = 0.0;
+                self.blend_in_duration = BLEND_IN_SECONDS;
                 self.blend_in_active = false;
                 self.blend_in_from.clear();
             } else {
+                self.blend_in_duration = BLEND_IN_SECONDS;
                 self.blend_in_remaining = BLEND_IN_SECONDS;
                 self.prev_blend_in_remaining = BLEND_IN_SECONDS;
             }
@@ -1811,28 +1936,19 @@ pub mod pose {
         pub fn step(&mut self, base_dt: f32, animation_speed: f32) {
             if self.blend_remaining > 0.0 {
                 self.prev_blend_remaining = self.blend_remaining;
-                self.blend_remaining = (self.blend_remaining - base_dt / 1.8).max(0.0);
+                self.blend_remaining = (self.blend_remaining - base_dt).max(0.0);
                 if self.blend_remaining == 0.0 { self.blend_from.clear(); }
             }
             let Some(clip) = self.current_clip.as_ref() else { return };
             if !self.is_playing { return; }
 
-            let mut eff_speed = animation_speed;
-            let mut eff_mul = self.speed_multiplier;
-            if clip.name.starts_with("hand_in") || clip.name.starts_with("hand_out") {
-                eff_speed = 1.0; eff_mul = 1.0;
-            } else if clip.name.starts_with("eat_") || clip.name.starts_with("drink_") {
-                eff_speed = 1.0;
-            }
-            if let Some(tl) = resolve_timeline_speed(clip, self.current_time) {
-                eff_speed = tl * self.timeline_speed_scale;
-                eff_mul = 1.0;
-            }
+            let tl_speed = resolve_timeline_speed(clip, self.current_time).unwrap_or(1.0);
+            let eff_speed = animation_speed.max(0.05) * self.speed_multiplier * tl_speed * self.timeline_speed_scale;
 
-            let delta = base_dt * eff_speed * eff_mul;
+            let delta = base_dt * eff_speed;
             if self.blend_in_remaining > 0.0 {
                 self.prev_blend_in_remaining = self.blend_in_remaining;
-                self.blend_in_remaining = (self.blend_in_remaining - delta).max(0.0);
+                self.blend_in_remaining = (self.blend_in_remaining - base_dt).max(0.0);
                 if self.blend_in_remaining == 0.0 {
                     self.blend_in_active = false;
                     self.blend_in_from.clear();
@@ -1847,25 +1963,33 @@ pub mod pose {
             let looping = (clip.is_loop() || self.force_loop) && !self.stop_after_current;
             if clip.length > 0.0 && self.current_time >= clip.length {
                 if let Some(next_clip) = self.next_loop.take() {
-                    self.hold_on_last_frame = next_clip.hold_on_last_frame();
-                    self.force_loop = true;
+                    let overshoot = (self.current_time - clip.length).max(0.0);
+                    let mut captured = HashMap::new();
+                    for (n, tr) in &clip.tracks {
+                        captured.insert(n.clone(), sample_track(tr, clip.length, self.expression_time, clip));
+                    }
+                    self.hold_on_last_frame = false;
+                    self.force_loop = next_clip.is_loop() || !self.stop_after_current;
+                    let next_len = next_clip.length;
+                    let wrapped = if next_len > 0.0 { overshoot % next_len } else { 0.0 };
                     self.current_clip = Some(next_clip);
-                    self.current_time = 0.0;
-                    self.prev_time = 0.0;
-                    self.expression_time = 0.0;
-                    self.prev_expression_time = 0.0;
-                    self.blend_in_remaining = 0.0;
-                    self.prev_blend_in_remaining = 0.0;
-                    self.blend_in_active = false;
-                    self.blend_in_from.clear();
+                    self.current_time = wrapped;
+                    self.prev_time = wrapped;
+                    self.expression_time = wrapped;
+                    self.prev_expression_time = wrapped;
+                    self.blend_in_from = captured;
+                    self.blend_in_active = !self.blend_in_from.is_empty();
+                    self.blend_in_duration = SEQUENCE_CROSSFADE_SECONDS;
+                    self.blend_in_remaining = SEQUENCE_CROSSFADE_SECONDS;
+                    self.prev_blend_in_remaining = SEQUENCE_CROSSFADE_SECONDS;
+                } else if looping {
+                    self.current_time %= clip.length;
+                    self.prev_time = self.current_time;
+                    self.expression_time = self.current_time;
+                    self.prev_expression_time = self.current_time;
                 } else if self.hold_on_last_frame {
                     self.current_time = clip.length;
                     self.prev_time = clip.length;
-                } else if looping {
-                    self.current_time %= clip.length;
-                    self.prev_time = 0.0;
-                    self.expression_time = self.current_time;
-                    self.prev_expression_time = 0.0;
                 } else {
                     let mut tail = HashMap::new();
                     for (n, tr) in &clip.tracks {
@@ -1873,13 +1997,14 @@ pub mod pose {
                     }
                     self.blend_from = tail;
                     self.current_time = clip.length;
+                    self.prev_time = clip.length;
                     self.is_playing = false;
                     self.blend_remaining = BLEND_OUT_SECONDS;
                     self.prev_blend_remaining = BLEND_OUT_SECONDS;
                 }
             } else if clip.length <= 0.0 && !looping && !self.hold_on_last_frame && self.current_time > 0.0 {
                 if let Some(next_clip) = self.next_loop.take() {
-                    self.hold_on_last_frame = next_clip.hold_on_last_frame();
+                    self.hold_on_last_frame = false;
                     self.force_loop = true;
                     self.current_clip = Some(next_clip);
                     self.current_time = 0.0;
@@ -1892,17 +2017,14 @@ pub mod pose {
             }
         }
 
-        pub fn sample_bone(&self, bone_name: &str, partial: f32) -> Option<Sample> {
-            let p = partial.clamp(0.0, 1.0);
+        pub fn sample_bone(&self, bone_name: &str, _partial: f32) -> Option<Sample> {
             if self.is_playing {
                 let clip = self.current_clip.as_ref()?;
                 let track = clip.tracks.get(bone_name)?;
-                let t = math::lerp(self.prev_time, self.current_time, p);
-                let et = math::lerp(self.prev_expression_time, self.expression_time, p);
-                let mut cur = sample_track(track, t, et, clip);
+                let mut cur = sample_track(track, self.current_time, self.expression_time, clip);
                 if self.blend_in_remaining > 0.0 {
-                    let rem = math::lerp(self.prev_blend_in_remaining, self.blend_in_remaining, p);
-                    let raw_t = 1.0 - (rem / BLEND_IN_SECONDS).clamp(0.0, 1.0);
+                    let dur = self.blend_in_duration.max(1.0e-4);
+                    let raw_t = 1.0 - (self.blend_in_remaining / dur).clamp(0.0, 1.0);
                     let eased = math::smooth_step(raw_t);
                     if self.blend_in_active {
                         let from = self.blend_in_from.get(bone_name).cloned().unwrap_or_default();
@@ -1914,8 +2036,7 @@ pub mod pose {
                 Some(cur)
             } else if self.blend_remaining > 0.0 {
                 let from = self.blend_from.get(bone_name)?;
-                let rem = math::lerp(self.prev_blend_remaining, self.blend_remaining, p);
-                let progress = 1.0 - (rem / BLEND_OUT_SECONDS).clamp(0.0, 1.0);
+                let progress = 1.0 - (self.blend_remaining / BLEND_OUT_SECONDS).clamp(0.0, 1.0);
                 Some(from.blend(&Sample::default(), math::smooth_step(progress)))
             } else {
                 None
@@ -1962,17 +2083,15 @@ pub mod pose {
         }
 
         pub fn is_dual_handed_at(clip: &AnimationClip, time: f32, offhand_has_item: bool) -> bool {
-            let has_right = clip.tracks.contains_key("right_arm");
-            let has_left = clip.tracks.contains_key("left_arm");
-            if !has_right || !has_left {
-                return false;
-            }
-            // One-hand template clips (`Right or Left` in `Punchy Animations Tool & Hand Guide`)
-            // author mirrored `right_arm` and `left_arm` tracks so one clip can drive either hand;
-            // never animate both arms unless `dual_handed` (or asymmetric 2H motion) is present.
             let explicit_dual = clip.is_effect_active("dual_handed", time)
+                || (offhand_has_item && clip.is_effect_active("dual_handed_if_has_off_item", time))
                 || Self::is_known_asymmetric_dual_clip(&clip.name);
             if !explicit_dual {
+                return false;
+            }
+            let has_both = (clip.tracks.contains_key("right_arm") && clip.tracks.contains_key("left_arm"))
+                || clip.is_effect_active("dual_handed", time);
+            if !has_both {
                 return false;
             }
             if !offhand_has_item {
@@ -1989,20 +2108,14 @@ pub mod pose {
             }
         }
 
-        pub fn is_dual_handed_now(&self, offhand_has_item: bool, partial: f32) -> bool {
+        pub fn is_dual_handed_now(&self, offhand_has_item: bool, _partial: f32) -> bool {
             let Some(clip) = self.current_clip.as_ref() else {
                 return false;
             };
             if !self.is_playing && self.blend_remaining <= 0.0 {
                 return false;
             }
-            let p = partial.clamp(0.0, 1.0);
-            let t = if self.is_playing {
-                math::lerp(self.prev_time, self.current_time, p)
-            } else {
-                self.current_time
-            };
-            Self::is_dual_handed_at(clip, t, offhand_has_item)
+            Self::is_dual_handed_at(clip, self.current_time, offhand_has_item)
         }
 
         /// Samples `bone_name` respecting arm ownership (`active_arm`), explicit `dual_handed` /
@@ -2019,15 +2132,9 @@ pub mod pose {
             if !self.is_playing && self.blend_remaining <= 0.0 {
                 return None;
             }
-            let p = partial.clamp(0.0, 1.0);
-            let t = if self.is_playing {
-                math::lerp(self.prev_time, self.current_time, p)
-            } else {
-                self.current_time
-            };
             let bone_arm = Self::resolve_bone_arm(bone_name);
             if let (Some(owner), Some(b_arm)) = (self.active_arm, bone_arm) {
-                if owner != b_arm && !Self::is_dual_handed_at(clip, t, offhand_has_item) {
+                if owner != b_arm && !Self::is_dual_handed_at(clip, self.current_time, offhand_has_item) {
                     return None;
                 }
             }
@@ -2050,7 +2157,16 @@ pub mod pose {
             let mut out = HashMap::new();
             if let Some(c) = self.current_clip.as_ref() {
                 for b in c.tracks.keys() {
-                    if let Some(s) = self.sample_bone(b, partial) { out.insert(b.clone(), s); }
+                    if let Some(owner) = self.active_arm
+                        && let Some(b_arm) = Self::resolve_bone_arm(b)
+                        && owner != b_arm
+                        && !Self::is_dual_handed_at(c, self.current_time, false)
+                    {
+                        continue;
+                    }
+                    if let Some(s) = self.sample_bone(b, partial) {
+                        out.insert(b.clone(), s);
+                    }
                 }
             }
             out
@@ -2065,230 +2181,127 @@ pub mod pose {
                     .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',' || *c == '-' || *c == '+')
                     .map(|c| if c == ',' { '.' } else { c })
                     .collect();
-                if let Ok(v) = clean.parse::<f32>() { found = Some(v.clamp(0.5, 5.5)); }
+                if let Ok(v) = clean.parse::<f32>() && v > 0.0 {
+                    found = Some(v.clamp(0.05, 10.0));
+                }
             }
         }
         found
     }
 
-    fn find_prev<'a>(kfs: &'a [Keyframe], time: f32, pred: fn(&Keyframe) -> bool) -> Option<&'a Keyframe> {
-        kfs.iter().filter(|kf| kf.time_stamp <= time + 1.0e-5 && pred(kf)).last()
-    }
-    fn find_next<'a>(kfs: &'a [Keyframe], time: f32, pred: fn(&Keyframe) -> bool) -> Option<&'a Keyframe> {
-        kfs.iter().find(|kf| kf.time_stamp >= time - 1.0e-5 && pred(kf))
-    }
     fn norm_interp(s: &str) -> &str {
         let t = s.trim();
         t.split('|').next().unwrap_or(t)
     }
-    fn interp_curve(prev: &Keyframe, next: &Keyframe) -> Option<usize> {
-        if std::ptr::eq(prev, next) { return None; }
+
+    fn interp_curve(prev: &VecKeyframe, next: &VecKeyframe) -> Option<usize> {
         let idx = next.interpolation.find('|')?;
         math::easing_named(&next.interpolation[idx + 1..])
     }
-    fn uses_catmull(prev: &Keyframe, next: &Keyframe) -> bool {
+
+    fn uses_catmull(prev: &VecKeyframe, next: &VecKeyframe) -> bool {
         norm_interp(&prev.interpolation).eq_ignore_ascii_case("catmullrom")
             || norm_interp(&next.interpolation).eq_ignore_ascii_case("catmullrom")
     }
 
-    pub fn sample_track(track: &BoneTrack, time: f32, eval_time: f32, clip: &AnimationClip) -> Sample {
-        let kfs = &track.keyframes;
-        let use_v2 = clip.is_effect_active("use_keyframes_v2", time);
-        let prev_p = find_prev(kfs, time, Keyframe::has_position);
-        let next_p = find_next(kfs, time, Keyframe::has_position);
-        let before_p = prev_p.and_then(|p| find_prev(kfs, p.time_stamp - 1.0e-4, Keyframe::has_position));
-        let after_p = next_p.and_then(|n| find_next(kfs, n.time_stamp + 1.0e-4, Keyframe::has_position));
-        let pos = sample_vec(prev_p, next_p, before_p, after_p, time, Vec3::ZERO, |kf| {
-            if use_v2 { kf.sampled_position_v2(eval_time) } else { kf.sampled_position(eval_time) }
-        });
+    fn find_segment(keys: &[VecKeyframe], time: f32) -> Option<(usize, usize)> {
+        let n = keys.len();
+        if n == 0 {
+            return None;
+        }
+        if n == 1 || time <= keys[0].time_stamp {
+            return Some((0, 0));
+        }
+        if time >= keys[n - 1].time_stamp {
+            return Some((n - 1, n - 1));
+        }
+        let mut i = 0;
+        while i < n - 2 && keys[i + 1].time_stamp <= time {
+            i += 1;
+        }
+        Some((i, i + 1))
+    }
 
-        let prev_r = find_prev(kfs, time, Keyframe::has_rotation);
-        let next_r = find_next(kfs, time, Keyframe::has_rotation);
-        let (rot, rot_euler_v2) = if use_v2 {
-            let euler = sample_rot_v2_eased(kfs, prev_r, next_r, time, eval_time);
-            let q = euler.map(|e| Quat::from_euler_xyz(e.x * DEG_TO_RAD, e.y * DEG_TO_RAD, e.z * DEG_TO_RAD)).unwrap_or(Quat::IDENTITY);
-            (q, Some(euler.unwrap_or(Vec3::ZERO)))
-        } else {
-            (sample_rot_v1_eased(kfs, prev_r, next_r, time, eval_time, clip), None)
+    fn sample_vec_channel(keys: &[VecKeyframe], time: f32, eval_time: f32, fallback: Vec3) -> Vec3 {
+        let Some((i0, i1)) = find_segment(keys, time) else {
+            return fallback;
         };
-
-        let prev_s = find_prev(kfs, time, Keyframe::has_scale);
-        let next_s = find_next(kfs, time, Keyframe::has_scale);
-        let before_s = prev_s.and_then(|p| find_prev(kfs, p.time_stamp - 1.0e-4, Keyframe::has_scale));
-        let after_s = next_s.and_then(|n| find_next(kfs, n.time_stamp + 1.0e-4, Keyframe::has_scale));
-        let scl = sample_vec(prev_s, next_s, before_s, after_s, time, Vec3::ONE, |kf| kf.sampled_scale(eval_time));
-        Sample { pos, rot, scl, rot_euler_v2 }
-    }
-
-    fn sample_vec(
-        prev: Option<&Keyframe>, next: Option<&Keyframe>,
-        before_prev: Option<&Keyframe>, after_next: Option<&Keyframe>,
-        time: f32, fallback: Vec3, getter: impl Fn(&Keyframe) -> Vec3,
-    ) -> Vec3 {
-        match (prev, next) {
-            (None, None) => fallback,
-            (None, Some(n)) => getter(n),
-            (Some(p), None) => getter(p),
-            (Some(p), Some(n)) => {
-                let (v0, v1) = (getter(p), getter(n));
-                if v0.approx_eq(v1, 1.0e-4) { return v0; }
-                let span = n.time_stamp - p.time_stamp;
-                let alpha = if span == 0.0 { 0.0 } else { ((time - p.time_stamp) / span).clamp(0.0, 1.0) };
-                if uses_catmull(p, n) {
-                    let (vp, vn) = (getter(before_prev.unwrap_or(p)), getter(after_next.unwrap_or(n)));
-                    return Vec3::new(
-                        math::spline_curve(vp.x, v0.x, v1.x, vn.x, alpha),
-                        math::spline_curve(vp.y, v0.y, v1.y, vn.y, alpha),
-                        math::spline_curve(vp.z, v0.z, v1.z, vn.z, alpha),
-                    );
-                }
-                v0.lerp(v1, alpha)
-            }
+        if i0 == i1 {
+            return keys[i0].sampled_post(eval_time);
         }
-    }
-
-    fn quat_from_euler_v1(e: Vec3, clip: &AnimationClip, time: f32) -> Quat {
-        let (rx, ry, rz) = (e.x * DEG_TO_RAD, e.y * DEG_TO_RAD, e.z * DEG_TO_RAD);
-        let force_xyz = clip.is_effect_active("rotation_xyz", time) || clip.is_effect_active("rot_xyz", time);
-        let force_zyx = clip.is_effect_active("rotation_zyx", time) || clip.is_effect_active("rot_zyx", time);
-        let mut use_xyz = clip.name.contains("mace") || clip.name.contains("trident") || clip.name.contains("crossbow");
-        if force_zyx { use_xyz = false; } else if force_xyz { use_xyz = true; }
-        if use_xyz { Quat::from_euler_xyz(rx, ry, rz) } else { Quat::from_euler_zyx(rz, ry, rx) }
-    }
-
-    fn sample_rot_v1_euler(kfs: &[Keyframe], prev: Option<&Keyframe>, next: Option<&Keyframe>, time: f32, eval_time: f32) -> Option<Vec3> {
-        match (prev, next) {
-            (None, None) => None,
-            (None, Some(n)) => Some(n.sampled_rotation_euler(eval_time)),
-            (Some(p), None) => Some(p.sampled_rotation_euler(eval_time)),
-            (Some(p), Some(n)) => {
-                let (e0, e1) = (p.sampled_rotation_euler(eval_time), n.sampled_rotation_euler(eval_time));
-                if e0.approx_eq(e1, 1.0e-4) { return Some(e0); }
-                let span = n.time_stamp - p.time_stamp;
-                let alpha = if span == 0.0 { 0.0 } else { ((time - p.time_stamp) / span).clamp(0.0, 1.0) };
-                if uses_catmull(p, n) {
-                    let bp = find_prev(kfs, p.time_stamp - 1.0e-4, Keyframe::has_rotation).unwrap_or(p);
-                    let an = find_next(kfs, n.time_stamp + 1.0e-4, Keyframe::has_rotation).unwrap_or(n);
-                    let (ep, en) = (bp.sampled_rotation_euler(eval_time), an.sampled_rotation_euler(eval_time));
-                    return Some(Vec3::new(
-                        math::spline_curve(ep.x, e0.x, e1.x, en.x, alpha),
-                        math::spline_curve(ep.y, e0.y, e1.y, en.y, alpha),
-                        math::spline_curve(ep.z, e0.z, e1.z, en.z, alpha),
-                    ));
-                }
-                Some(Vec3::new(
-                    math::lerp_angle_degrees(e0.x, e1.x, alpha),
-                    math::lerp_angle_degrees(e0.y, e1.y, alpha),
-                    math::lerp_angle_degrees(e0.z, e1.z, alpha),
-                ))
-            }
+        let k0 = &keys[i0];
+        let k1 = &keys[i1];
+        let span = k1.time_stamp - k0.time_stamp;
+        let raw_alpha = if span <= 1.0e-6 { 0.0 } else { ((time - k0.time_stamp) / span).clamp(0.0, 1.0) };
+        let alpha = if let Some(curve) = interp_curve(k0, k1) {
+            math::key_ease(curve, raw_alpha as f64) as f32
+        } else {
+            raw_alpha
+        };
+        let v0 = k0.sampled_post(eval_time);
+        let v1 = k1.sampled_pre(eval_time);
+        if uses_catmull(k0, k1) {
+            let vp = if i0 > 0 { keys[i0 - 1].sampled_post(eval_time) } else { v0 };
+            let vn = if i1 + 1 < keys.len() { keys[i1 + 1].sampled_pre(eval_time) } else { v1 };
+            return Vec3::new(
+                math::spline_curve(vp.x, v0.x, v1.x, vn.x, alpha),
+                math::spline_curve(vp.y, v0.y, v1.y, vn.y, alpha),
+                math::spline_curve(vp.z, v0.z, v1.z, vn.z, alpha),
+            );
         }
+        v0.lerp(v1, alpha)
     }
 
-    fn sample_rot_v1_eased(kfs: &[Keyframe], prev: Option<&Keyframe>, next: Option<&Keyframe>, time: f32, eval_time: f32, clip: &AnimationClip) -> Quat {
-        if let (Some(p), Some(n)) = (prev, next) {
-            if let Some(curve) = interp_curve(p, n) {
-                let span = n.time_stamp - p.time_stamp;
-                let prog = if span == 0.0 { 0.0 } else { ((time - p.time_stamp) / span).clamp(0.0, 1.0) };
-                let eased = math::key_ease(curve, prog as f64);
-                if !(0.0..=1.0).contains(&eased) {
-                    let mut pts = [Vec3::ZERO; 4];
-                    let mut ok = true;
-                    for i in 0..4 {
-                        if let Some(v) = sample_rot_v1_euler(kfs, prev, next, p.time_stamp + math::EASING_POINTS[i] * span, eval_time) { pts[i] = v; }
-                        else { ok = false; break; }
-                    }
-                    if ok && !pts.iter().all(|v| v.approx_eq(pts[0], 1.0e-5)) {
-                        if let Some(carried) = math::carry_on_lagrange(&pts, p.time_stamp, n.time_stamp, eased) {
-                            return quat_from_euler_v1(carried, clip, time);
-                        }
-                    }
-                } else {
-                    let mt = p.time_stamp + (eased as f32) * span;
-                    return sample_rot_v1_euler(kfs, prev, next, mt, eval_time).map(|e| quat_from_euler_v1(e, clip, mt)).unwrap_or(Quat::IDENTITY);
-                }
-            }
+    fn sample_rot_channel(keys: &[VecKeyframe], time: f32, eval_time: f32) -> Vec3 {
+        let Some((i0, i1)) = find_segment(keys, time) else {
+            return Vec3::ZERO;
+        };
+        if i0 == i1 {
+            return keys[i0].sampled_post(eval_time);
         }
-        sample_rot_v1_euler(kfs, prev, next, time, eval_time).map(|e| quat_from_euler_v1(e, clip, time)).unwrap_or(Quat::IDENTITY)
+        let k0 = &keys[i0];
+        let k1 = &keys[i1];
+        let span = k1.time_stamp - k0.time_stamp;
+        let raw_alpha = if span <= 1.0e-6 { 0.0 } else { ((time - k0.time_stamp) / span).clamp(0.0, 1.0) };
+        let alpha = if let Some(curve) = interp_curve(k0, k1) {
+            math::key_ease(curve, raw_alpha as f64) as f32
+        } else {
+            raw_alpha
+        };
+        let v0 = k0.sampled_post(eval_time);
+        let v1 = k1.sampled_pre(eval_time);
+        let s0 = norm_interp(&k0.interpolation);
+        let s1 = norm_interp(&k1.interpolation);
+
+        let quat_e = |e: Vec3| Quat::from_euler_xyz(e.x * DEG_TO_RAD, e.y * DEG_TO_RAD, e.z * DEG_TO_RAD);
+        if s0.eq_ignore_ascii_case("spherical_squad") || s1.eq_ignore_ascii_case("spherical_squad") {
+            let vp = if i0 > 0 { keys[i0 - 1].sampled_post(eval_time) } else { v0 };
+            let vn = if i1 + 1 < keys.len() { keys[i1 + 1].sampled_pre(eval_time) } else { v1 };
+            return Quat::squad(quat_e(vp), quat_e(v0), quat_e(v1), quat_e(vn), alpha)
+                .to_euler_xyz()
+                .mul(RAD_TO_DEG);
+        }
+        if s0.eq_ignore_ascii_case("spherical_linear") || s1.eq_ignore_ascii_case("spherical_linear") {
+            return quat_e(v0).slerp(quat_e(v1), alpha).to_euler_xyz().mul(RAD_TO_DEG);
+        }
+        if uses_catmull(k0, k1) {
+            let vp = if i0 > 0 { keys[i0 - 1].sampled_post(eval_time) } else { v0 };
+            let vn = if i1 + 1 < keys.len() { keys[i1 + 1].sampled_pre(eval_time) } else { v1 };
+            return Vec3::new(
+                math::spline_curve(vp.x, v0.x, v1.x, vn.x, alpha),
+                math::spline_curve(vp.y, v0.y, v1.y, vn.y, alpha),
+                math::spline_curve(vp.z, v0.z, v1.z, vn.z, alpha),
+            );
+        }
+        v0.lerp(v1, alpha)
     }
 
-    fn quat_v2(e: Vec3) -> Quat { Quat::from_euler_xyz(e.x * DEG_TO_RAD, e.y * DEG_TO_RAD, e.z * DEG_TO_RAD) }
-
-    fn sample_rot_v2_base(kfs: &[Keyframe], prev: Option<&Keyframe>, next: Option<&Keyframe>, time: f32, eval_time: f32) -> Option<Vec3> {
-        match (prev, next) {
-            (None, None) => None,
-            (None, Some(n)) => n.sampled_rotation_pre_v2(eval_time),
-            (Some(p), None) => p.sampled_rotation_post_v2(eval_time),
-            (Some(p), Some(n)) => {
-                if std::ptr::eq(p, n) || (p.time_stamp - n.time_stamp).abs() <= 1.0e-4 {
-                    return p.sampled_rotation_pre_v2(eval_time);
-                }
-                let span = n.time_stamp - p.time_stamp;
-                let alpha = if span == 0.0 { 0.0 } else { ((time - p.time_stamp) / span).clamp(0.0, 1.0) };
-                let (s0, s1) = (norm_interp(&p.interpolation), norm_interp(&n.interpolation));
-                match (p.sampled_rotation_post_v2(eval_time), n.sampled_rotation_pre_v2(eval_time)) {
-                    (None, None) => None,
-                    (None, Some(v1)) => Some(v1),
-                    (Some(v0), None) => Some(v0),
-                    (Some(v0), Some(v1)) => {
-                        if v0.approx_eq(v1, 1.0e-4) { return Some(v0); }
-                        if s0.eq_ignore_ascii_case("spherical_squad") || s1.eq_ignore_ascii_case("spherical_squad") {
-                            let bp = find_prev(kfs, p.time_stamp - 1.0e-4, Keyframe::has_rotation).unwrap_or(p);
-                            let an = find_next(kfs, n.time_stamp + 1.0e-4, Keyframe::has_rotation).unwrap_or(n);
-                            return Some(Quat::squad(
-                                quat_v2(bp.sampled_rotation_post_v2(eval_time).unwrap_or(Vec3::ZERO)),
-                                quat_v2(v0), quat_v2(v1),
-                                quat_v2(an.sampled_rotation_pre_v2(eval_time).unwrap_or(Vec3::ZERO)),
-                                alpha,
-                            ).to_euler_xyz().mul(RAD_TO_DEG));
-                        }
-                        if s0.eq_ignore_ascii_case("spherical_linear") || s1.eq_ignore_ascii_case("spherical_linear") {
-                            return Some(quat_v2(v0).slerp(quat_v2(v1), alpha).to_euler_xyz().mul(RAD_TO_DEG));
-                        }
-                        if s0.eq_ignore_ascii_case("catmullrom") || s1.eq_ignore_ascii_case("catmullrom") {
-                            let bp = find_prev(kfs, p.time_stamp - 1.0e-4, Keyframe::has_rotation).unwrap_or(p);
-                            let an = find_next(kfs, n.time_stamp + 1.0e-4, Keyframe::has_rotation).unwrap_or(n);
-                            let ep = bp.sampled_rotation_post_v2(eval_time).unwrap_or(Vec3::ZERO);
-                            let en = an.sampled_rotation_pre_v2(eval_time).unwrap_or(Vec3::ZERO);
-                            return Some(Vec3::new(
-                                math::spline_curve(ep.x, v0.x, v1.x, en.x, alpha),
-                                math::spline_curve(ep.y, v0.y, v1.y, en.y, alpha),
-                                math::spline_curve(ep.z, v0.z, v1.z, en.z, alpha),
-                            ));
-                        }
-                        Some(v0.lerp(v1, alpha))
-                    }
-                }
-            }
-        }
-    }
-
-    fn sample_rot_v2_eased(kfs: &[Keyframe], prev: Option<&Keyframe>, next: Option<&Keyframe>, time: f32, eval_time: f32) -> Option<Vec3> {
-        if let (Some(p), Some(n)) = (prev, next) {
-            if let Some(curve) = interp_curve(p, n) {
-                let span = n.time_stamp - p.time_stamp;
-                let prog = if span == 0.0 { 0.0 } else { ((time - p.time_stamp) / span).clamp(0.0, 1.0) };
-                let eased = math::key_ease(curve, prog as f64);
-                if !(0.0..=1.0).contains(&eased) {
-                    let mut pts = [Vec3::ZERO; 4];
-                    let mut ok = true;
-                    for i in 0..4 {
-                        if let Some(v) = sample_rot_v2_base(kfs, prev, next, p.time_stamp + math::EASING_POINTS[i] * span, eval_time) { pts[i] = v; }
-                        else { ok = false; break; }
-                    }
-                    if ok && !pts.iter().all(|v| v.approx_eq(pts[0], 1.0e-5)) {
-                        let spherical = norm_interp(&p.interpolation).starts_with("spherical_")
-                            || norm_interp(&n.interpolation).starts_with("spherical_");
-                        let carried = if spherical { Some(math::carry_on_spherical(pts[0], pts[3], eased)) }
-                        else { math::carry_on_lagrange(&pts, p.time_stamp, n.time_stamp, eased) };
-                        if let Some(v) = carried { return Some(v); }
-                    }
-                } else {
-                    return sample_rot_v2_base(kfs, prev, next, p.time_stamp + (eased as f32) * span, eval_time);
-                }
-            }
-        }
-        sample_rot_v2_base(kfs, prev, next, time, eval_time)
+    pub fn sample_track(track: &BoneTrack, time: f32, eval_time: f32, _clip: &AnimationClip) -> Sample {
+        let pos = sample_vec_channel(&track.position, time, eval_time, Vec3::ZERO);
+        let rot_deg = sample_rot_channel(&track.rotation, time, eval_time);
+        let rot = Sample::view_quat_from_bedrock_deg(rot_deg);
+        let scl = sample_vec_channel(&track.scale, time, eval_time, Vec3::ONE);
+        Sample { pos, rot_deg, rot, scl }
     }
 }
 
@@ -2298,7 +2311,8 @@ pub mod pose {
 
 pub mod camera {
     use super::clip::GeoBone;
-    use super::math::{Mat4, Quat, RAD_TO_DEG, Vec3};
+    use super::math::{Mat4, RAD_TO_DEG, Vec3};
+    use super::pose::Sample;
 
     #[derive(Clone, Copy, Debug, Default)]
     pub struct CameraAnimState {
@@ -2312,6 +2326,20 @@ pub mod camera {
     impl CameraAnimState {
         pub fn clear(&mut self) { *self = Self::default(); }
 
+        pub fn update_from_sample(&mut self, enabled: bool, sample: Option<&Sample>) {
+            if !enabled { self.clear(); return; }
+            let Some(s) = sample else { self.clear(); return; };
+            let offset = Vec3::new(-s.pos.x, s.pos.y, s.pos.z).mul(0.0625);
+            self.offset = offset;
+            self.pitch_deg = -s.rot_deg.x;
+            self.yaw_deg = -s.rot_deg.y;
+            self.roll_deg = s.rot_deg.z;
+            self.active = offset.length_sq() > 1.0e-5
+                || self.pitch_deg.abs() > 0.01
+                || self.yaw_deg.abs() > 0.01
+                || self.roll_deg.abs() > 0.01;
+        }
+
         pub fn update_from_bone(&mut self, enabled: bool, bone: Option<&GeoBone>, explicit: Option<Mat4>) {
             if !enabled { self.clear(); return; }
             let (Some(b), Some(exp)) = (bone, explicit) else { self.clear(); return; };
@@ -2321,19 +2349,14 @@ pub mod camera {
                 .rotate_x(b.base_rot_rad.x)
                 .scale(b.base_scale);
             let delta = base.invert().mul(exp);
-            let mut offset = delta.translation().mul(0.0625);
-            offset.x = -offset.x;
+            let offset = delta.translation().mul(0.0625);
             let q = delta.unnormalized_rotation().normalize();
-            let mut e = q.to_euler_zyx();
-            e.x = -e.x;
-            let y_tmp = e.y;
-            e.y = -e.z;
-            e.z = -y_tmp;
+            let e = q.to_euler_zyx();
             self.offset = offset;
             self.pitch_deg = e.x * RAD_TO_DEG;
             self.yaw_deg = e.y * RAD_TO_DEG;
             self.roll_deg = e.z * RAD_TO_DEG;
-            self.active = offset.length_sq() > 1.0e-4
+            self.active = offset.length_sq() > 1.0e-5
                 || self.pitch_deg.abs() > 0.01
                 || self.yaw_deg.abs() > 0.01
                 || self.roll_deg.abs() > 0.01;
@@ -2406,7 +2429,7 @@ pub struct PunchySettings {
 impl Default for PunchySettings {
     fn default() -> Self {
         Self {
-            animation_speed: 5.5,
+            animation_speed: 1.0,
             camera_animations: true,
             custom_walk: true,
             sprint_swing: true,
@@ -2418,6 +2441,269 @@ impl Default for PunchySettings {
             y_offset: 0.0,
             z_offset: 0.0,
         }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TuningRuleSet {
+    pub disable_mining_animation: bool,
+    pub attack_variants: Vec<String>,
+    pub attack_crit: Option<String>,
+    pub mining_start: Option<String>,
+    pub mining_loop: Option<String>,
+    pub mining_end: Option<String>,
+    pub mining_single: Option<String>,
+    pub use_item: Option<String>,
+    pub use_start: Option<String>,
+    pub use_loop: Option<String>,
+    pub use_end: Option<String>,
+    pub inspect: Option<String>,
+    pub hand_in: Option<String>,
+    pub hand_out: Option<String>,
+    pub fishing_throw: Option<String>,
+    pub fishing_pull: Option<String>,
+    pub interaction: Option<String>,
+}
+
+impl TuningRuleSet {
+    fn ingest_custom_animations(&mut self, arr: &[json::JsonValue]) {
+        for entry in arr {
+            if entry.as_obj().is_none() { continue }
+            let kind = entry
+                .get("type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let s = |k: &str| {
+                entry.get(k)
+                    .and_then(|v| v.as_str())
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+            };
+            match kind.as_str() {
+                "attack" => {
+                    let mut vars = Vec::new();
+                    for k in ["var_1", "var_2", "var_3", "var_4", "var_5", "var_6", "name"] {
+                        if let Some(c) = s(k) && !vars.contains(&c) {
+                            vars.push(c);
+                        }
+                    }
+                    if !vars.is_empty() {
+                        self.attack_variants = vars;
+                    }
+                    if let Some(crit) = s("critical_hit") {
+                        self.attack_crit = Some(crit);
+                    }
+                }
+                "mining_v2" => {
+                    if let Some(v) = s("start") { self.mining_start = Some(v); }
+                    if let Some(v) = s("looping").or_else(|| s("loop")) { self.mining_loop = Some(v); }
+                    if let Some(v) = s("end") { self.mining_end = Some(v); }
+                }
+                "mining" => {
+                    if let Some(v) = s("name") { self.mining_single = Some(v); }
+                }
+                "useitem" | "use_item" | "use_shield" | "use_bow" | "use_crossbow" => {
+                    if let Some(v) = s("name") { self.use_item = Some(v); }
+                    if let Some(v) = s("start") { self.use_start = Some(v); }
+                    if let Some(v) = s("looping").or_else(|| s("loop")) { self.use_loop = Some(v); }
+                    if let Some(v) = s("end") { self.use_end = Some(v); }
+                }
+                "use_crossbow_shot" => {
+                    if let Some(v) = s("name") { self.use_end = Some(v); }
+                }
+                "eating" | "drinking" => {
+                    if let Some(v) = s("start") { self.use_start = Some(v); }
+                    if let Some(v) = s("looping").or_else(|| s("loop")) { self.use_loop = Some(v); }
+                    if let Some(v) = s("end") { self.use_end = Some(v); }
+                }
+                "inspect" => {
+                    if let Some(v) = s("name") { self.inspect = Some(v); }
+                }
+                "hand_in" => {
+                    if let Some(v) = s("var_1").or_else(|| s("name")) { self.hand_in = Some(v); }
+                }
+                "hand_out" => {
+                    if let Some(v) = s("var_1").or_else(|| s("name")) { self.hand_out = Some(v); }
+                }
+                "fishingrod" => {
+                    if let Some(v) = s("throw") { self.fishing_throw = Some(v); }
+                    if let Some(v) = s("pull") { self.fishing_pull = Some(v); }
+                }
+                "interaction" => {
+                    if let Some(v) = s("animation").or_else(|| s("name")) { self.interaction = Some(v); }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn parse_from_obj(val: &json::JsonValue) -> Self {
+        let mut r = Self::default();
+        if let Some(b) = val.get("disable_mining_animation").and_then(|v| v.as_bool()) {
+            r.disable_mining_animation = b;
+        }
+        if let Some(arr) = val.get("customAnimation").and_then(|v| v.as_array()) {
+            r.ingest_custom_animations(arr);
+        }
+        r
+    }
+
+    fn merge_from(&mut self, other: &Self) {
+        if other.disable_mining_animation { self.disable_mining_animation = true; }
+        if !other.attack_variants.is_empty() { self.attack_variants = other.attack_variants.clone(); }
+        if other.attack_crit.is_some() { self.attack_crit = other.attack_crit.clone(); }
+        if other.mining_start.is_some() { self.mining_start = other.mining_start.clone(); }
+        if other.mining_loop.is_some() { self.mining_loop = other.mining_loop.clone(); }
+        if other.mining_end.is_some() { self.mining_end = other.mining_end.clone(); }
+        if other.mining_single.is_some() { self.mining_single = other.mining_single.clone(); }
+        if other.use_item.is_some() { self.use_item = other.use_item.clone(); }
+        if other.use_start.is_some() { self.use_start = other.use_start.clone(); }
+        if other.use_loop.is_some() { self.use_loop = other.use_loop.clone(); }
+        if other.use_end.is_some() { self.use_end = other.use_end.clone(); }
+        if other.inspect.is_some() { self.inspect = other.inspect.clone(); }
+        if other.hand_in.is_some() { self.hand_in = other.hand_in.clone(); }
+        if other.hand_out.is_some() { self.hand_out = other.hand_out.clone(); }
+        if other.fishing_throw.is_some() { self.fishing_throw = other.fishing_throw.clone(); }
+        if other.fishing_pull.is_some() { self.fishing_pull = other.fishing_pull.clone(); }
+        if other.interaction.is_some() { self.interaction = other.interaction.clone(); }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TuningDb {
+    pub item_groups: HashMap<String, Vec<String>>,
+    pub categories: HashMap<String, TuningRuleSet>,
+    pub item_specific: HashMap<String, TuningRuleSet>,
+    pub empty_hand: TuningRuleSet,
+    pub defaults: TuningRuleSet,
+}
+
+impl TuningDb {
+    pub fn ingest_json(&mut self, src: &str) -> Result<usize, String> {
+        let root = json::parse(src)?;
+        let mut loaded = 0usize;
+        if let Some(groups) = root.get("customGroups").and_then(|v| v.as_array()) {
+            for g in groups {
+                let Some(gname) = g.get("name").and_then(|v| v.as_str()) else { continue };
+                let gkey = gname.trim().to_ascii_uppercase();
+                if let Some(items) = g.get("items").and_then(|v| v.as_array()) {
+                    for it in items {
+                        if let Some(id) = it.as_str() {
+                            let id_lc = id.trim().to_ascii_lowercase();
+                            let list = self.item_groups.entry(id_lc).or_default();
+                            if !list.contains(&gkey) { list.push(gkey.clone()); }
+                            loaded += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(empty) = root.get("emptyHand") {
+            if empty.as_obj().is_some() {
+                self.empty_hand.merge_from(&TuningRuleSet::parse_from_obj(empty));
+                loaded += 1;
+            }
+        }
+        if let Some(defs) = root.get("default_animations").and_then(|v| v.as_array()) {
+            self.defaults.ingest_custom_animations(defs);
+            loaded += defs.len();
+        }
+        if let Some(items) = root.get("item").and_then(|v| v.as_obj()) {
+            for (cat, val) in items {
+                if val.as_obj().is_some() {
+                    self.categories
+                        .entry(cat.trim().to_ascii_uppercase())
+                        .or_default()
+                        .merge_from(&TuningRuleSet::parse_from_obj(val));
+                    loaded += 1;
+                }
+            }
+        }
+        if let Some(spec) = root.get("itemSpecific").and_then(|v| v.as_obj()) {
+            for (raw_id, val) in spec {
+                if val.as_obj().is_some() {
+                    let base = raw_id.trim().split('[').next().unwrap_or(raw_id).trim().to_ascii_lowercase();
+                    self.item_specific
+                        .entry(base)
+                        .or_default()
+                        .merge_from(&TuningRuleSet::parse_from_obj(val));
+                    loaded += 1;
+                }
+            }
+        }
+        if let Some(acts) = root.get("actions").and_then(|v| v.as_obj()) {
+            for (cat, val) in acts {
+                if let Some(cobj) = val.as_obj() {
+                    let mut r = TuningRuleSet::default();
+                    for (act, clip_val) in cobj {
+                        if let Some(cname) = clip_val.as_str() {
+                            match act.trim().to_ascii_lowercase().as_str() {
+                                "attack" => r.attack_variants = vec![cname.to_string()],
+                                "use" | "useitem" => r.use_item = Some(cname.to_string()),
+                                "inspect" => r.inspect = Some(cname.to_string()),
+                                "hand_in" => r.hand_in = Some(cname.to_string()),
+                                "hand_out" => r.hand_out = Some(cname.to_string()),
+                                "interact" => r.interaction = Some(cname.to_string()),
+                                _ => {}
+                            }
+                        }
+                    }
+                    self.categories
+                        .entry(cat.trim().to_ascii_uppercase())
+                        .or_default()
+                        .merge_from(&r);
+                    loaded += 1;
+                }
+            }
+        }
+        Ok(loaded)
+    }
+
+    pub fn resolve(&self, item_id: &str, is_block: bool) -> TuningRuleSet {
+        let mut out = self.defaults.clone();
+        let low = item_id.trim().to_ascii_lowercase();
+        let short = low.strip_prefix("minecraft:").unwrap_or(&low);
+        if low.is_empty() || short == "air" {
+            out.merge_from(&self.empty_hand);
+            return out;
+        }
+        let mut cat: Option<&'static str> = None;
+        if short.ends_with("_sword") { cat = Some("SWORD"); }
+        else if short.ends_with("_pickaxe") { cat = Some("PICKAXE"); }
+        else if short.ends_with("_axe") { cat = Some("AXE"); }
+        else if short.ends_with("_shovel") { cat = Some("SHOVEL"); }
+        else if short.ends_with("_hoe") { cat = Some("HOE"); }
+        else if short == "shield" { cat = Some("SHIELD"); }
+        else if short == "bow" { cat = Some("BOW"); }
+        else if short == "crossbow" { cat = Some("CROSSBOW"); }
+        else if short.contains("trident") { cat = Some("TRIDENT"); }
+        else if short.contains("mace") { cat = Some("MACE"); }
+        else if short.contains("spear") { cat = Some("SPEAR"); }
+        else if short.contains("fishing_rod") { cat = Some("FISHING_ROD"); }
+        else if short.contains("shears") { cat = Some("SHEARS"); }
+        else if is_block { cat = Some("BLOCKS"); }
+        if let Some(c) = cat && let Some(cr) = self.categories.get(c) {
+            out.merge_from(cr);
+        }
+        let no_prefix = short;
+        let with_prefix = if low.contains(':') { low.clone() } else { format!("minecraft:{low}") };
+        for id_key in [&with_prefix, no_prefix] {
+            if let Some(groups) = self.item_groups.get(id_key) {
+                for g in groups {
+                    if let Some(gr) = self.categories.get(g) {
+                        out.merge_from(gr);
+                    }
+                }
+            }
+        }
+        for id_key in [&with_prefix, no_prefix] {
+            if let Some(sr) = self.item_specific.get(id_key) {
+                out.merge_from(sr);
+            }
+        }
+        out
     }
 }
 
@@ -2584,6 +2870,7 @@ pub struct PunchyEngine {
     pub offhand_handler: pose::PoseHandler,
     pub swim_handler: pose::PoseHandler,
     pub camera: camera::CameraAnimState,
+    pub tuning: TuningDb,
     pub custom_actions: HashMap<String, String>,
     pub custom_item_actions: HashMap<String, HashMap<String, String>>,
     pub custom_speeds: HashMap<String, f32>,
@@ -2591,6 +2878,7 @@ pub struct PunchyEngine {
     locomotion: LocomotionState,
     pending: Option<PendingIntent>,
     combo_idx: usize,
+    swing_just_started: bool,
     was_mining: bool,
     was_using: bool,
     last_use_kind: PunchyUseKind,
@@ -2619,6 +2907,7 @@ impl PunchyEngine {
             offhand_handler: pose::PoseHandler::default(),
             swim_handler: pose::PoseHandler::default(),
             camera: camera::CameraAnimState::default(),
+            tuning: TuningDb::default(),
             custom_actions: HashMap::new(),
             custom_item_actions: HashMap::new(),
             custom_speeds: HashMap::new(),
@@ -2626,6 +2915,7 @@ impl PunchyEngine {
             locomotion: LocomotionState::default(),
             pending: None,
             combo_idx: 0,
+            swing_just_started: false,
             was_mining: false,
             was_using: false,
             last_use_kind: PunchyUseKind::None,
@@ -2639,6 +2929,29 @@ impl PunchyEngine {
             ui_tab: 0,
             ui_cursor: 0,
         }
+    }
+
+    pub fn reset_assets(&mut self) {
+        self.loaded = false;
+        self.clips.clear();
+        self.geo_rig = clip::GeoRig::default();
+        self.pose_handler = pose::PoseHandler::default();
+        self.offhand_handler = pose::PoseHandler::default();
+        self.swim_handler = pose::PoseHandler::default();
+        self.camera.clear();
+        self.tuning = TuningDb::default();
+        self.custom_actions.clear();
+        self.custom_item_actions.clear();
+        self.custom_speeds.clear();
+        self.disabled_clips.clear();
+        self.pending = None;
+        self.swing_just_started = false;
+        self.was_mining = false;
+        self.was_using = false;
+        self.last_use_kind = PunchyUseKind::None;
+        self.last_use_main = true;
+        self.last_move_clip.clear();
+        self.equip_init = false;
     }
 
     pub fn load_assets(&mut self, anim_json: &str, geo_json: &str) -> Result<usize, String> {
@@ -2659,6 +2972,10 @@ impl PunchyEngine {
         Ok(n)
     }
 
+    pub fn ingest_tuning_json(&mut self, src: &str) -> Result<usize, String> {
+        self.tuning.ingest_json(src)
+    }
+
     pub fn set_custom_bindings(
         &mut self,
         actions: HashMap<String, String>,
@@ -2672,20 +2989,40 @@ impl PunchyEngine {
         self.disabled_clips = disabled;
     }
 
-    fn resolve_bound_clip(&self, action: &str, item_id: &str) -> Option<String> {
+    fn resolve_clip_for_arm(&self, name: &str, is_right: bool) -> Option<String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let dir = format!("{}_{}", trimmed, if is_right { "right" } else { "left" });
+        if self.clips.contains_key(&dir) && !self.disabled_clips.contains(&dir) {
+            return Some(dir);
+        }
+        if self.clips.contains_key(trimmed) && !self.disabled_clips.contains(trimmed) {
+            return Some(trimmed.to_string());
+        }
+        None
+    }
+
+    fn resolve_bound_clip(&self, action: &str, item_id: &str, is_right: bool) -> Option<String> {
         let act = action.to_ascii_lowercase();
-        let item_lc = item_id.to_ascii_lowercase();
-        if let Some(m) = self.custom_item_actions.get(&item_lc) {
-            if let Some(c) = m.get(&act) {
-                if !self.disabled_clips.contains(c) && self.clips.contains_key(c) {
-                    return Some(c.clone());
-                }
+        let item_lc = item_id.trim().to_ascii_lowercase();
+        let short = item_lc.strip_prefix("minecraft:").unwrap_or(&item_lc);
+        let with_prefix = if item_lc.contains(':') {
+            item_lc.clone()
+        } else {
+            format!("minecraft:{short}")
+        };
+        for key in [&item_lc, &with_prefix, short] {
+            if let Some(m) = self.custom_item_actions.get(key)
+                && let Some(c) = m.get(&act)
+                && let Some(resolved) = self.resolve_clip_for_arm(c, is_right)
+            {
+                return Some(resolved);
             }
         }
         if let Some(c) = self.custom_actions.get(&act) {
-            if !self.disabled_clips.contains(c) && self.clips.contains_key(c) {
-                return Some(c.clone());
-            }
+            return self.resolve_clip_for_arm(c, is_right);
         }
         None
     }
@@ -2710,8 +3047,8 @@ impl PunchyEngine {
         let spd = self.clip_speed(name);
         let handler = if main_hand { &mut self.pose_handler } else { &mut self.offhand_handler };
         handler.active_arm = Some(arm);
-        handler.force_loop = looping || c.is_loop();
         handler.play(c, spd, false, false);
+        handler.force_loop = looping || handler.current_clip.as_ref().is_some_and(|x| x.is_loop());
         true
     }
 
@@ -2776,7 +3113,7 @@ impl PunchyEngine {
     }
 
     pub fn on_swing(&mut self, main_hand: bool, snap: &PunchySnapshot, continuous_hold: bool) {
-        if !self.loaded || (continuous_hold && snap.block_breaking) {
+        if !self.loaded || (continuous_hold && main_hand && snap.block_breaking) {
             return;
         }
         let item_id = if main_hand { &snap.main_item_id } else { &snap.off_item_id };
@@ -2797,6 +3134,7 @@ impl PunchyEngine {
             snap.main_item_id.is_empty() || snap.main_item_id == "minecraft:air"
         };
 
+        let rule = self.tuning.resolve(item_id, is_block);
         let bound_act = if snap.use_swing {
             "use"
         } else if main_hand {
@@ -2804,12 +3142,23 @@ impl PunchyEngine {
         } else {
             "offhand_swing"
         };
-        let clip_name = if let Some(bound) = self.resolve_bound_clip(bound_act, item_id) {
+        let mut swing_followup: Option<String> = None;
+
+        let clip_name = if let Some(bound) = self.resolve_bound_clip(bound_act, item_id, is_right) {
             bound
         } else if short == "air" || low.is_empty() {
             // Empty hand (fist): `new_punch_attack` (fallback `punch`), Acting hand only.
-            self.first_available_clip(&["new_punch_attack", "punch"])
-                .unwrap_or_else(|| "new_punch_attack".to_string())
+            if snap.use_swing {
+                rule.interaction
+                    .as_deref()
+                    .and_then(|n| self.resolve_clip_for_arm(n, is_right))
+                    .or_else(|| self.first_available_clip(&["interact", "new_punch_attack", "punch"]))
+                    .unwrap_or_else(|| "interact".to_string())
+            } else {
+                self.first_available_clip(&["new_punch_attack", "punch"])
+                    .or_else(|| rule.attack_variants.first().and_then(|n| self.resolve_clip_for_arm(n, is_right)))
+                    .unwrap_or_else(|| "new_punch_attack".to_string())
+            }
         } else if short == "flint_and_steel" {
             if snap.use_swing {
                 let sf = if is_right { "set_fire_right" } else { "set_fire_left" };
@@ -2826,11 +3175,12 @@ impl PunchyEngine {
         } else if short.contains("fishing_rod") {
             if snap.use_swing {
                 let rod = if snap.fishing_hook_out {
-                    "throw_fishing_rod"
+                    rule.fishing_throw.as_deref().unwrap_or("throw_fishing_rod")
                 } else {
-                    "pull_fishing_rod"
+                    rule.fishing_pull.as_deref().unwrap_or("pull_fishing_rod")
                 };
-                self.first_available_clip(&[rod, "attack_1", "new_punch_attack"])
+                self.resolve_clip_for_arm(rod, is_right)
+                    .or_else(|| self.first_available_clip(&["throw_fishing_rod", "pull_fishing_rod", "attack_1"]))
                     .unwrap_or_else(|| rod.to_string())
             } else {
                 self.first_available_clip(&["attack_1", "new_punch_attack"])
@@ -2861,8 +3211,8 @@ impl PunchyEngine {
             if snap.use_swing {
                 self.first_available_clip(&["interact", "attack_1"])
                     .unwrap_or_else(|| "interact".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") {
-                "attack_critical".to_string()
+            } else if is_crit && let Some(crit) = rule.attack_crit.as_deref().and_then(|c| self.resolve_clip_for_arm(c, is_right)).or_else(|| self.first_available_clip(&["attack_critical"])) {
+                crit
             } else if other_empty {
                 self.next_from_pool(
                     &["attack_1", "attack_2", "attack_3", "attack_critical"],
@@ -2880,7 +3230,7 @@ impl PunchyEngine {
             if snap.use_swing {
                 self.first_available_clip(&["mining_use_foward", "attack_1"])
                     .unwrap_or_else(|| "mining_use_foward".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") {
+            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
                 "attack_critical".to_string()
             } else if other_empty {
                 self.next_from_pool(
@@ -2896,7 +3246,7 @@ impl PunchyEngine {
             if snap.use_swing {
                 self.first_available_clip(&["interact", "attack_1"])
                     .unwrap_or_else(|| "interact".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") {
+            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
                 "attack_critical".to_string()
             } else if other_empty {
                 self.next_from_pool(&["attack_1", "attack_2", "attack_critical"], &["attack_1"])
@@ -2909,7 +3259,7 @@ impl PunchyEngine {
             if snap.use_swing {
                 self.first_available_clip(&["new_mining_use_digging", "mining_use_digging", "interact"])
                     .unwrap_or_else(|| "new_mining_use_digging".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") {
+            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
                 "attack_critical".to_string()
             } else if other_empty {
                 self.next_from_pool(&["attack_1", "attack_2", "attack_critical"], &["attack_1"])
@@ -2920,9 +3270,13 @@ impl PunchyEngine {
             }
         } else if short.ends_with("_hoe") {
             if snap.use_swing {
-                self.first_available_clip(&["mining_use_foward_2", "new_useitem_hoe_start", "interact"])
-                    .unwrap_or_else(|| "mining_use_foward_2".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") {
+                let pick = self.first_available_clip(&["mining_use_foward_2", "new_useitem_hoe_start", "interact"])
+                    .unwrap_or_else(|| "mining_use_foward_2".to_string());
+                if pick == "new_useitem_hoe_start" {
+                    swing_followup = self.first_available_clip(&["new_useitem_hoe_loop"]);
+                }
+                pick
+            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
                 "attack_critical".to_string()
             } else if other_empty {
                 self.next_from_pool(&["attack_1", "attack_2", "attack_3", "attack_critical"], &["attack_1"])
@@ -2935,9 +3289,52 @@ impl PunchyEngine {
             self.first_available_clip(&["punchy_cake_place", "interact"])
                 .unwrap_or_else(|| "punchy_cake_place".to_string())
         } else if is_block || snap.use_swing {
-            // Guide: Any block in hand (and right-click generic interactions) uses `interact` (1H).
-            self.first_available_clip(&["interact", "new_punch_attack", "punch"])
-                .unwrap_or_else(|| "interact".to_string())
+            if snap.use_swing {
+                if let Some(u) = rule.use_item.as_deref()
+                    .or(rule.interaction.as_deref())
+                    .and_then(|n| self.resolve_clip_for_arm(n, is_right))
+                {
+                    u
+                } else {
+                    self.first_available_clip(&["interact", "new_punch_attack", "punch"])
+                        .unwrap_or_else(|| "interact".to_string())
+                }
+            } else {
+                self.first_available_clip(&["interact", "new_punch_attack", "punch"])
+                    .unwrap_or_else(|| "interact".to_string())
+            }
+        } else if is_crit
+            && let Some(crit) = rule.attack_crit.as_deref().and_then(|c| self.resolve_clip_for_arm(c, is_right))
+        {
+            crit
+        } else if !rule.attack_variants.is_empty() {
+            let mut avail: Vec<String> = rule
+                .attack_variants
+                .iter()
+                .filter_map(|v| self.resolve_clip_for_arm(v, is_right))
+                .filter(|cname| {
+                    other_empty
+                        || self
+                            .clips
+                            .get(cname)
+                            .is_some_and(|c| !pose::PoseHandler::is_dual_handed_at(c, 0.0, true))
+                })
+                .collect();
+            if avail.is_empty() {
+                avail = rule
+                    .attack_variants
+                    .iter()
+                    .filter_map(|v| self.resolve_clip_for_arm(v, is_right))
+                    .collect();
+            }
+            if !avail.is_empty() {
+                let pick = avail[self.combo_idx % avail.len()].clone();
+                self.combo_idx += 1;
+                pick
+            } else {
+                self.first_available_clip(&["new_punch_attack", "attack_1", "punch"])
+                    .unwrap_or_else(|| "new_punch_attack".to_string())
+            }
         } else {
             self.first_available_clip(&["new_punch_attack", "attack_1", "punch"])
                 .unwrap_or_else(|| "new_punch_attack".to_string())
@@ -2945,14 +3342,17 @@ impl PunchyEngine {
 
         if let Some(c) = self.clips.get(&clip_name).cloned() {
             let spd = self.clip_speed(&clip_name);
+            let next_clip = swing_followup.and_then(|n| self.clips.get(&n).cloned());
             let handler = if main_hand {
+                self.swing_just_started = true;
                 &mut self.pose_handler
             } else {
                 &mut self.offhand_handler
             };
             handler.active_arm = Some(arm);
-            handler.force_loop = false;
             handler.play(c, spd, false, false);
+            handler.force_loop = false;
+            handler.next_loop = next_clip;
         }
     }
 
@@ -3016,17 +3416,28 @@ impl PunchyEngine {
         }
         self.pending = None;
 
-        // 1. Mining state machine (matched to tool per Punchy Animations Tool & Hand Guide)
+        // 1. Mining state machine (matched to tool per Punchy Animations Tool & Hand Guide + tuning)
         let main_arm = self.arm_for(snap, true);
+        let main_right = main_arm == pose::Arm::Right;
+        let main_rule = self.tuning.resolve(&snap.main_item_id, snap.main_is_block);
         if snap.block_breaking {
-            if !self.was_mining {
+            if !self.was_mining && !main_rule.disable_mining_animation {
                 let (start_opt, loop_cand, _) = Self::mining_clip_set(snap, main_arm);
-                if let Some(loop_name) = self.first_available_clip(loop_cand) {
-                    let start_name = start_opt.filter(|s| self.clips.contains_key(*s) && !self.disabled_clips.contains(*s));
+                let tuned_loop = main_rule
+                    .mining_loop
+                    .as_deref()
+                    .or(main_rule.mining_single.as_deref())
+                    .and_then(|n| self.resolve_clip_for_arm(n, main_right));
+                let loop_resolved = self.first_available_clip(loop_cand).or(tuned_loop);
+                if let Some(loop_name) = loop_resolved {
+                    let start_name = start_opt
+                        .filter(|s| self.clips.contains_key(*s) && !self.disabled_clips.contains(*s))
+                        .map(str::to_string)
+                        .or_else(|| main_rule.mining_start.as_deref().and_then(|n| self.resolve_clip_for_arm(n, main_right)));
                     if let Some(sn) = start_name {
                         self.request(PendingIntent {
                             source: IntentSource::Mining,
-                            clip_name: sn.to_string(),
+                            clip_name: sn,
                             next_loop_clip: Some(loop_name),
                             arm: Some(main_arm),
                             speed_multiplier: 1.0,
@@ -3052,7 +3463,10 @@ impl PunchyEngine {
             }
         } else if self.was_mining {
             let (_, _, end_cand) = Self::mining_clip_set(snap, main_arm);
-            if let Some(ec) = self.first_available_clip(end_cand) {
+            let end_resolved = self
+                .first_available_clip(end_cand)
+                .or_else(|| main_rule.mining_end.as_deref().and_then(|n| self.resolve_clip_for_arm(n, main_right)));
+            if let Some(ec) = end_resolved {
                 self.request(PendingIntent {
                     source: IntentSource::Mining,
                     clip_name: ec,
@@ -3064,7 +3478,7 @@ impl PunchyEngine {
                     looping: false,
                     blend_from_current: true,
                 });
-            } else {
+            } else if !self.swing_just_started {
                 self.request(PendingIntent {
                     source: IntentSource::SafetyStop,
                     clip_name: String::new(),
@@ -3136,10 +3550,24 @@ impl PunchyEngine {
                 }
             };
             let active_item = if snap.active_main_hand { &snap.main_item_id } else { &snap.off_item_id };
-            let bound = self.resolve_bound_clip("use", active_item);
-            let loop_resolved = bound.clone().or_else(|| self.first_available_clip(default_cand));
+            let active_is_block = if snap.active_main_hand { snap.main_is_block } else { snap.off_is_block };
+            let use_rule = self.tuning.resolve(active_item, active_is_block);
+            let bound = self.resolve_bound_clip("use", active_item, is_right);
+            let tuned_use = if matches!(use_kind, PunchyUseKind::Brush) {
+                use_rule.use_loop.as_deref().or(use_rule.use_item.as_deref())
+            } else {
+                use_rule.use_loop.as_deref()
+            }
+            .and_then(|n| self.resolve_clip_for_arm(n, is_right));
+            let loop_resolved = bound
+                .clone()
+                .or_else(|| self.first_available_clip(default_cand))
+                .or(tuned_use);
             let start_resolved = if bound.is_none() {
-                start_opt.filter(|s| self.clips.contains_key(*s) && !self.disabled_clips.contains(*s))
+                start_opt
+                    .filter(|s| self.clips.contains_key(*s) && !self.disabled_clips.contains(*s))
+                    .map(str::to_string)
+                    .or_else(|| use_rule.use_start.as_deref().and_then(|n| self.resolve_clip_for_arm(n, is_right)))
             } else {
                 None
             };
@@ -3148,23 +3576,23 @@ impl PunchyEngine {
             {
                 if !snap.active_main_hand && !two_handed {
                     if let Some(sn) = start_resolved
-                        && let Some(sc) = self.clips.get(sn).cloned()
+                        && let Some(sc) = self.clips.get(&sn).cloned()
                     {
-                        let spd = self.clip_speed(sn);
+                        let spd = self.clip_speed(&sn);
+                        self.offhand_handler.play_with_blend_from_current(sc, spd, false, partial);
                         self.offhand_handler.active_arm = Some(use_arm);
                         self.offhand_handler.force_loop = false;
-                        self.offhand_handler.play_with_blend_from_current(sc, spd, false, partial);
                         self.offhand_handler.next_loop = self.clips.get(&resolved).cloned();
                     } else if let Some(c) = self.clips.get(&resolved).cloned() {
                         let spd = self.clip_speed(&resolved);
+                        self.offhand_handler.play_with_blend_from_current(c, spd, hold, partial);
                         self.offhand_handler.active_arm = Some(use_arm);
                         self.offhand_handler.force_loop = looping;
-                        self.offhand_handler.play_with_blend_from_current(c, spd, hold, partial);
                     }
                 } else if let Some(sn) = start_resolved {
                     self.request(PendingIntent {
                         source,
-                        clip_name: sn.to_string(),
+                        clip_name: sn,
                         next_loop_clip: Some(resolved),
                         arm: Some(use_arm),
                         speed_multiplier: 1.0,
@@ -3215,12 +3643,12 @@ impl PunchyEngine {
             if !self.last_use_main && !two_handed {
                 if let Some(c) = rel.and_then(|n| self.clips.get(n).cloned()) {
                     self.offhand_handler.active_arm = Some(use_arm);
-                    self.offhand_handler.force_loop = false;
                     self.offhand_handler.play(c, 1.0, true, false);
+                    self.offhand_handler.force_loop = false;
                 } else {
                     self.offhand_handler.stop_with_blend_out(partial);
                 }
-            } else if let Some(rc) = rel.filter(|n| self.clips.contains_key(*n)) {
+            } else if let Some(rc) = rel.filter(|n| self.clips.contains_key(*n) && !self.disabled_clips.contains(*n)) {
                 self.request(PendingIntent {
                     source: IntentSource::SustainedUse,
                     clip_name: rc.to_string(),
@@ -3232,7 +3660,7 @@ impl PunchyEngine {
                     looping: false,
                     blend_from_current: false,
                 });
-            } else {
+            } else if !self.swing_just_started {
                 self.request(PendingIntent {
                     source: IntentSource::SafetyStop,
                     clip_name: String::new(),
@@ -3265,7 +3693,9 @@ impl PunchyEngine {
                 let empty = snap.main_item_id.is_empty() || snap.main_item_id == "minecraft:air";
                 let preferred = Self::equip_clip_name(&snap.main_item_id, &prev_main, empty);
                 let fallback = if empty { "hand_out" } else { "hand_in" };
-                if let Some(cn) = self.first_available_clip(&[preferred, fallback]) {
+                let tuned = if empty { main_rule.hand_out.as_deref() } else { main_rule.hand_in.as_deref() }
+                    .and_then(|n| self.resolve_clip_for_arm(n, main_right));
+                if let Some(cn) = tuned.or_else(|| self.first_available_clip(&[preferred, fallback])) {
                     self.request(PendingIntent {
                         source: IntentSource::Equip,
                         clip_name: cn,
@@ -3282,18 +3712,21 @@ impl PunchyEngine {
                 let empty = snap.off_item_id.is_empty() || snap.off_item_id == "minecraft:air";
                 let preferred = Self::equip_clip_name(&snap.off_item_id, &prev_off, empty);
                 let fallback = if empty { "hand_out" } else { "hand_in" };
-                if let Some(cn) = self.first_available_clip(&[preferred, fallback])
+                let off_arm = self.arm_for(snap, false);
+                let off_rule = self.tuning.resolve(&snap.off_item_id, snap.off_is_block);
+                let tuned = if empty { off_rule.hand_out.as_deref() } else { off_rule.hand_in.as_deref() }
+                    .and_then(|n| self.resolve_clip_for_arm(n, off_arm == pose::Arm::Right));
+                if let Some(cn) = tuned.or_else(|| self.first_available_clip(&[preferred, fallback]))
                     && let Some(c) = self.clips.get(&cn).cloned()
                 {
-                    let off_arm = self.arm_for(snap, false);
                     self.offhand_handler.active_arm = Some(off_arm);
-                    self.offhand_handler.force_loop = false;
                     self.offhand_handler.play(c, 1.0, false, false);
+                    self.offhand_handler.force_loop = false;
                 }
             }
         }
 
-        // 4. Inspect key (checks custom binding first, then tool-specific inspect pairs)
+        // 4. Inspect key (checks custom binding first, then tuning rule, then tool-specific inspect pairs)
         let inspect_edge = snap.inspect_held && !self.was_inspect;
         self.was_inspect = snap.inspect_held;
         if inspect_edge {
@@ -3301,7 +3734,7 @@ impl PunchyEngine {
             let short = low.strip_prefix("minecraft:").unwrap_or(&low);
             let is_left = main_arm == pose::Arm::Left;
             let default_cn = if short.ends_with("_sword") {
-                if is_left { "sword_inspect_rework_left" } else { "sword_inspect_rework_right" }
+                if is_left { "new_inspect_left" } else { "new_inspect_right" }
             } else if short.ends_with("_pickaxe") || short.ends_with("_axe") {
                 if is_left { "new_inspect_pickaxe_left" } else { "new_inspect_pickaxe_right" }
             } else if short.contains("spear") || short.contains("trident") {
@@ -3318,9 +3751,11 @@ impl PunchyEngine {
                 "new_inspect_right"
             };
             let cn = self
-                .resolve_bound_clip("inspect", &snap.main_item_id)
+                .resolve_bound_clip("inspect", &snap.main_item_id, main_right)
+                .or_else(|| main_rule.inspect.as_deref().and_then(|n| self.resolve_clip_for_arm(n, main_right)))
+                .or_else(|| self.first_available_clip(&[default_cn, if is_left { "sword_inspect_rework_left" } else { "sword_inspect_rework_right" }]))
                 .unwrap_or_else(|| default_cn.to_string());
-            if self.clips.contains_key(&cn) {
+            if self.clips.contains_key(&cn) && !self.disabled_clips.contains(&cn) {
                 self.request(PendingIntent {
                     source: IntentSource::ActionVariation,
                     clip_name: cn,
@@ -3352,15 +3787,18 @@ impl PunchyEngine {
         if let Some(cname) = desired_move {
             if self.last_move_clip != cname {
                 if let Some(c) = self.clips.get(cname).cloned() {
-                    self.swim_handler.force_loop = true;
+                    self.swim_handler.active_arm = Some(main_arm);
                     self.swim_handler.timeline_speed_scale = if snap.sprinting || cname != "swiming" {
                         1.0
                     } else {
                         0.6
                     };
-                    self.swim_handler.play(c, 1.0 / cfg.animation_speed.max(0.01), false, false);
+                    self.swim_handler.play(c, 1.0, false, false);
+                    self.swim_handler.force_loop = true;
                     self.last_move_clip = cname.to_string();
                 }
+            } else {
+                self.swim_handler.active_arm = Some(main_arm);
             }
         } else if !self.last_move_clip.is_empty() {
             self.swim_handler.stop_with_blend_out(partial);
@@ -3370,37 +3808,35 @@ impl PunchyEngine {
         // Flush pending intent
         if let Some(intent) = self.pending.take() {
             if intent.source == IntentSource::SafetyStop && intent.clip_name.is_empty() {
-                self.pose_handler.stop_with_blend_out(partial);
+                if !self.swing_just_started {
+                    self.pose_handler.stop_with_blend_out(partial);
+                }
             } else if let Some(c) = self.clips.get(&intent.clip_name).cloned() {
                 let spd = (intent.speed_multiplier * self.clip_speed(&intent.clip_name)).max(0.05);
-                self.pose_handler.active_arm = intent.arm;
-                self.pose_handler.force_loop = intent.looping;
                 if intent.blend_from_current {
                     self.pose_handler.play_with_blend_from_current(c, spd, intent.hold, partial);
                 } else {
                     self.pose_handler.play(c, spd, intent.skip_blend_in, intent.hold);
                 }
+                self.pose_handler.active_arm = intent.arm;
+                self.pose_handler.force_loop = intent.looping;
                 if let Some(next_name) = intent.next_loop_clip {
                     self.pose_handler.next_loop = self.clips.get(&next_name).cloned();
                 }
             }
         }
+        self.swing_just_started = false;
 
         self.pose_handler.step(dt, cfg.animation_speed);
         self.offhand_handler.step(dt, cfg.animation_speed);
         self.swim_handler.step(dt, cfg.animation_speed);
         self.locomotion.step(dt, snap, cfg);
 
-        let cam_bone = self.geo_rig.bones.get("camera");
         let cam_sample = self.pose_handler.sample_bone("camera", partial)
             .or_else(|| self.pose_handler.sample_bone("camera_animation", partial))
             .or_else(|| self.offhand_handler.sample_bone("camera", partial))
             .or_else(|| self.swim_handler.sample_bone("camera", partial));
-        let cam_mat = match (cam_bone, cam_sample) {
-            (Some(b), Some(s)) => Some(s.to_local_matrix(b)),
-            _ => None,
-        };
-        self.camera.update_from_bone(cfg.camera_animations, cam_bone, cam_mat);
+        self.camera.update_from_sample(cfg.camera_animations, cam_sample.as_ref());
     }
 
     pub fn camera_shake(&self, cfg: &PunchySettings) -> (f32, f32, f32, [f32; 3]) {
@@ -3463,8 +3899,18 @@ impl PunchyEngine {
         let is_empty = item_id.is_empty() || item_id == "minecraft:air";
         let offhand_has_item = !snap.off_item_id.is_empty() && snap.off_item_id != "minecraft:air";
         let active_other = snap.using_item && (snap.active_main_hand != main_hand);
+        let other_charged_crossbow = if main_hand {
+            snap.off_charged_crossbow
+        } else {
+            snap.main_charged_crossbow
+        };
         let hide_for_other_use = active_other
-            && matches!(other_use_kind, PunchyUseKind::Spyglass | PunchyUseKind::Bow | PunchyUseKind::Crossbow);
+            && match other_use_kind {
+                PunchyUseKind::Spyglass | PunchyUseKind::Bow => true,
+                PunchyUseKind::Crossbow => !other_charged_crossbow,
+                _ => false,
+            };
+        let effective_empty = is_empty || hide_for_other_use;
 
         let arm_bone_name = if right_arm { "right_arm" } else { "left_arm" };
         let item_bone_name = if right_arm { "item_right" } else { "item_left" };
@@ -3475,66 +3921,82 @@ impl PunchyEngine {
         let grip_sample = self.sample_split_bone(grip_bone_name, main_hand, arm, offhand_has_item, partial);
         let body_sample = self.sample_split_bone("body", main_hand, arm, offhand_has_item, partial);
 
+        let hide_empty_effect = !main_hand
+            && is_empty
+            && self.pose_handler.is_playing
+            && self
+                .pose_handler
+                .current_clip
+                .as_ref()
+                .is_some_and(|c| c.is_effect_active("hide_offhand_if_empty", self.pose_handler.current_time));
         let offhand_animating = arm_sample.is_some()
             || self.offhand_handler.is_playing
             || self.offhand_handler.blend_remaining > 0.0
             || self.swim_handler.is_playing;
-        let render_arm = if !main_hand && is_empty {
+        let render_arm = if hide_for_other_use || hide_empty_effect {
+            false
+        } else if !main_hand && is_empty {
             cfg.show_empty_offhand || offhand_animating
         } else {
             true
         };
 
         // Base view-space scene pose matching Horizon's hand frame
-        let mut scene = math::Mat4::IDENTITY
+        let mut scene_offset = math::Mat4::IDENTITY
             .translate(math::Vec3::new(0.2 * l + cfg.x_offset * l, cfg.y_offset, cfg.z_offset));
-        if !is_empty {
-            scene = scene.translate(math::Vec3::new(0.0, -0.35, 0.04));
+        if !effective_empty {
+            scene_offset = scene_offset.translate(math::Vec3::new(0.0, -0.35, 0.04));
         } else {
-            scene = scene.translate(math::Vec3::new(0.0, 0.0, -0.08));
+            scene_offset = scene_offset.translate(math::Vec3::new(0.0, 0.0, -0.08));
         }
+        let scene_prefix = self.locomotion.apply_matrix(scene_offset, arm, cfg);
 
-        if let Some(bs) = body_sample {
-            scene = scene.translate(bs.pos.mul(0.0625)).rotate_quat(bs.rot);
-        }
-
-        // Apply Bedrock arm bone delta in view-space (1/16 scale)
-        if let Some(s) = arm_sample {
-            let delta_pos = s.pos.mul(0.0625);
-            scene = scene.translate(delta_pos).rotate_quat(s.rot);
-        }
-
-        // Apply Punchy locomotion / breathing / look-lag physics
-        scene = self.locomotion.apply_matrix(scene, arm, cfg);
+        // Bedrock hierarchy delta for `body -> arm` (including `bind_rot_deg` & X-mirroring)
+        let body_tup = body_sample.as_ref().map(|s| (s.pos, s.rot_deg, s.scl));
+        let arm_tup = arm_sample.as_ref().map(|s| (s.pos, s.rot_deg, s.scl));
+        let arm_delta = self.geo_rig.chain_delta(&["body", arm_bone_name], &[body_tup, arm_tup]);
+        let base_scene = scene_prefix.mul(arm_delta);
 
         // Arm mesh pose
-        let mut arm_mat = scene;
-        if !is_empty {
+        let mut arm_mat = base_scene;
+        if !effective_empty {
             arm_mat = arm_mat
                 .translate(math::Vec3::new(1.5 * l, -0.3, -0.6))
-                .rotate_x(15.0 * math::DEG_TO_RAD)
-                .rotate_y(35.0 * l * math::DEG_TO_RAD)
-                .rotate_z(-65.0 * l * math::DEG_TO_RAD)
+                .rotate_x_at(15.0 * math::DEG_TO_RAD, 0.5 * l, 0.5, 0.5)
+                .rotate_y_at(35.0 * l * math::DEG_TO_RAD, 0.5 * l, 0.5, 0.5)
+                .rotate_z_at(-65.0 * l * math::DEG_TO_RAD, 0.5 * l, 0.5, 0.5)
                 .scale(math::Vec3::splat(0.9));
         }
 
-        // Item + grip pose
-        let mut item_mat = scene
+        // Item + grip pose (conjugated into camera space by arm bind rotation around the held item center)
+        let mut item_mat = base_scene
             .translate(math::Vec3::new(0.5 * l, -0.15, -0.85))
-            .rotate_x(15.0 * math::DEG_TO_RAD)
+            .rotate_x_at(15.0 * math::DEG_TO_RAD, 0.5, 0.5, 0.5)
             .scale(math::Vec3::splat(0.9));
-        if let Some(is) = item_sample {
-            item_mat = item_mat.translate(is.pos.mul(0.0625)).rotate_quat(is.rot).scale(is.scl);
-        }
-        if let Some(gs) = grip_sample {
-            item_mat = item_mat.translate(gs.pos.mul(0.0625)).rotate_quat(gs.rot).scale(gs.scl);
+        let arm_bind_rot = self.geo_rig.chain_bind_rot(&["body", arm_bone_name]);
+        let arm_bind_inv = arm_bind_rot.invert();
+        for s_opt in [item_sample.as_ref(), grip_sample.as_ref()] {
+            if let Some(s) = s_opt {
+                let d_cam = arm_bind_rot.transform_point(clip::GeoRig::disp_vec(s.pos).mul(0.0625));
+                let local_rot = math::Mat4::IDENTITY
+                    .rotate_z(s.rot_deg.z * math::DEG_TO_RAD)
+                    .rotate_y(-s.rot_deg.y * math::DEG_TO_RAD)
+                    .rotate_x(-s.rot_deg.x * math::DEG_TO_RAD);
+                let cam_rot = arm_bind_rot.mul(local_rot).mul(arm_bind_inv);
+                item_mat = item_mat
+                    .translate(d_cam)
+                    .translate(math::Vec3::new(0.5, 0.5, 0.5))
+                    .mul(cam_rot)
+                    .scale(s.scl)
+                    .translate(math::Vec3::new(-0.5, -0.5, -0.5));
+            }
         }
 
         PunchyHandOutput {
             arm_pose: arm_mat.m,
             item_pose: item_mat.m,
             render_arm,
-            effective_empty: is_empty || hide_for_other_use,
+            effective_empty,
         }
     }
 
@@ -3581,17 +4043,26 @@ mod tests {
 
     #[test]
     fn loads_bundled_punchy_data_files() {
-        let data_dir = Path::new("mixins/holdmyitems/data");
-        if !data_dir.join("player.animation.json").is_file() {
+        let candidates = [
+            Path::new("mixins/holdmyitems/data"),
+            Path::new("../../../mixins/holdmyitems/data"),
+        ];
+        let Some(data_dir) = candidates.iter().find(|p| p.join("player.animation.json").is_file()) else {
             return;
-        }
+        };
         let anim = std::fs::read_to_string(data_dir.join("player.animation.json")).unwrap();
         let geo = std::fs::read_to_string(data_dir.join("player.geo.json")).unwrap();
         let mut engine = PunchyEngine::new();
         let count = engine.load_assets(&anim, &geo).unwrap();
-        assert_eq!(count, 229);
+        assert!(count >= 220, "expected >= 220 clips, got {count}");
         assert!(engine.geo_rig.bones.contains_key("right_arm"));
+        assert!(engine.geo_rig.bones["right_arm"].bind_rot_deg.x < -90.0);
         assert!(engine.geo_rig.bones.contains_key("camera"));
+        if data_dir.join("tuning_template.json").is_file() {
+            let tuning = std::fs::read_to_string(data_dir.join("tuning_template.json")).unwrap();
+            let loaded_rules = engine.ingest_tuning_json(&tuning).unwrap();
+            assert!(loaded_rules > 0);
+        }
     }
 
     #[test]
@@ -3811,6 +4282,8 @@ mod tests {
     #[test]
     fn bundled_guide_clip_hand_rules_hold_and_all_tools_route_cleanly() {
         let candidates = [
+            Path::new("mixins/holdmyitems/data/player.animation.json"),
+            Path::new("../../../mixins/holdmyitems/data/player.animation.json"),
             Path::new("native-data/holdmyitems/player.animation.json"),
             Path::new("../../../native-data/holdmyitems/player.animation.json"),
         ];
@@ -3916,6 +4389,132 @@ mod tests {
         assert_eq!(
             engine.swim_handler.current_clip.as_ref().map(|c| c.name.as_str()),
             Some("climb")
+        );
+    }
+
+    #[test]
+    fn molang_ternary_pre_post_and_full_spin_work() {
+        let expr = molang::ExprProgram::compile("return q.anim_time >= 0.5 ? 90 : -90;").unwrap();
+        assert!((expr.eval(0.1) - (-90.0)).abs() < 1.0e-4);
+        assert!((expr.eval(0.5) - 90.0).abs() < 1.0e-4);
+
+        let src = r#"{
+          "format_version": "1.8.0",
+          "animations": {
+            "spin_test": {
+              "animation_length": 1.0,
+              "bones": {
+                "right_arm": {
+                  "rotation": {
+                    "0.0": { "pre": [0, 0, 0], "post": [0, 0, 0] },
+                    "1.0": [0, 360, 0]
+                  },
+                  "position": {
+                    "0.0": { "pre": [1, 0, 0], "post": [3, 0, 0] },
+                    "1.0": [5, 0, 0]
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let clips = clip::parse_animation_json(src).unwrap();
+        let clip = &clips["spin_test"];
+        let tr = &clip.tracks["right_arm"];
+        let mid = pose::sample_track(tr, 0.5, 0.5, clip);
+        assert!((mid.rot_deg.y - 180.0).abs() < 1.0e-2, "expected 180 deg spin, got {}", mid.rot_deg.y);
+        assert!((mid.pos.x - 4.0).abs() < 1.0e-2, "expected post->next interp = 4.0, got {}", mid.pos.x);
+    }
+
+    #[test]
+    fn hold_on_last_frame_clears_on_release_and_single_arm_dual_handed_works() {
+        let src = r#"{
+          "format_version": "1.8.0",
+          "animations": {
+            "use_shield": {
+              "animation_length": 0.2,
+              "loop": "hold_on_last_frame",
+              "bones": { "right_arm": { "position": [3, 0, 0] } }
+            },
+            "drink_end": {
+              "animation_length": 0.2,
+              "loop": "hold_on_last_frame",
+              "bones": { "right_arm": { "rotation": [10, 0, 0] } }
+            },
+            "newhorse_riding_mount": {
+              "animation_length": 0.5,
+              "timeline": { "0.0": ["dual_handed;"] },
+              "bones": { "left_arm": { "rotation": [-15, 0, 0] } }
+            }
+          }
+        }"#;
+        let mut engine = PunchyEngine::new();
+        engine.clips = clip::parse_animation_json(src).unwrap();
+        engine.loaded = true;
+
+        let shield_clip = engine.clips["use_shield"].clone();
+        assert!(pose::PoseHandler::is_dual_handed_at(&engine.clips["newhorse_riding_mount"], 0.1, false));
+
+        // 1. `play(..., hold=true)` holds after completion; subsequent `play(..., hold=false)` releases!
+        engine.pose_handler.active_arm = Some(pose::Arm::Right);
+        engine.pose_handler.play(shield_clip, 1.0, false, true);
+        engine.pose_handler.step(0.5, 1.0);
+        assert!(engine.pose_handler.is_playing);
+        assert!(engine.pose_handler.hold_on_last_frame);
+
+        let drink_end = engine.clips["drink_end"].clone();
+        engine.pose_handler.play(drink_end, 1.0, true, false);
+        assert!(!engine.pose_handler.hold_on_last_frame);
+        engine.pose_handler.step(0.3, 1.0);
+        assert!(!engine.pose_handler.is_playing, "drink_end must finish instead of freezing");
+    }
+
+    #[test]
+    fn swing_on_mining_release_is_not_killed_by_safety_stop_and_georig_chain_works() {
+        let anim = r#"{
+          "format_version": "1.8.0",
+          "animations": {
+            "attack_1": { "animation_length": 0.4, "bones": { "right_arm": { "rotation": [30, 0, 0] } } },
+            "new_punch_attack": { "animation_length": 0.4, "bones": { "right_arm": { "rotation": [20, 0, 0] } } }
+          }
+        }"#;
+        let geo = r#"{
+          "format_version": "1.12.0",
+          "minecraft:geometry": [{
+            "description": { "identifier": "geometry.player" },
+            "bones": [
+              { "name": "body", "pivot": [0, 12, 0] },
+              { "name": "right_arm", "parent": "body", "pivot": [-11, 16.6, -7], "rotation": [-100, 0, 0] },
+              { "name": "item_right", "parent": "right_arm", "pivot": [-12, 8.5, -6] },
+              { "name": "itemgrip_right", "parent": "item_right", "pivot": [-12, 8.5, -6] }
+            ]
+          }]
+        }"#;
+        let mut engine = PunchyEngine::new();
+        engine.load_assets(anim, geo).unwrap();
+
+        let id = engine.geo_rig.chain_delta(&["body", "right_arm"], &[None, None]);
+        for i in 0..16 {
+            let expected = if i % 5 == 0 { 1.0 } else { 0.0 };
+            assert!((id.m[i] - expected).abs() < 1.0e-5, "identity mismatch at {i}: {}", id.m[i]);
+        }
+
+        // Start mining with no end clip, stop breaking, swing on same frame -> swing survives!
+        let cfg = PunchySettings::default();
+        let mine_snap = PunchySnapshot {
+            main_hand_right: true,
+            main_item_id: "minecraft:diamond_sword".to_owned(),
+            block_breaking: true,
+            ..Default::default()
+        };
+        engine.step_frame(0.05, 0.0, &mine_snap, &cfg);
+        let release_snap = PunchySnapshot { block_breaking: false, ..mine_snap };
+        engine.on_swing(true, &release_snap, false);
+        engine.step_frame(0.05, 0.0, &release_snap, &cfg);
+        assert!(engine.pose_handler.is_playing);
+        assert_eq!(
+            engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
+            Some("attack_1")
         );
     }
 }

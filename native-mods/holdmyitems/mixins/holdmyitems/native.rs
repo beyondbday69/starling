@@ -33,6 +33,8 @@ const BUNDLED_PACK_FILENAME: &str = "holdmyitems-pack.zip";
 const BUNDLED_PACK_ID: &str = "file/holdmyitems-pack.zip";
 const BUNDLED_PUNCHY_ANIM: &[u8] = crate::native_data!("holdmyitems", "player.animation.json");
 const BUNDLED_PUNCHY_GEO: &[u8] = crate::native_data!("holdmyitems", "player.geo.json");
+const BUNDLED_TUNING_TEMPLATE: &[u8] = crate::native_data!("holdmyitems", "tuning_template.json");
+const BUNDLED_CUSTOM_BINDINGS: &[u8] = crate::native_data!("holdmyitems", "custom_bindings.json");
 
 #[derive(Default)]
 struct State {
@@ -124,11 +126,68 @@ fn load_bundled_scripts(game: &Game<'_>, state: &mut State) {
     }
 }
 
+fn collect_dir_files_recursive(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut sub: Vec<std::path::PathBuf> = entries.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    sub.sort();
+    for path in sub {
+        if path.is_dir() {
+            collect_dir_files_recursive(&path, out);
+        } else if path.is_file() {
+            out.push(path);
+        }
+    }
+}
+
+fn ingest_pack_json_entry(
+    state: &mut State,
+    bindings: &mut punchy_loader::CustomBindings,
+    rel_name: &str,
+    text: &str,
+) {
+    let low = rel_name.replace('\\', "/").to_ascii_lowercase();
+    let fname = low.rsplit('/').next().unwrap_or(&low);
+    if fname == "custom_bindings.json" {
+        if let Ok(parsed) = punchy_loader::parse_custom_bindings_json(text) {
+            bindings.merge(parsed);
+        }
+        return;
+    }
+    if fname == "tuning_template.json"
+        || low.contains("/compat/")
+        || low.starts_with("compat/")
+        || low.contains("/definitions/")
+        || low.starts_with("definitions/")
+    {
+        let _ = state.punchy_catalog.tuning.ingest_json(text);
+        let _ = state.punchy.ingest_tuning_json(text);
+        return;
+    }
+    if fname.ends_with(".geo.json") {
+        if let Ok(rig) = punchy::clip::GeoRig::parse_geo_json(text)
+            && !rig.bones.is_empty()
+        {
+            state.punchy.geo_rig = rig;
+        }
+        return;
+    }
+    if fname.ends_with(".json") {
+        if let Err(err) = state.punchy.merge_animation_json(text) {
+            eprintln!("Custom animation load error ({rel_name}): {err}");
+        } else {
+            let _ = state.punchy_catalog.ingest_animation_json(rel_name, text, true);
+        }
+    }
+}
+
 fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
     if state.punchy_loaded {
         return;
     }
     state.punchy_loaded = true;
+    state.punchy.reset_assets();
     state.punchy_catalog.clear();
     let built_dir = game.native_built_data(hmi::ID);
     let data_dir = game.native_data_dir(hmi::ID);
@@ -156,61 +215,120 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
         }
     }
 
-    // Load custom animation packs (`animations/*.json` and `custom_animations.json`)
-    let mut anim_dirs = vec![data_dir.join("animations")];
-    if let Some(dir) = &built_dir {
-        anim_dirs.push(dir.join("animations"));
+    if let Some(tuning_src) = read_asset("tuning_template.json", BUNDLED_TUNING_TEMPLATE) {
+        let _ = state.punchy_catalog.tuning.ingest_json(&tuning_src);
+        let _ = state.punchy.ingest_tuning_json(&tuning_src);
     }
-    for dir in anim_dirs {
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            let mut paths: Vec<std::path::PathBuf> = entries
-                .filter_map(|e| e.ok().map(|x| x.path()))
-                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
-                .collect();
-            paths.sort();
-            for path in paths {
-                let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
-                    continue;
-                };
-                if fname == "custom_bindings.json" {
-                    continue;
-                }
-                if let Ok(text) = std::fs::read_to_string(&path) {
-                    if let Err(err) = state.punchy.merge_animation_json(&text) {
-                        eprintln!("Custom animation load error ({fname}): {err}");
-                    } else {
-                        let _ = state.punchy_catalog.ingest_animation_json(fname, &text, true);
+
+    let mut merged_bindings = punchy_loader::CustomBindings::default();
+    if let Ok(bundled_bind) = std::str::from_utf8(BUNDLED_CUSTOM_BINDINGS)
+        && let Ok(parsed) = punchy_loader::parse_custom_bindings_json(bundled_bind)
+    {
+        merged_bindings.merge(parsed);
+    }
+    if let Some(dir) = &built_dir
+        && let Ok(t) = std::fs::read_to_string(dir.join("custom_bindings.json"))
+        && let Ok(parsed) = punchy_loader::parse_custom_bindings_json(&t)
+    {
+        merged_bindings.merge(parsed);
+    }
+
+    // Recursively load custom animation packs, tuning/compat/definitions JSONs, and `.zip` packs
+    let mut scan_dirs = vec![
+        data_dir.join("animations"),
+        data_dir.join("compat"),
+        data_dir.join("definitions"),
+        data_dir.join("packs"),
+    ];
+    if let Some(dir) = &built_dir {
+        scan_dirs.push(dir.join("animations"));
+        scan_dirs.push(dir.join("compat"));
+        scan_dirs.push(dir.join("definitions"));
+        scan_dirs.push(dir.join("packs"));
+    }
+    for dir in scan_dirs {
+        let mut paths = Vec::new();
+        collect_dir_files_recursive(&dir, &mut paths);
+        let is_compat = dir.file_name().and_then(|s| s.to_str()) == Some("compat");
+        let is_defs = dir.file_name().and_then(|s| s.to_str()) == Some("definitions");
+        for path in paths {
+            let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+            if ext == "zip" {
+                if let Ok(bytes) = std::fs::read(&path)
+                    && let Ok(entries) = punchy_loader::extract_json_files_from_zip(&bytes)
+                {
+                    for (entry_path, entry_text) in entries {
+                        ingest_pack_json_entry(state, &mut merged_bindings, &entry_path, &entry_text);
                     }
+                }
+                continue;
+            }
+            if ext != "json" {
+                continue;
+            }
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                let tag = if is_compat {
+                    format!("compat/{fname}")
+                } else if is_defs {
+                    format!("definitions/{fname}")
+                } else {
+                    path.to_string_lossy().into_owned()
+                };
+                ingest_pack_json_entry(state, &mut merged_bindings, &tag, &text);
+            }
+        }
+    }
+
+    // Also load `.zip` packs dropped directly into `data_dir` (excluding HMI resourcepack zip)
+    if let Ok(top_entries) = std::fs::read_dir(&data_dir) {
+        let mut zips: Vec<std::path::PathBuf> = top_entries
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .filter(|p| {
+                p.is_file()
+                    && p.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                    && p.file_name().and_then(|s| s.to_str()) != Some(BUNDLED_PACK_FILENAME)
+            })
+            .collect();
+        zips.sort();
+        for zp in zips {
+            if let Ok(bytes) = std::fs::read(&zp)
+                && let Ok(entries) = punchy_loader::extract_json_files_from_zip(&bytes)
+            {
+                for (entry_path, entry_text) in entries {
+                    ingest_pack_json_entry(state, &mut merged_bindings, &entry_path, &entry_text);
                 }
             }
         }
     }
+
     if let Ok(custom_text) = std::fs::read_to_string(data_dir.join("custom_animations.json")) {
         if state.punchy.merge_animation_json(&custom_text).is_ok() {
             let _ = state.punchy_catalog.ingest_animation_json("custom_animations.json", &custom_text, true);
         }
     }
 
-    // Load optional `custom_bindings.json` for action / item -> clip overrides
     for bind_path in [
         data_dir.join("custom_bindings.json"),
         data_dir.join("animations").join("custom_bindings.json"),
     ] {
         if let Ok(bind_text) = std::fs::read_to_string(&bind_path) {
             match punchy_loader::parse_custom_bindings_json(&bind_text) {
-                Ok(bindings) => {
-                    state.punchy_catalog.bindings = bindings.clone();
-                    state.punchy.set_custom_bindings(
-                        bindings.actions,
-                        bindings.items,
-                        bindings.speeds,
-                        bindings.disabled.into_iter().collect(),
-                    );
-                }
+                Ok(bindings) => merged_bindings.merge(bindings),
                 Err(err) => eprintln!("Custom bindings parse error: {err}"),
             }
         }
     }
+
+    state.punchy_catalog.bindings = merged_bindings.clone();
+    state.punchy.set_custom_bindings(
+        merged_bindings.actions,
+        merged_bindings.items,
+        merged_bindings.speeds,
+        merged_bindings.disabled.into_iter().collect(),
+    );
 }
 
 fn to_punchy_use_kind(kind: UseKind) -> punchy::PunchyUseKind {
@@ -679,8 +797,11 @@ impl Game<'_> {
         let off_flags = self.classify_stack(self.offhand.as_ref(), 0.0);
         let inspect_down = with_state(|s| s.inspect_down);
         let frame_input = self.build_frame_input(0.0, inspect_down);
-        let punchy_snap = self.to_punchy_snapshot(&frame_input, &main_flags, &off_flags);
+        let mut punchy_snap = self.to_punchy_snapshot(&frame_input, &main_flags, &off_flags);
         let is_main = hand == Hand::Main;
+        if is_main && self.used_hand() == Some(Hand::Off) {
+            punchy_snap.use_swing = false;
+        }
         let breaking = self.is_hmi_breaking_block();
         let left_now = self.attack_held() || breaking || (is_main && self.clicks.destroying.active);
         let right_now = self.use_held();
@@ -1757,6 +1878,8 @@ impl Game<'_> {
                 with_state(|s| {
                     s.scripts_loaded = false;
                     s.punchy_loaded = false;
+                    s.punchy.reset_assets();
+                    s.punchy_catalog.clear();
                 });
                 let fresh = read_config(self);
                 apply_config(fresh);

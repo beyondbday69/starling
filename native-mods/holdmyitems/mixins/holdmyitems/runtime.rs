@@ -463,7 +463,7 @@ impl Default for Config {
             sword_counter_attack: true,
             enchanted_outlines: true,
             punchy_mode: false,
-            punchy_anim_speed: 2.0,
+            punchy_anim_speed: 1.0,
             punchy_camera_animations: true,
             punchy_walk_bob: true,
             punchy_sprint_swing: true,
