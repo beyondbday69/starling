@@ -709,12 +709,12 @@ fn cycle_punchy_speed(speed: f32) -> f32 {
 
 pub fn settings_labels(loaded: &LoadedConfig) -> Vec<String> {
     let Ok(c) = loaded else {
-        return vec!["Reload config.json (fix syntax error)".to_owned()];
+        return vec!["Reload config.json: Fix syntax error".to_owned()];
     };
     let engine_label = if c.punchy_mode {
         "Punchy! FPA (3.2b)"
     } else {
-        "Hold My Items 5.2.1"
+        "Hold My Items 5.2.3"
     };
     let mut out = vec![
         format!("Animation Mode: {engine_label}"),
@@ -766,8 +766,8 @@ pub fn settings_labels(loaded: &LoadedConfig) -> Vec<String> {
             ));
         }
     }
-    out.push("Open Punchy! Custom Overlay [P]".to_owned());
-    out.push("Reset Hold My Items Defaults".to_owned());
+    out.push("Punchy! Custom Overlay [P]: Open".to_owned());
+    out.push("Reset Hold My Items Defaults: Reset".to_owned());
     out
 }
 
@@ -4413,6 +4413,7 @@ mod tests {
 
         let labels_tab1 = settings_labels(&Ok(cfg.clone()));
         assert_eq!(labels_tab1.len(), 11);
+        assert!(labels_tab1.iter().any(|l| l == "Punchy! Custom Overlay [P]: Open"));
         if let Some(SettingsEffect::Save(updated)) = settings_click(&Ok(cfg.clone()), 0) {
             assert!(!updated.punchy_mode);
         } else {

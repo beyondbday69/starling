@@ -41,6 +41,7 @@ struct State {
     punchy_loaded: bool,
     pack_ensured: bool,
     inspect_down: bool,
+    overlay_closed_esc: bool,
     left_continued: bool,
     right_continued: bool,
     last_partial: f32,
@@ -1378,12 +1379,135 @@ impl Game<'_> {
         }
     }
 
+    #[inline]
+    fn punchy_panel_box(row_count: usize) -> (f32, f32, f32, f32) {
+        let x = 14.0_f32;
+        let y = 14.0_f32;
+        let w = 296.0_f32;
+        let h = 58.0 + (row_count as f32) * 15.0 + 18.0;
+        (x, y, w, h)
+    }
+
+    #[inline]
+    fn point_in_rect(cx: f32, cy: f32, r: [f32; 4]) -> bool {
+        cx >= r[0] && cx <= r[0] + r[2] && cy >= r[1] && cy <= r[1] + r[3]
+    }
+
+    #[inline]
+    pub(crate) fn holdmyitems_overlay_open(&self) -> bool {
+        enabled(self) && with_state(|s| s.punchy.ui_open)
+    }
+
+    pub(crate) fn holdmyitems_consume_escape(&mut self) -> bool {
+        with_state(|s| std::mem::take(&mut s.overlay_closed_esc))
+    }
+
+    pub(crate) fn holdmyitems_options_key(&mut self, key: winit::keyboard::KeyCode) -> bool {
+        if !enabled(self) {
+            return false;
+        }
+        let Some(name) = horizon_client::keybinds::key_name(key) else {
+            return false;
+        };
+        let menu_key = self.punchy_menu_key_name();
+        let was_open = with_state(|s| s.punchy.ui_open);
+        if name == menu_key {
+            self.holdmyitems_key(name, true);
+            return true;
+        }
+        if !was_open {
+            return false;
+        }
+        let lower = name.to_ascii_lowercase();
+        let short = lower.strip_prefix("key.keyboard.").unwrap_or(&lower);
+        if matches!(
+            short,
+            "escape" | "tab" | "up" | "down" | "left" | "right" | "w" | "s" | "a" | "d" | "enter" | "keypad.enter" | "space"
+        ) {
+            self.holdmyitems_key(name, true);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn holdmyitems_overlay_mouse(
+        &mut self,
+        button: winit::event::MouseButton,
+        pressed: bool,
+    ) -> bool {
+        if !pressed || button != winit::event::MouseButton::Left || !self.holdmyitems_overlay_open() {
+            return false;
+        }
+        let Some(mut cfg) = active_config(self) else {
+            return false;
+        };
+        let [cx, cy] = self.cursor();
+        let (tab, row_count) = with_state(|s| {
+            let tab = s.punchy.ui_tab.min(3);
+            (tab, punchy_ui_rows(&cfg, tab).len())
+        });
+        let (ox, oy, ow, oh) = Self::punchy_panel_box(row_count);
+        if !Self::point_in_rect(cx, cy, [ox, oy, ow, oh]) {
+            return false;
+        }
+
+        let close_rect = [ox + ow - 22.0, oy + 3.0, 16.0, 13.0];
+        if Self::point_in_rect(cx, cy, close_rect) {
+            with_state(|s| {
+                s.punchy.ui_open = false;
+                s.overlay_closed_esc = false;
+            });
+            if self.screen == Screen::Playing && self.focused && !self.pause {
+                self.capture(true);
+            }
+            return true;
+        }
+
+        let mut save_cfg = false;
+        let tab_y = oy + 33.0;
+        for idx in 0..hmi::PUNCHY_TAB_NAMES.len() {
+            let tr = [ox + 6.0 + (idx as f32) * 71.0, tab_y, 68.0, 14.0];
+            if Self::point_in_rect(cx, cy, tr) {
+                with_state(|s| {
+                    s.punchy.ui_tab = idx;
+                    s.punchy.ui_cursor = 0;
+                });
+                cfg.punchy_ui_tab = idx;
+                save_cfg = true;
+                break;
+            }
+        }
+
+        if !save_cfg {
+            let rows = punchy_ui_rows(&cfg, tab);
+            let rows_y = oy + 55.0;
+            for (idx, (_label, pill, _col)) in rows.iter().enumerate() {
+                let rr = [ox + 6.0, rows_y + (idx as f32) * 15.0, ow - 12.0, 14.0];
+                if Self::point_in_rect(cx, cy, rr) {
+                    let dir = if pill.contains('<') && cx < ox + 232.0 { -1 } else { 1 };
+                    with_state(|s| {
+                        s.punchy.ui_cursor = idx;
+                    });
+                    save_cfg = punchy_ui_activate(&mut cfg, tab, idx, dir);
+                    break;
+                }
+            }
+        }
+
+        if save_cfg {
+            self.native_set_setting(hmi::ID, hmi::CONFIG_FILE, &cfg.to_json());
+            apply_config(Ok(cfg));
+        }
+        true
+    }
+
     /// `native_key`: tracks Inspect (`key.holdmyitems.inspect`, C) and Punchy! Custom UI (`P`, arrows, Tab, Enter).
     pub(crate) fn holdmyitems_key(&mut self, key: &str, pressed: bool) {
         if !enabled(self) {
             with_state(|s| {
                 s.inspect_down = false;
                 s.punchy.ui_open = false;
+                s.overlay_closed_esc = false;
             });
             return;
         }
@@ -1394,10 +1518,19 @@ impl Game<'_> {
             return;
         }
         if key == self.punchy_menu_key_name() {
-            with_state(|s| {
+            let now_open = with_state(|s| {
                 ensure_punchy_loaded(self, s);
                 s.punchy.ui_open = !s.punchy.ui_open;
+                s.overlay_closed_esc = false;
+                s.punchy.ui_open
             });
+            if self.screen == Screen::Playing {
+                if now_open {
+                    self.capture(false);
+                } else if self.focused && !self.pause {
+                    self.capture(true);
+                }
+            }
             return;
         }
         let ui_open = with_state(|s| s.punchy.ui_open);
@@ -1410,12 +1543,15 @@ impl Game<'_> {
             return;
         };
         let mut save_cfg = false;
+        let mut closed_via_esc = false;
         with_state(|s| {
             let tab = s.punchy.ui_tab.min(3);
             let row_count = punchy_ui_rows(&cfg, tab).len().max(1);
             match short {
                 "escape" => {
                     s.punchy.ui_open = false;
+                    s.overlay_closed_esc = true;
+                    closed_via_esc = true;
                 }
                 "tab" => {
                     let next_tab = (tab + 1) % 4;
@@ -1443,142 +1579,149 @@ impl Game<'_> {
                 _ => {}
             }
         });
+        if closed_via_esc && self.screen == Screen::Playing && self.focused && !self.pause {
+            self.capture(true);
+        }
         if save_cfg {
             self.native_set_setting(hmi::ID, hmi::CONFIG_FILE, &cfg.to_json());
             apply_config(Ok(cfg));
         }
     }
 
-    /// `native_hud`: renders Punchy! custom tabbed UI overlay (if open) and queued HMI debug lines.
+    /// `native_hud`: draws queued HMI debug lines during in-game HUD pass.
     pub(crate) fn holdmyitems_hud(&mut self, batch: &mut HudBatch) {
         if !enabled(self) {
             return;
         }
-        let (lines, ui_open, tab, cursor, clip_label, clip_count) = with_state(|s| {
+        let lines = with_state(|s| std::mem::take(&mut s.hmi.debug_lines));
+        let mut y = 10.0_f32;
+        for line in &lines {
+            self.native_text(batch, line, [10.0, y], 0xFFFFFF, true);
+            y += 10.0;
+        }
+    }
+
+    /// Draws the Punchy! x Hold My Items overlay over any active screen (`Playing`, `Options`, `Paused`)
+    /// with clickable tabs, row toggles/steppers, and `[X]` close button.
+    pub(crate) fn holdmyitems_overlay_draw(&mut self, batch: &mut HudBatch) {
+        if !self.holdmyitems_overlay_open() {
+            return;
+        }
+        let Some(cfg) = active_config(self) else {
+            return;
+        };
+        let (tab, cursor, clip_label, clip_count) = with_state(|s| {
+            ensure_punchy_loaded(self, s);
             (
-                std::mem::take(&mut s.hmi.debug_lines),
-                s.punchy.ui_open,
                 s.punchy.ui_tab.min(3),
                 s.punchy.ui_cursor,
                 s.punchy.active_clip_label(),
                 s.punchy.clips.len(),
             )
         });
-        let mut y = 10.0_f32;
-        for line in &lines {
-            self.native_text(batch, line, [10.0, y], 0xFFFFFF, true);
-            y += 10.0;
-        }
+        let rows = punchy_ui_rows(&cfg, tab);
+        let (ox, oy, ow, oh) = Self::punchy_panel_box(rows.len());
+        let [cx, cy] = self.cursor();
 
-        if ui_open
-            && let Some(cfg) = active_config(self)
-        {
-            let x = 14.0_f32;
-            let mut panel_y = y.max(14.0);
-            let gold = 0xF2B01E;
-            let gold_soft = 0xFFE8A3;
-            let border = 0xE4E6E6;
-            let muted = 0xD4D4D4;
-            let framed = cfg.punchy_custom_ui;
+        let bg = if cfg.punchy_custom_ui { 0xDD11141C } else { 0xBB101014 };
+        let header_bg = if cfg.punchy_custom_ui { 0xEE1D2230 } else { 0xCC181820 };
+        let border = if cfg.punchy_custom_ui { 0xFFF2B01E } else { 0xFF8892A4 };
+        let gold = 0xFFF2B01E_u32;
+        let gold_soft = 0xFFFFE8A3_u32;
+        let muted = 0xFFB8C0CE_u32;
 
-            if framed {
-                self.native_text(
-                    batch,
-                    "+=== PUNCHY! x HOLD MY ITEMS ======================+",
-                    [x, panel_y],
-                    gold,
-                    true,
-                );
-                panel_y += 11.0;
+        // Backdrop & 1px frame
+        self.native_fill(batch, [ox, oy, ow, oh], bg);
+        self.native_fill(batch, [ox, oy, ow, 18.0], header_bg);
+        self.native_fill(batch, [ox, oy, ow, 1.0], border);
+        self.native_fill(batch, [ox, oy + oh - 1.0, ow, 1.0], border);
+        self.native_fill(batch, [ox, oy, 1.0, oh], border);
+        self.native_fill(batch, [ox + ow - 1.0, oy, 1.0, oh], border);
+
+        self.native_text(batch, "PUNCHY! x HOLD MY ITEMS", [ox + 8.0, oy + 5.0], gold, true);
+        let close_rect = [ox + ow - 22.0, oy + 3.0, 16.0, 13.0];
+        let close_hover = Self::point_in_rect(cx, cy, close_rect);
+        self.native_fill(
+            batch,
+            close_rect,
+            if close_hover { 0xFFAA2E28 } else { 0xFF4A2024 },
+        );
+        self.native_text(batch, "X", [close_rect[0] + 5.0, close_rect[1] + 3.0], 0xFFFFFFFF, true);
+
+        let mode_text = if cfg.punchy_mode {
+            format!("Engine: PUNCHY! FPA ({clip_count} clips)  |  {clip_label}")
+        } else {
+            "Engine: HOLD MY ITEMS 5.2.3 (Classic)".to_owned()
+        };
+        self.native_text(
+            batch,
+            &mode_text,
+            [ox + 8.0, oy + 21.0],
+            if cfg.punchy_mode { gold_soft } else { 0xFF55FFFF },
+            true,
+        );
+
+        let tab_y = oy + 33.0;
+        for (idx, name) in hmi::PUNCHY_TAB_NAMES.iter().enumerate() {
+            let tr = [ox + 6.0 + (idx as f32) * 71.0, tab_y, 68.0, 14.0];
+            let active = idx == tab;
+            let hovered = Self::point_in_rect(cx, cy, tr);
+            let tbg = if active {
+                0xEE4A3918
+            } else if hovered {
+                0xEE2B3142
             } else {
-                self.native_text(batch, "[Punchy! x Hold My Items]", [x, panel_y], gold, true);
-                panel_y += 11.0;
-            }
-
-            let mode_text = if cfg.punchy_mode {
-                if framed {
-                    format!("| Engine: PUNCHY! FPA ({clip_count} clips)  Clip: {clip_label}")
-                } else {
-                    format!("Engine: PUNCHY! FPA ({clip_count} clips)")
-                }
-            } else if framed {
-                "| Engine: HOLD MY ITEMS 5.2.3 (Classic)".to_owned()
-            } else {
-                "Engine: HOLD MY ITEMS 5.2.3".to_owned()
+                0xEE1B1E28
             };
+            self.native_fill(batch, tr, tbg);
+            if active {
+                self.native_fill(batch, [tr[0], tr[1] + tr[3] - 1.0, tr[2], 1.0], gold);
+            }
             self.native_text(
                 batch,
-                &mode_text,
-                [x, panel_y],
-                if cfg.punchy_mode { gold_soft } else { 0x55FFFF },
+                name,
+                [tr[0] + 8.0, tr[1] + 3.0],
+                if active { gold } else { 0xFFD8DEE9 },
                 true,
             );
-            panel_y += 11.0;
-
-            let mut tab_line = if framed { "| ".to_owned() } else { String::new() };
-            for (idx, name) in hmi::PUNCHY_TAB_NAMES.iter().enumerate() {
-                if idx == tab {
-                    tab_line.push_str(&format!("[*{name}*]  "));
-                } else {
-                    tab_line.push_str(&format!("[{name}]  "));
-                }
-            }
-            self.native_text(batch, &tab_line, [x, panel_y], gold, true);
-            panel_y += 10.0;
-
-            if framed {
-                self.native_text(
-                    batch,
-                    "+--------------------------------------------------+",
-                    [x, panel_y],
-                    border,
-                    true,
-                );
-                panel_y += 11.0;
-            }
-
-            let rows = punchy_ui_rows(&cfg, tab);
-            let active_cursor = cursor.min(rows.len().saturating_sub(1));
-            for (idx, (label, pill, pill_color)) in rows.iter().enumerate() {
-                let selected = idx == active_cursor;
-                let prefix = match (framed, selected) {
-                    (true, true) => "| > ",
-                    (true, false) => "|   ",
-                    (false, true) => "> ",
-                    (false, false) => "  ",
-                };
-                let row_color = if selected { gold_soft } else { 0xFFFFFF };
-                self.native_text(batch, &format!("{prefix}{label:<24}"), [x, panel_y], row_color, true);
-                self.native_text(batch, pill, [x + 178.0, panel_y], *pill_color, true);
-                panel_y += 11.0;
-            }
-
-            if framed {
-                self.native_text(
-                    batch,
-                    "+--------------------------------------------------+",
-                    [x, panel_y],
-                    border,
-                    true,
-                );
-                panel_y += 10.0;
-                self.native_text(
-                    batch,
-                    "| Up/Dn: Row  L/R/Enter: Edit  Tab: Page  P/Esc: Exit",
-                    [x, panel_y],
-                    muted,
-                    true,
-                );
-                panel_y += 10.0;
-                self.native_text(
-                    batch,
-                    "+==================================================+",
-                    [x, panel_y],
-                    gold,
-                    true,
-                );
-            }
         }
+
+        self.native_fill(batch, [ox + 6.0, oy + 50.0, ow - 12.0, 1.0], 0x66FFFFFF);
+
+        let active_cursor = cursor.min(rows.len().saturating_sub(1));
+        let rows_y = oy + 55.0;
+        for (idx, (label, pill, pill_color)) in rows.iter().enumerate() {
+            let rr = [ox + 6.0, rows_y + (idx as f32) * 15.0, ow - 12.0, 14.0];
+            let hovered = Self::point_in_rect(cx, cy, rr);
+            let selected = idx == active_cursor || hovered;
+            if selected {
+                self.native_fill(batch, rr, if hovered { 0xBB343B4E } else { 0x88262B38 });
+            }
+            self.native_text(
+                batch,
+                label,
+                [rr[0] + 4.0, rr[1] + 3.0],
+                if selected { gold_soft } else { 0xFFFFFFFF },
+                true,
+            );
+            self.native_text(
+                batch,
+                pill,
+                [ox + 202.0, rr[1] + 3.0],
+                0xFF000000 | *pill_color,
+                true,
+            );
+        }
+
+        let footer_y = rows_y + (rows.len() as f32) * 15.0 + 4.0;
+        self.native_fill(batch, [ox + 6.0, footer_y - 2.0, ow - 12.0, 1.0], 0x44FFFFFF);
+        self.native_text(
+            batch,
+            "Click/Tap or Tab/Arrows  |  P / Esc / X: Close",
+            [ox + 8.0, footer_y + 2.0],
+            muted,
+            true,
+        );
     }
 
     /// `native_command`: handles `/hmi` and `/holdmyitems` commands.
@@ -1637,8 +1780,16 @@ impl Game<'_> {
                 let open = with_state(|s| {
                     ensure_punchy_loaded(self, s);
                     s.punchy.ui_open = !s.punchy.ui_open;
+                    s.overlay_closed_esc = false;
                     s.punchy.ui_open
                 });
+                if self.screen == Screen::Playing {
+                    if open {
+                        self.capture(false);
+                    } else if self.focused && !self.pause {
+                        self.capture(true);
+                    }
+                }
                 self.native_chat(&format!(
                     "§6[Punchy! UI] Custom HUD overlay toggled {}.",
                     if open { "ON" } else { "OFF" }
@@ -1836,8 +1987,16 @@ impl Game<'_> {
             Some(SettingsEffect::ToggleUi) => {
                 with_state(|s| {
                     ensure_punchy_loaded(self, s);
-                    s.punchy.ui_open = !s.punchy.ui_open;
+                    s.punchy.ui_open = true;
+                    s.overlay_closed_esc = false;
                 });
+                if self.player.is_some() {
+                    self.settings.save(&Self::options_path());
+                    self.pause = false;
+                    self.dragging = false;
+                    self.set_screen(Screen::Playing);
+                    self.capture(false);
+                }
             }
             None => {}
         }

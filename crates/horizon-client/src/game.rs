@@ -9895,6 +9895,9 @@ impl Game<'_> {
                 }
                 WindowEvent::MouseInput { .. } if self.screen == Screen::Win => {}
                 WindowEvent::MouseInput { state, button, .. } if self.screen == Screen::Options => {
+                    if self.holdmyitems_overlay_mouse(button, state == ElementState::Pressed) {
+                        return Ok(());
+                    }
                     if self.options_waiting_for_key() && state == ElementState::Pressed {
                         self.options_bind_mouse(button)?;
                     } else if matches!(button, MouseButton::Left | MouseButton::Right) {
@@ -9988,6 +9991,9 @@ impl Game<'_> {
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
                     let pressed = state == ElementState::Pressed;
+                    if self.holdmyitems_overlay_mouse(button, pressed) {
+                        return Ok(());
+                    }
                     if self.studio_mouse_input(pressed, button) {
                         return Ok(());
                     }
@@ -10302,6 +10308,14 @@ impl Game<'_> {
                 WindowEvent::KeyboardInput { event, .. }
                     if self.screen == Screen::Options && event.state == ElementState::Pressed =>
                 {
+                    if !event.repeat
+                        && !self.options_waiting_for_key()
+                        && !self.ui.options.text_focused()
+                        && let PhysicalKey::Code(key) = event.physical_key
+                        && self.holdmyitems_options_key(key)
+                    {
+                        return Ok(());
+                    }
                     if let Some(shortcut) = self.edit_shortcut(&event)
                         && self.options_shortcut(shortcut)
                     {

@@ -46,6 +46,9 @@ impl Game<'_> {
                 Screen::EmoteWheel => self.close_emote_wheel(None),
                 Screen::Options => self.options_key(KeyCode::Escape, None)?,
                 Screen::Playing => {
+                    if self.holdmyitems_consume_escape() {
+                        return Ok(());
+                    }
                     if self.replay.playing() && self.captured {
                         self.capture(false);
                         return Ok(());

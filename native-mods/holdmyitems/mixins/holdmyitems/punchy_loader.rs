@@ -53,6 +53,23 @@ pub enum ClipHandLayout {
     Empty,
 }
 
+/// Clips whose Bedrock JSON omits the `dual_handed` timeline marker even though left & right
+/// arms carry distinct two-handed motion (`docs/Punchy Animations Tool & Hand Guide.md`).
+pub fn is_asymmetric_two_handed_name(name: &str) -> bool {
+    matches!(
+        name,
+        "attack_2"
+            | "sword_inspect_old"
+            | "throw_item"
+            | "use_bow_shoot_right"
+            | "use_bow_shoot_left"
+            | "use_trident_throw_riptide"
+            | "use_crossbow_shot"
+            | "pet_inspect"
+            | "hamster_pet"
+    )
+}
+
 #[derive(Clone, Debug)]
 pub struct ClipMetadata {
     pub name: String,
@@ -258,7 +275,7 @@ pub fn inspect_animation_json(source_pack: &str, src: &str) -> Result<Vec<ClipMe
                 .and_then(|rest| rest.replace(',', ".").parse::<f32>().ok())
         });
 
-        let layout = if has_dual_handed {
+        let layout = if has_dual_handed || is_asymmetric_two_handed_name(name) {
             ClipHandLayout::DualHanded
         } else {
             match (!right_bones.is_empty(), !left_bones.is_empty(), !shared_bones.is_empty()) {

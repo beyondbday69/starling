@@ -90,6 +90,8 @@ impl Game<'_> {
         self.draw_chat_bar(batch);
         self.draw_command_prompt(batch);
         area.finish(batch);
+
+        self.holdmyitems_overlay_draw(batch);
     }
 
     fn interface_insets(&self, batch: &HudBatch) -> [f32; 4] {

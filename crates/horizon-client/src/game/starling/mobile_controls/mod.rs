@@ -1209,6 +1209,9 @@ impl Game<'_> {
             return Ok(());
         }
         if !matches!(self.screen, Screen::Inventory | Screen::Creative) {
+            if self.holdmyitems_overlay_mouse(button, down) {
+                return Ok(());
+            }
             if down && !self.captured && self.focused {
                 self.capture(true);
             }
