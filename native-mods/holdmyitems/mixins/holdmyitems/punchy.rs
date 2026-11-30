@@ -1756,6 +1756,44 @@ pub mod clip {
             w_anim.mul(w_bind.invert())
         }
 
+        pub fn chain_rot_and_translation(
+            &self,
+            chain: &[&str],
+            pos_rot_scl: &[Option<(Vec3, Vec3, Vec3)>],
+        ) -> (Vec3, Mat4) {
+            let mut r_bind = Mat4::IDENTITY;
+            let mut r_anim = Mat4::IDENTITY;
+            let mut t_cam = Vec3::ZERO;
+            for (i, &bname) in chain.iter().enumerate() {
+                let bind_deg = self
+                    .bones
+                    .get(bname)
+                    .map(|b| b.bind_rot_deg)
+                    .unwrap_or(Vec3::ZERO);
+                let bind_rad = Vec3::new(-bind_deg.x, -bind_deg.y, bind_deg.z).mul(DEG_TO_RAD);
+                let (pos, rot_deg, _scl) = pos_rot_scl
+                    .get(i)
+                    .and_then(|x| *x)
+                    .unwrap_or((Vec3::ZERO, Vec3::ZERO, Vec3::ONE));
+                t_cam = t_cam.add(r_anim.transform_point(Self::disp_vec(pos).mul(0.0625)));
+                let anim_rad = Vec3::new(
+                    -(bind_deg.x + rot_deg.x),
+                    -(bind_deg.y + rot_deg.y),
+                    bind_deg.z + rot_deg.z,
+                )
+                .mul(DEG_TO_RAD);
+                r_bind = r_bind
+                    .rotate_z(bind_rad.z)
+                    .rotate_y(bind_rad.y)
+                    .rotate_x(bind_rad.x);
+                r_anim = r_anim
+                    .rotate_z(anim_rad.z)
+                    .rotate_y(anim_rad.y)
+                    .rotate_x(anim_rad.x);
+            }
+            (t_cam, r_anim.mul(r_bind.invert()))
+        }
+
         fn read_vec3(val: Option<&JsonValue>) -> Vec3 {
             let Some(arr) = val.and_then(|v| v.as_array()) else { return Vec3::ZERO };
             if arr.len() != 3 { return Vec3::ZERO; }
@@ -2405,6 +2443,12 @@ pub struct PunchySnapshot {
     pub off_trident_loyalty: bool,
     pub main_charged_crossbow: bool,
     pub off_charged_crossbow: bool,
+    pub main_should_translate: bool,
+    pub off_should_translate: bool,
+    pub main_render_as_block: bool,
+    pub off_render_as_block: bool,
+    pub main_apply_block_rot: bool,
+    pub off_apply_block_rot: bool,
 }
 
 impl Default for PunchyUseKind {
@@ -3135,6 +3179,11 @@ impl PunchyEngine {
         };
 
         let rule = self.tuning.resolve(item_id, is_block);
+        if main_hand && snap.block_breaking && !rule.disable_mining_animation {
+            // While mining a block with pickaxe/axe/shovel/hoe/fist/block, let `step_frame`'s
+            // dedicated `Mining` state machine drive `new_mining_*` so sword slashes never flash.
+            return;
+        }
         let bound_act = if snap.use_swing {
             "use"
         } else if main_hand {
@@ -3228,45 +3277,49 @@ impl PunchyEngine {
             }
         } else if short.ends_with("_axe") {
             if snap.use_swing {
-                self.first_available_clip(&["mining_use_foward", "attack_1"])
+                self.first_available_clip(&["mining_use_foward", "new_mining_sideways_start", "interact"])
                     .unwrap_or_else(|| "mining_use_foward".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
-                "attack_critical".to_string()
-            } else if other_empty {
-                self.next_from_pool(
-                    &["attack_1", "attack_2", "attack_critical", "attack_combo_double_1"],
-                    &["attack_1", "attack"],
-                )
-                .unwrap_or_else(|| "attack_1".to_string())
+            } else if is_crit {
+                self.first_available_clip(&["attack_mace", "mining_use_foward", "new_mining_sideways_start"])
+                    .unwrap_or_else(|| "attack_mace".to_string())
             } else {
-                self.next_from_pool(&["attack_1", "attack_critical"], &["attack_3", "attack"])
-                    .unwrap_or_else(|| "attack_1".to_string())
+                let pick = self
+                    .next_from_pool(
+                        &["mining_use_foward", "new_mining_sideways_start", "mining_sideways"],
+                        &["mining_use_foward", "attack_mace", "attack_1"],
+                    )
+                    .unwrap_or_else(|| "mining_use_foward".to_string());
+                if pick == "new_mining_sideways_start" {
+                    swing_followup = self.first_available_clip(&["new_mining_sideways_end"]);
+                }
+                pick
             }
         } else if short.ends_with("_pickaxe") {
             if snap.use_swing {
-                self.first_available_clip(&["interact", "attack_1"])
+                self.first_available_clip(&["interact", "new_mining_forward_start"])
                     .unwrap_or_else(|| "interact".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
-                "attack_critical".to_string()
-            } else if other_empty {
-                self.next_from_pool(&["attack_1", "attack_2", "attack_critical"], &["attack_1"])
-                    .unwrap_or_else(|| "attack_1".to_string())
             } else {
-                self.next_from_pool(&["attack_1", "attack_critical"], &["new_punch_attack"])
-                    .unwrap_or_else(|| "attack_1".to_string())
+                let pick = self
+                    .next_from_pool(
+                        &["new_mining_forward_start", "mining_foward"],
+                        &["new_mining_forward_start", "mining_foward", "attack_1"],
+                    )
+                    .unwrap_or_else(|| "new_mining_forward_start".to_string());
+                if pick == "new_mining_forward_start" {
+                    swing_followup = self.first_available_clip(&["new_mining_forward_end"]);
+                }
+                pick
             }
         } else if short.ends_with("_shovel") {
             if snap.use_swing {
                 self.first_available_clip(&["new_mining_use_digging", "mining_use_digging", "interact"])
                     .unwrap_or_else(|| "new_mining_use_digging".to_string())
-            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
-                "attack_critical".to_string()
-            } else if other_empty {
-                self.next_from_pool(&["attack_1", "attack_2", "attack_critical"], &["attack_1"])
-                    .unwrap_or_else(|| "attack_1".to_string())
             } else {
-                self.next_from_pool(&["attack_1", "attack_critical"], &["new_punch_attack"])
-                    .unwrap_or_else(|| "attack_1".to_string())
+                self.next_from_pool(
+                    &["new_mining_use_digging", "new_mining_digging_start", "mining_digging"],
+                    &["new_mining_use_digging", "mining_digging", "attack_1"],
+                )
+                .unwrap_or_else(|| "new_mining_use_digging".to_string())
             }
         } else if short.ends_with("_hoe") {
             if snap.use_swing {
@@ -3276,14 +3329,17 @@ impl PunchyEngine {
                     swing_followup = self.first_available_clip(&["new_useitem_hoe_loop"]);
                 }
                 pick
-            } else if is_crit && self.clips.contains_key("attack_critical") && !self.disabled_clips.contains("attack_critical") {
-                "attack_critical".to_string()
-            } else if other_empty {
-                self.next_from_pool(&["attack_1", "attack_2", "attack_3", "attack_critical"], &["attack_1"])
-                    .unwrap_or_else(|| "attack_1".to_string())
             } else {
-                self.next_from_pool(&["attack_1", "attack_3", "attack_critical"], &["attack_1"])
-                    .unwrap_or_else(|| "attack_1".to_string())
+                let pick = self
+                    .next_from_pool(
+                        &["new_mining_forward_start", "mining_use_foward_2", "mining_foward"],
+                        &["new_mining_forward_start", "mining_foward", "attack_1"],
+                    )
+                    .unwrap_or_else(|| "new_mining_forward_start".to_string());
+                if pick == "new_mining_forward_start" {
+                    swing_followup = self.first_available_clip(&["new_mining_forward_end"]);
+                }
+                pick
             }
         } else if short.contains("punchy_cake") && snap.use_swing {
             self.first_available_clip(&["punchy_cake_place", "interact"])
@@ -3941,21 +3997,68 @@ impl PunchyEngine {
             true
         };
 
-        // Base view-space scene pose matching Horizon's hand frame
+        // Base view-space scene pose matching Horizon HMI's exact hand frame
+        let low_item = item_id.to_ascii_lowercase();
+        let short_item = low_item.strip_prefix("minecraft:").unwrap_or(&low_item);
+        let this_use_kind = if main_hand { snap.main_use_kind } else { snap.off_use_kind };
+        let is_block_item = if main_hand { snap.main_is_block } else { snap.off_is_block };
+        let should_translate = if main_hand { snap.main_should_translate } else { snap.off_should_translate };
+        let render_as_block = if main_hand { snap.main_render_as_block } else { snap.off_render_as_block };
+        let apply_block_rot = if main_hand { snap.main_apply_block_rot } else { snap.off_apply_block_rot };
+
+        let is_lantern = short_item == "lantern" || short_item == "soul_lantern";
+        let is_bell = short_item == "bell";
+        let is_hanging_sign = short_item.ends_with("_hanging_sign");
+        let is_flower_litter = matches!(short_item, "pink_petals" | "wildflowers" | "leaf_litter");
+        let is_end_crystal = short_item == "end_crystal";
+        let is_painting_or_frame = matches!(short_item, "painting" | "item_frame" | "glow_item_frame");
+        let is_hangable_special = is_bell || is_lantern || is_hanging_sign || is_flower_litter || is_end_crystal || is_painting_or_frame;
+
         let mut scene_offset = math::Mat4::IDENTITY
             .translate(math::Vec3::new(0.2 * l + cfg.x_offset * l, cfg.y_offset, cfg.z_offset));
         if !effective_empty {
-            scene_offset = scene_offset.translate(math::Vec3::new(0.0, -0.35, 0.04));
+            scene_offset = scene_offset.translate(math::Vec3::new(0.0, 0.0, -0.16));
+            if is_hangable_special {
+                if is_flower_litter {
+                    scene_offset = scene_offset.translate(math::Vec3::new(0.0, 0.25, -0.05));
+                } else if is_end_crystal {
+                    scene_offset = scene_offset
+                        .translate(math::Vec3::new(0.0, 0.0, -0.12))
+                        .rotate_x(-10.0 * math::DEG_TO_RAD);
+                } else {
+                    scene_offset = scene_offset
+                        .translate(math::Vec3::new(0.0, -0.1, 0.05))
+                        .rotate_x(25.0 * math::DEG_TO_RAD);
+                }
+            } else if this_use_kind != PunchyUseKind::Crossbow {
+                scene_offset = scene_offset
+                    .translate(math::Vec3::new(0.0, -0.12, 0.0))
+                    .rotate_z(-6.0 * l * math::DEG_TO_RAD)
+                    .rotate_x(6.0 * math::DEG_TO_RAD);
+            }
+            scene_offset = scene_offset.translate(math::Vec3::new(0.0, -0.35, 0.2));
         } else {
             scene_offset = scene_offset.translate(math::Vec3::new(0.0, 0.0, -0.08));
         }
         let scene_prefix = self.locomotion.apply_matrix(scene_offset, arm, cfg);
 
-        // Bedrock hierarchy delta for `body -> arm` (including `bind_rot_deg` & X-mirroring)
+        // Bedrock hierarchy delta for `body -> arm` using exact bone bind orientation (`chain_rot_and_translation`)
+        // pivoted around Horizon's hand/wrist point so arm & tool stay locked together on every swing.
         let body_tup = body_sample.as_ref().map(|s| (s.pos, s.rot_deg, s.scl));
         let arm_tup = arm_sample.as_ref().map(|s| (s.pos, s.rot_deg, s.scl));
-        let arm_delta = self.geo_rig.chain_delta(&["body", arm_bone_name], &[body_tup, arm_tup]);
-        let base_scene = scene_prefix.mul(arm_delta);
+        let (arm_t_cam, arm_r_delta) = self
+            .geo_rig
+            .chain_rot_and_translation(&["body", arm_bone_name], &[body_tup, arm_tup]);
+        let wrist_pivot = if !effective_empty {
+            math::Vec3::new(0.3 * l, -0.05, -0.2)
+        } else {
+            math::Vec3::new(0.3 * l, -0.4, 0.0)
+        };
+        let base_scene = scene_prefix
+            .translate(arm_t_cam)
+            .translate(wrist_pivot)
+            .mul(arm_r_delta)
+            .translate(wrist_pivot.mul(-1.0));
 
         // Arm mesh pose
         let mut arm_mat = base_scene;
@@ -3968,11 +4071,155 @@ impl PunchyEngine {
                 .scale(math::Vec3::splat(0.9));
         }
 
-        // Item + grip pose (conjugated into camera space by arm bind rotation around the held item center)
+        // Item base rest pose + Horizon per-item/per-tool alignment
         let mut item_mat = base_scene
             .translate(math::Vec3::new(0.5 * l, -0.15, -0.85))
             .rotate_x_at(15.0 * math::DEG_TO_RAD, 0.5, 0.5, 0.5)
             .scale(math::Vec3::splat(0.9));
+
+        let is_sword = short_item.ends_with("_sword");
+        let is_axe = short_item.ends_with("_axe");
+        let is_pickaxe = short_item.ends_with("_pickaxe");
+        let is_shovel = short_item.ends_with("_shovel");
+        let is_hoe = short_item.ends_with("_hoe");
+        let is_spear = this_use_kind == PunchyUseKind::Spear || short_item.ends_with("_spear");
+        let is_trident = this_use_kind == PunchyUseKind::Trident || short_item == "trident";
+        let is_mace = short_item == "mace";
+        let is_tool_or_weapon = is_sword || is_axe || is_pickaxe || is_shovel || is_hoe || is_mace || is_spear || is_trident;
+        let is_bed = short_item.ends_with("_bed");
+        let is_door = short_item.ends_with("_door");
+        let is_skull = short_item.ends_with("_head") || short_item.ends_with("_skull");
+        let is_dragon_head = short_item == "dragon_head";
+        let is_filled_map = short_item == "filled_map";
+        let is_totem = short_item == "totem_of_undying";
+        let is_bucket = matches!(short_item, "bucket" | "water_bucket" | "lava_bucket" | "powder_snow_bucket" | "cod_bucket" | "salmon_bucket" | "tropical_fish_bucket" | "pufferfish_bucket" | "axolotl_bucket" | "tadpole_bucket");
+        let is_milk_bucket = short_item == "milk_bucket";
+        let is_shears = short_item == "shears";
+
+        if is_spear {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.0, 0.0, -0.1))
+                .rotate_y(10.0 * l * math::DEG_TO_RAD);
+        }
+        if is_bed {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.13 * l, 0.0, 0.37))
+                .rotate_y_at(180.0 * l * math::DEG_TO_RAD, -0.15 * l, -0.4, 0.0);
+        }
+        if is_hangable_special {
+            if !is_end_crystal {
+                item_mat = item_mat.translate(math::Vec3::new(0.0, -0.62, 0.0));
+            }
+            if is_hanging_sign {
+                item_mat = item_mat.translate(math::Vec3::new(0.0, -0.07, 0.0));
+            }
+            if is_flower_litter {
+                item_mat = item_mat
+                    .translate(math::Vec3::new(0.0, 0.4, 0.0))
+                    .rotate_x(-70.0 * math::DEG_TO_RAD);
+            } else {
+                item_mat = item_mat
+                    .translate(math::Vec3::new(0.0, 0.0, 0.2))
+                    .rotate_x(-25.0 * math::DEG_TO_RAD);
+            }
+            if is_end_crystal {
+                item_mat = item_mat
+                    .translate(math::Vec3::new(0.0, 0.25, 0.0))
+                    .scale(math::Vec3::splat(0.7));
+            } else if is_bell {
+                item_mat = item_mat
+                    .translate(math::Vec3::new(0.15 * l, -0.05, -0.1))
+                    .scale(math::Vec3::splat(1.2));
+            }
+        } else if is_painting_or_frame {
+            item_mat = item_mat
+                .rotate_x(-25.0 * math::DEG_TO_RAD)
+                .translate(math::Vec3::new(0.0, -0.65, 0.0));
+        } else if is_block_item && render_as_block {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.0, -0.025, -0.025))
+                .rotate_x(-5.0 * math::DEG_TO_RAD);
+        }
+
+        if is_door {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.1 * l, -0.35, 0.25))
+                .rotate_z(-10.0 * l * math::DEG_TO_RAD)
+                .rotate_y(-90.0 * l * math::DEG_TO_RAD);
+        } else if is_bed {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.0, 0.0, 0.17))
+                .rotate_y_at(-35.0 * l * math::DEG_TO_RAD, 0.3 * l, -0.4, 0.0)
+                .scale(math::Vec3::splat(0.9));
+        }
+        if is_shovel {
+            item_mat = item_mat
+                .translate(math::Vec3::new(-0.09 * l, 0.0, 0.0))
+                .rotate_y(80.0 * l * math::DEG_TO_RAD);
+        }
+        if is_filled_map {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.0, -0.05, -0.05))
+                .rotate_x(-40.0 * math::DEG_TO_RAD)
+                .rotate_y(-10.0 * l * math::DEG_TO_RAD)
+                .rotate_z(5.0 * l * math::DEG_TO_RAD);
+        } else if is_totem {
+            item_mat = item_mat.translate(math::Vec3::new(-0.02 * l, 0.04, 0.0));
+        } else if should_translate
+            || (!is_block_item && !is_tool_or_weapon && !matches!(this_use_kind, PunchyUseKind::Bow | PunchyUseKind::Crossbow | PunchyUseKind::Block | PunchyUseKind::Trident | PunchyUseKind::Spear) && short_item != "bone" && !is_filled_map && !is_totem)
+        {
+            item_mat = item_mat
+                .translate(math::Vec3::new(-0.05 * l, 0.0, 0.0))
+                .rotate_x(-8.0 * math::DEG_TO_RAD)
+                .rotate_y(-10.0 * l * math::DEG_TO_RAD)
+                .rotate_z(6.0 * l * math::DEG_TO_RAD);
+        }
+        if is_shears {
+            if !right_arm {
+                item_mat = item_mat
+                    .translate(math::Vec3::new(0.0, 0.0, 0.1))
+                    .rotate_y(180.0 * math::DEG_TO_RAD);
+            }
+            item_mat = item_mat.rotate_z(45.0 * math::DEG_TO_RAD);
+        }
+        if is_skull && !is_dragon_head {
+            item_mat = item_mat
+                .translate(math::Vec3::new(-0.1 * l, 0.11, 0.0))
+                .rotate_z(15.0 * l * math::DEG_TO_RAD)
+                .rotate_y(-85.0 * l * math::DEG_TO_RAD)
+                .rotate_x(-55.0 * math::DEG_TO_RAD);
+        } else if is_dragon_head {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.0, 0.25, 0.0))
+                .rotate_z(6.0 * l * math::DEG_TO_RAD)
+                .rotate_y(160.0 * l * math::DEG_TO_RAD);
+        }
+        if is_bucket || is_milk_bucket {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.0, 0.025, -0.1))
+                .rotate_y(180.0 * math::DEG_TO_RAD)
+                .rotate_x(-82.5 * math::DEG_TO_RAD)
+                .rotate_z(-20.0 * l * math::DEG_TO_RAD);
+        }
+        if is_trident {
+            item_mat = item_mat
+                .translate(math::Vec3::new(0.0, 0.0, -0.1))
+                .rotate_y(40.0 * l * math::DEG_TO_RAD);
+        }
+        if is_block_item && render_as_block && apply_block_rot && !is_flower_litter && short_item != "redstone" && !is_bell {
+            item_mat = item_mat.translate(math::Vec3::new(0.0, 0.0, -0.05));
+            if !is_lantern {
+                item_mat = item_mat
+                    .translate(math::Vec3::new(0.0, -0.15, 0.0))
+                    .rotate_z(6.0 * l * math::DEG_TO_RAD)
+                    .rotate_x(-8.0 * math::DEG_TO_RAD);
+            }
+            item_mat = item_mat
+                .rotate_y(25.0 * l * math::DEG_TO_RAD)
+                .scale(math::Vec3::splat(1.1));
+        }
+
+        // Animated `item_*` and `itemgrip_*` bone deltas (conjugated into camera space by arm bind rotation)
         let arm_bind_rot = self.geo_rig.chain_bind_rot(&["body", arm_bone_name]);
         let arm_bind_inv = arm_bind_rot.invert();
         for s_opt in [item_sample.as_ref(), grip_sample.as_ref()] {
@@ -4213,7 +4460,7 @@ mod tests {
             Some("attack_1")
         );
 
-        // Axe with occupied offhand swings 1H (`attack_1`), avoiding two-handed `attack_2`.
+        // Axe falls back to 1H `attack_mace` when `mining_use_foward` is absent from mock clips.
         let axe_snap = PunchySnapshot {
             main_hand_right: true,
             main_item_id: "minecraft:iron_axe".to_owned(),
@@ -4223,7 +4470,7 @@ mod tests {
         engine.on_swing(true, &axe_snap, false);
         assert_eq!(
             engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
-            Some("attack_1")
+            Some("attack_mace")
         );
 
         // Empty hand swings with `new_punch_attack`.
@@ -4330,6 +4577,10 @@ mod tests {
             ("minecraft:iron_axe", false, true, false, "mining_use_foward"),
             ("minecraft:iron_shovel", false, true, false, "new_mining_use_digging"),
             ("minecraft:diamond_hoe", false, true, false, "mining_use_foward_2"),
+            ("minecraft:diamond_sword", false, false, false, "attack_1"),
+            ("minecraft:iron_axe", false, false, false, "new_mining_sideways_start"),
+            ("minecraft:diamond_pickaxe", false, false, false, "new_mining_forward_start"),
+            ("minecraft:iron_shovel", false, false, false, "new_mining_use_digging"),
         ];
         for &(item, is_block, use_swing, hook_out, expected) in swing_cases {
             let s = PunchySnapshot {

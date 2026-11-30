@@ -606,6 +606,12 @@ impl Game<'_> {
             off_trident_loyalty,
             main_charged_crossbow: main_flags.is_charged_crossbow,
             off_charged_crossbow: off_flags.is_charged_crossbow,
+            main_should_translate: false,
+            off_should_translate: false,
+            main_render_as_block: main_flags.is_block,
+            off_render_as_block: off_flags.is_block,
+            main_apply_block_rot: main_flags.is_block,
+            off_apply_block_rot: off_flags.is_block,
         }
     }
 
@@ -1007,7 +1013,7 @@ impl Game<'_> {
         let items = self.visible_hand_items();
         let main_flags = self.classify_stack(items[0].as_ref(), partial);
         let off_flags = self.classify_stack(items[1].as_ref(), partial);
-        let punchy_snap = self.to_punchy_snapshot(&input, &main_flags, &off_flags);
+        let mut punchy_snap = self.to_punchy_snapshot(&input, &main_flags, &off_flags);
         let punchy_cfg = to_punchy_settings(&cfg);
         let used_hand = self.used_hand();
 
@@ -1025,6 +1031,18 @@ impl Game<'_> {
 
             let eval = with_state(|s| {
                 if cfg.punchy_mode {
+                    punchy_snap.main_should_translate =
+                        main_flags.should_translate_item(&s.hmi.overrides);
+                    punchy_snap.off_should_translate =
+                        off_flags.should_translate_item(&s.hmi.overrides);
+                    punchy_snap.main_render_as_block =
+                        cfg.block_render_3d && main_flags.should_render_as_block(&s.hmi.overrides);
+                    punchy_snap.off_render_as_block =
+                        cfg.block_render_3d && off_flags.should_render_as_block(&s.hmi.overrides);
+                    punchy_snap.main_apply_block_rot =
+                        main_flags.should_apply_block_rotation(&s.hmi.overrides);
+                    punchy_snap.off_apply_block_rot =
+                        off_flags.should_apply_block_rotation(&s.hmi.overrides);
                     let p_out = s.punchy.evaluate_hand(
                         main_hand,
                         right_arm,
