@@ -2488,6 +2488,41 @@ impl Default for PunchySettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ItemTransformSpec {
+    pub scale: f32,
+    pub off_x: f32,
+    pub off_y: f32,
+    pub off_z: f32,
+    pub rot_x: f32,
+    pub rot_y: f32,
+    pub rot_z: f32,
+    pub pivot_x: f32,
+    pub pivot_y: f32,
+    pub pivot_z: f32,
+}
+
+impl ItemTransformSpec {
+    fn parse(val: &json::JsonValue) -> Option<Self> {
+        if val.as_obj().is_none() {
+            return None;
+        }
+        let f = |k: &str, d: f32| val.get(k).and_then(|v| v.as_f32()).unwrap_or(d);
+        Some(Self {
+            scale: f("scale", 1.0),
+            off_x: f("offX", 0.0),
+            off_y: f("offY", 0.0),
+            off_z: f("offZ", 0.0),
+            rot_x: f("rotX", 0.0),
+            rot_y: f("rotY", 0.0),
+            rot_z: f("rotZ", 0.0),
+            pivot_x: f("pivotX", 0.0),
+            pivot_y: f("pivotY", 0.0),
+            pivot_z: f("pivotZ", 0.0),
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct TuningRuleSet {
     pub disable_mining_animation: bool,
@@ -2507,6 +2542,8 @@ pub struct TuningRuleSet {
     pub fishing_throw: Option<String>,
     pub fishing_pull: Option<String>,
     pub interaction: Option<String>,
+    pub transform_right: Option<ItemTransformSpec>,
+    pub transform_left: Option<ItemTransformSpec>,
 }
 
 impl TuningRuleSet {
@@ -2591,6 +2628,14 @@ impl TuningRuleSet {
         if let Some(arr) = val.get("customAnimation").and_then(|v| v.as_array()) {
             r.ingest_custom_animations(arr);
         }
+        if let Some(tr) = val.get("transforms") {
+            if let Some(rv) = tr.get("right") {
+                r.transform_right = ItemTransformSpec::parse(rv);
+            }
+            if let Some(lv) = tr.get("left") {
+                r.transform_left = ItemTransformSpec::parse(lv);
+            }
+        }
         r
     }
 
@@ -2612,6 +2657,8 @@ impl TuningRuleSet {
         if other.fishing_throw.is_some() { self.fishing_throw = other.fishing_throw.clone(); }
         if other.fishing_pull.is_some() { self.fishing_pull = other.fishing_pull.clone(); }
         if other.interaction.is_some() { self.interaction = other.interaction.clone(); }
+        if other.transform_right.is_some() { self.transform_right = other.transform_right; }
+        if other.transform_left.is_some() { self.transform_left = other.transform_left; }
     }
 }
 
@@ -4085,16 +4132,37 @@ impl PunchyEngine {
         let is_spear = this_use_kind == PunchyUseKind::Spear || short_item.ends_with("_spear");
         let is_trident = this_use_kind == PunchyUseKind::Trident || short_item == "trident";
         let is_mace = short_item == "mace";
-        let is_tool_or_weapon = is_sword || is_axe || is_pickaxe || is_shovel || is_hoe || is_mace || is_spear || is_trident;
-        let is_bed = short_item.ends_with("_bed");
-        let is_door = short_item.ends_with("_door");
-        let is_skull = short_item.ends_with("_head") || short_item.ends_with("_skull");
-        let is_dragon_head = short_item == "dragon_head";
+        let is_fishing_rod = short_item.contains("fishing_rod");
+        let is_shears = short_item.contains("shears");
         let is_filled_map = short_item == "filled_map";
+        let is_door = short_item.ends_with("_door");
+        let is_bed = short_item.ends_with("_bed");
         let is_totem = short_item == "totem_of_undying";
-        let is_bucket = matches!(short_item, "bucket" | "water_bucket" | "lava_bucket" | "powder_snow_bucket" | "cod_bucket" | "salmon_bucket" | "tropical_fish_bucket" | "pufferfish_bucket" | "axolotl_bucket" | "tadpole_bucket");
+        let is_dragon_head = short_item == "dragon_head";
+        let is_skull = short_item.ends_with("_skull") || short_item.ends_with("_head") || is_dragon_head;
         let is_milk_bucket = short_item == "milk_bucket";
-        let is_shears = short_item == "shears";
+        let is_bucket = short_item.ends_with("_bucket") || short_item == "bucket";
+        let is_tool_or_weapon = is_sword || is_axe || is_pickaxe || is_shovel || is_hoe || is_mace || is_spear || is_trident;
+        let item_rule = self.tuning.resolve(item_id, is_block_item);
+        let tuning_tx = if is_block_item || render_as_block || is_filled_map || is_hangable_special || is_door || is_bed {
+            None
+        } else if right_arm {
+            item_rule.transform_right.or(item_rule.transform_left)
+        } else {
+            item_rule.transform_left.or(item_rule.transform_right)
+        };
+        let has_tuning_tx = tuning_tx.is_some();
+
+        let base_grip_y = if is_tool_or_weapon || is_fishing_rod || is_shears {
+            0.28
+        } else {
+            0.5
+        };
+        let item_pivot = if let Some(tx) = tuning_tx {
+            math::Vec3::new(0.5 + tx.pivot_x, base_grip_y + tx.pivot_y, 0.5 + tx.pivot_z)
+        } else {
+            math::Vec3::new(0.5, base_grip_y, 0.5)
+        };
 
         if is_spear {
             item_mat = item_mat
@@ -4152,7 +4220,7 @@ impl PunchyEngine {
                 .rotate_y_at(-35.0 * l * math::DEG_TO_RAD, 0.3 * l, -0.4, 0.0)
                 .scale(math::Vec3::splat(0.9));
         }
-        if is_shovel {
+        if is_shovel && !has_tuning_tx {
             item_mat = item_mat
                 .translate(math::Vec3::new(-0.09 * l, 0.0, 0.0))
                 .rotate_y(80.0 * l * math::DEG_TO_RAD);
@@ -4165,8 +4233,9 @@ impl PunchyEngine {
                 .rotate_z(5.0 * l * math::DEG_TO_RAD);
         } else if is_totem {
             item_mat = item_mat.translate(math::Vec3::new(-0.02 * l, 0.04, 0.0));
-        } else if should_translate
-            || (!is_block_item && !is_tool_or_weapon && !matches!(this_use_kind, PunchyUseKind::Bow | PunchyUseKind::Crossbow | PunchyUseKind::Block | PunchyUseKind::Trident | PunchyUseKind::Spear) && short_item != "bone" && !is_filled_map && !is_totem)
+        } else if !has_tuning_tx
+            && (should_translate
+                || (!is_block_item && !is_tool_or_weapon && !matches!(this_use_kind, PunchyUseKind::Bow | PunchyUseKind::Crossbow | PunchyUseKind::Block | PunchyUseKind::Trident | PunchyUseKind::Spear) && short_item != "bone" && !is_filled_map && !is_totem))
         {
             item_mat = item_mat
                 .translate(math::Vec3::new(-0.05 * l, 0.0, 0.0))
@@ -4201,10 +4270,20 @@ impl PunchyEngine {
                 .rotate_x(-82.5 * math::DEG_TO_RAD)
                 .rotate_z(-20.0 * l * math::DEG_TO_RAD);
         }
-        if is_trident {
+        if is_trident && !has_tuning_tx {
             item_mat = item_mat
                 .translate(math::Vec3::new(0.0, 0.0, -0.1))
                 .rotate_y(40.0 * l * math::DEG_TO_RAD);
+        }
+        if let Some(tx) = tuning_tx {
+            item_mat = item_mat
+                .translate(math::Vec3::new(tx.off_x, tx.off_y, tx.off_z))
+                .translate(item_pivot)
+                .rotate_z(tx.rot_z * math::DEG_TO_RAD)
+                .rotate_y(tx.rot_y * math::DEG_TO_RAD)
+                .rotate_x(tx.rot_x * math::DEG_TO_RAD)
+                .scale(math::Vec3::splat(tx.scale))
+                .translate(item_pivot.mul(-1.0));
         }
         if is_block_item && render_as_block && apply_block_rot && !is_flower_litter && short_item != "redstone" && !is_bell {
             item_mat = item_mat.translate(math::Vec3::new(0.0, 0.0, -0.05));
@@ -4219,7 +4298,7 @@ impl PunchyEngine {
                 .scale(math::Vec3::splat(1.1));
         }
 
-        // Animated `item_*` and `itemgrip_*` bone deltas (conjugated into camera space by arm bind rotation)
+        // Animated `item_*` and `itemgrip_*` bone deltas (conjugated into camera space by arm bind rotation around the hand/hilt grip pivot)
         let arm_bind_rot = self.geo_rig.chain_bind_rot(&["body", arm_bone_name]);
         let arm_bind_inv = arm_bind_rot.invert();
         for s_opt in [item_sample.as_ref(), grip_sample.as_ref()] {
@@ -4232,10 +4311,10 @@ impl PunchyEngine {
                 let cam_rot = arm_bind_rot.mul(local_rot).mul(arm_bind_inv);
                 item_mat = item_mat
                     .translate(d_cam)
-                    .translate(math::Vec3::new(0.5, 0.5, 0.5))
+                    .translate(item_pivot)
                     .mul(cam_rot)
                     .scale(s.scl)
-                    .translate(math::Vec3::new(-0.5, -0.5, -0.5));
+                    .translate(item_pivot.mul(-1.0));
             }
         }
 
@@ -4767,5 +4846,68 @@ mod tests {
             engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
             Some("attack_1")
         );
+    }
+
+    #[test]
+    fn sword_transforms_and_hilt_pivot_keep_grip_anchored_on_attack_1_2_3_critical() {
+        let tuning = r#"{
+          "item": {
+            "SWORD": {
+              "customAnimation": [{ "type": "attack", "var_1": "attack_1", "var_2": "attack_2", "var_3": "attack_3", "critical_hit": "attack_critical" }],
+              "transforms": {
+                "right": { "scale": 1.0, "offX": 0.0, "offY": 0.0, "offZ": 0.0, "rotX": 12.256821, "rotY": 2.8015594, "rotZ": 0.0, "pivotX": 0.0, "pivotY": 0.03891051, "pivotZ": 0.019455194 },
+                "left":  { "scale": 1.0, "offX": 0.0, "offY": 0.0, "offZ": 0.0, "rotX": 12.256821, "rotY": -2.8015594, "rotZ": 0.0, "pivotX": 0.0, "pivotY": 0.03891051, "pivotZ": 0.019455194 }
+              }
+            }
+          }
+        }"#;
+        let anim = r#"{
+          "format_version": "1.8.0",
+          "animations": {
+            "attack_1": {
+              "animation_length": 0.5,
+              "bones": {
+                "itemgrip_right": { "rotation": { "0.0": [0, 0, 0], "0.25": [68.4, 0, 0] } }
+              }
+            },
+            "attack_2": { "animation_length": 0.5, "bones": { "right_arm": { "rotation": [10, 0, 0] } } },
+            "attack_3": { "animation_length": 0.5, "bones": { "right_arm": { "rotation": [10, 0, 0] } } },
+            "attack_critical": { "animation_length": 0.5, "bones": { "right_arm": { "rotation": [-40, 0, 0] } } }
+          }
+        }"#;
+        let mut engine = PunchyEngine::new();
+        engine
+            .load_assets(anim, r#"{"minecraft:geometry":[{"bones":[]}]}"#)
+            .unwrap();
+        engine.ingest_tuning_json(tuning).unwrap();
+        let cfg = PunchySettings { arm_physics: false, ..Default::default() };
+        let snap = PunchySnapshot {
+            main_hand_right: true,
+            main_item_id: "minecraft:diamond_sword".to_owned(),
+            on_ground: true,
+            ..Default::default()
+        };
+
+        // Rest sword output
+        let rest_out = engine.evaluate_hand(true, true, "minecraft:diamond_sword", PunchyUseKind::None, 0.0, &snap, &cfg);
+        let hilt = math::Vec3::new(0.5, 0.28 + 0.03891051, 0.5 + 0.019455194);
+        let rest_hilt = math::Mat4 { m: rest_out.item_pose }.transform_point(hilt);
+
+        // During `attack_1` (at t=0.25 where `itemgrip_right` pitches +68.4 deg), the sword hilt stays anchored!
+        engine.on_swing(true, &snap, false);
+        assert_eq!(engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()), Some("attack_1"));
+        engine.pose_handler.step(0.25, 1.0);
+        let swing_out = engine.evaluate_hand(true, true, "minecraft:diamond_sword", PunchyUseKind::None, 0.0, &snap, &cfg);
+        let swing_hilt = math::Mat4 { m: swing_out.item_pose }.transform_point(hilt);
+        assert!(rest_hilt.sub(swing_hilt).length_sq() < 1.0e-5, "sword hilt drifted during itemgrip_right rotation");
+
+        // Next swings cycle through attack_2, attack_3, and airborne crit hits attack_critical
+        engine.on_swing(true, &snap, false);
+        assert_eq!(engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()), Some("attack_2"));
+        engine.on_swing(true, &snap, false);
+        assert_eq!(engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()), Some("attack_3"));
+        let crit_snap = PunchySnapshot { on_ground: false, y_speed: -0.2, ..snap };
+        engine.on_swing(true, &crit_snap, false);
+        assert_eq!(engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()), Some("attack_critical"));
     }
 }
