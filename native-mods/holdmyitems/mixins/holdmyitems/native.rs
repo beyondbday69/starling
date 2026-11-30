@@ -449,6 +449,14 @@ impl Game<'_> {
         main_flags: &ItemFlags,
         off_flags: &ItemFlags,
     ) -> punchy::PunchySnapshot {
+        let main_trident_loyalty = self
+            .held()
+            .is_some_and(|s| s.enchantment_level("minecraft:loyalty") > 0);
+        let off_trident_loyalty = self
+            .offhand
+            .as_ref()
+            .is_some_and(|s| s.enchantment_level("minecraft:loyalty") > 0);
+        let use_swing = self.use_held() && !self.attack_held() && !self.is_hmi_breaking_block();
         punchy::PunchySnapshot {
             main_hand_right: !self.settings.main_hand_left,
             speed: input.speed,
@@ -474,6 +482,12 @@ impl Game<'_> {
             off_is_block: off_flags.is_block,
             main_equip: input.main_equip_progress,
             off_equip: input.off_equip_progress,
+            use_swing,
+            fishing_hook_out: self.hook.is_some(),
+            main_trident_loyalty,
+            off_trident_loyalty,
+            main_charged_crossbow: main_flags.is_charged_crossbow,
+            off_charged_crossbow: off_flags.is_charged_crossbow,
         }
     }
 

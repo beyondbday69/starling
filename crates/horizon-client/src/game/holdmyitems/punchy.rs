@@ -2376,6 +2376,12 @@ pub struct PunchySnapshot {
     pub off_is_block: bool,
     pub main_equip: f32,
     pub off_equip: f32,
+    pub use_swing: bool,
+    pub fishing_hook_out: bool,
+    pub main_trident_loyalty: bool,
+    pub off_trident_loyalty: bool,
+    pub main_charged_crossbow: bool,
+    pub off_charged_crossbow: bool,
 }
 
 impl Default for PunchyUseKind {
@@ -2589,7 +2595,7 @@ pub struct PunchyEngine {
     was_using: bool,
     last_use_kind: PunchyUseKind,
     last_use_main: bool,
-    was_swimming: bool,
+    last_move_clip: String,
     was_inspect: bool,
     equip_init: bool,
     last_main_id: String,
@@ -2624,7 +2630,7 @@ impl PunchyEngine {
             was_using: false,
             last_use_kind: PunchyUseKind::None,
             last_use_main: true,
-            was_swimming: false,
+            last_move_clip: String::new(),
             was_inspect: false,
             equip_init: false,
             last_main_id: String::new(),
@@ -2754,63 +2760,185 @@ impl PunchyEngine {
         )
     }
 
+    fn next_from_pool(&mut self, pool: &[&str], fallback: &[&str]) -> Option<String> {
+        let avail: Vec<&str> = pool
+            .iter()
+            .copied()
+            .filter(|n| self.clips.contains_key(*n) && !self.disabled_clips.contains(*n))
+            .collect();
+        if avail.is_empty() {
+            self.first_available_clip(fallback)
+        } else {
+            let pick = avail[self.combo_idx % avail.len()];
+            self.combo_idx += 1;
+            Some(pick.to_string())
+        }
+    }
+
     pub fn on_swing(&mut self, main_hand: bool, snap: &PunchySnapshot, continuous_hold: bool) {
         if !self.loaded || (continuous_hold && snap.block_breaking) {
             return;
         }
         let item_id = if main_hand { &snap.main_item_id } else { &snap.off_item_id };
         let low = item_id.to_ascii_lowercase();
+        let short = low.strip_prefix("minecraft:").unwrap_or(&low);
+        let is_block = if main_hand { snap.main_is_block } else { snap.off_is_block };
+        let is_charged_crossbow = if main_hand {
+            snap.main_charged_crossbow
+        } else {
+            snap.off_charged_crossbow
+        };
         let arm = self.arm_for(snap, main_hand);
+        let is_right = arm == pose::Arm::Right;
+        let is_crit = !snap.on_ground && snap.y_speed < -0.05 && !snap.touching_water && !snap.climbing;
         let other_empty = if main_hand {
             snap.off_item_id.is_empty() || snap.off_item_id == "minecraft:air"
         } else {
             snap.main_item_id.is_empty() || snap.main_item_id == "minecraft:air"
         };
 
-        let clip_name = if let Some(bound) = self.resolve_bound_clip(if main_hand { "attack" } else { "offhand_swing" }, item_id) {
+        let bound_act = if snap.use_swing {
+            "use"
+        } else if main_hand {
+            "attack"
+        } else {
+            "offhand_swing"
+        };
+        let clip_name = if let Some(bound) = self.resolve_bound_clip(bound_act, item_id) {
             bound
-        } else if low.contains("mace") {
-            self.first_available_clip(&["attack_mace", "attack_1", "punch"]).unwrap_or_else(|| "attack_mace".to_string())
-        } else if low.contains("trident") {
-            self.first_available_clip(&["attack_trident", "attack_1", "punch"]).unwrap_or_else(|| "attack_trident".to_string())
-        } else if low.contains("spear") {
-            self.first_available_clip(&["attack_spear", "attack_spear_v2", "attack_1"]).unwrap_or_else(|| "attack_spear".to_string())
-        } else if low.ends_with("_sword") || low.ends_with(":stick") || low == "stick" {
-            let pool: &[&str] = if other_empty {
-                &["attack_1", "attack_2", "attack_3", "attack_4", "attack_5"]
+        } else if short == "air" || low.is_empty() {
+            // Empty hand (fist): `new_punch_attack` (fallback `punch`), Acting hand only.
+            self.first_available_clip(&["new_punch_attack", "punch"])
+                .unwrap_or_else(|| "new_punch_attack".to_string())
+        } else if short == "flint_and_steel" {
+            if snap.use_swing {
+                let sf = if is_right { "set_fire_right" } else { "set_fire_left" };
+                self.first_available_clip(&[sf, "interact", "new_punch_attack"])
+                    .unwrap_or_else(|| sf.to_string())
             } else {
-                &["attack_1", "attack_3", "attack"]
-            };
-            let avail: Vec<&str> = pool
-                .iter()
-                .copied()
-                .filter(|n| self.clips.contains_key(*n) && !self.disabled_clips.contains(*n))
-                .collect();
-            if avail.is_empty() {
-                self.first_available_clip(&["attack", "new_punch_attack", "punch"]).unwrap_or_else(|| "attack".to_string())
-            } else {
-                let pick = avail[self.combo_idx % avail.len()];
-                self.combo_idx += 1;
-                pick.to_string()
+                self.first_available_clip(&["new_punch_attack", "punch"])
+                    .unwrap_or_else(|| "new_punch_attack".to_string())
             }
-        } else if low.ends_with("_axe") {
-            self.first_available_clip(&["attack_3", "attack_1", "attack", "new_punch_attack"])
-                .unwrap_or_else(|| "attack_3".to_string())
-        } else if low.contains("shears") {
-            let preferred = if arm == pose::Arm::Right { "shears_right" } else { "shears_left" };
-            self.first_available_clip(&[preferred, "interact", "new_punch_attack"])
-                .unwrap_or_else(|| preferred.to_string())
-        } else if low.contains("fishing_rod") {
-            self.first_available_clip(&["throw_fishing_rod", "attack_1", "new_punch_attack"])
-                .unwrap_or_else(|| "throw_fishing_rod".to_string())
+        } else if short.contains("shears") {
+            let sh = if is_right { "shears_right" } else { "shears_left" };
+            self.first_available_clip(&[sh, "interact", "new_punch_attack"])
+                .unwrap_or_else(|| sh.to_string())
+        } else if short.contains("fishing_rod") {
+            if snap.use_swing {
+                let rod = if snap.fishing_hook_out {
+                    "throw_fishing_rod"
+                } else {
+                    "pull_fishing_rod"
+                };
+                self.first_available_clip(&[rod, "attack_1", "new_punch_attack"])
+                    .unwrap_or_else(|| rod.to_string())
+            } else {
+                self.first_available_clip(&["attack_1", "new_punch_attack"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            }
+        } else if short == "crossbow" && snap.use_swing && is_charged_crossbow {
+            self.first_available_clip(&["use_crossbow_shot", "attack_1"])
+                .unwrap_or_else(|| "use_crossbow_shot".to_string())
         } else if Self::is_throwable_id(&low) {
             self.first_available_clip(&["throw_item", "throwing_in_right", "new_punch_attack"])
                 .unwrap_or_else(|| "throw_item".to_string())
-        } else if low == "minecraft:air" || low.is_empty() {
+        } else if short == "shield" || short == "bow" || short == "crossbow" {
             self.first_available_clip(&["new_punch_attack", "punch"])
-                .unwrap_or_else(|| "punch".to_string())
+                .unwrap_or_else(|| "new_punch_attack".to_string())
+        } else if short.contains("mace") {
+            self.first_available_clip(&["attack_mace", "attack_1", "punch"])
+                .unwrap_or_else(|| "attack_mace".to_string())
+        } else if short.contains("spear") {
+            self.first_available_clip(&["attack_spear_v2", "attack_spear", "attack_1"])
+                .unwrap_or_else(|| "attack_spear_v2".to_string())
+        } else if short.contains("trident") {
+            self.next_from_pool(&["attack_3", "attack_spear_v2"], &["attack_trident", "attack_1"])
+                .unwrap_or_else(|| "attack_3".to_string())
+        } else if short == "stick" {
+            self.next_from_pool(&["attack_1", "attack_3"], &["attack", "new_punch_attack"])
+                .unwrap_or_else(|| "attack_1".to_string())
+        } else if short.ends_with("_sword") {
+            if snap.use_swing {
+                self.first_available_clip(&["interact", "attack_1"])
+                    .unwrap_or_else(|| "interact".to_string())
+            } else if is_crit && self.clips.contains_key("attack_critical") {
+                "attack_critical".to_string()
+            } else if other_empty {
+                self.next_from_pool(
+                    &["attack_1", "attack_2", "attack_3", "attack_critical"],
+                    &["attack", "new_punch_attack"],
+                )
+                .unwrap_or_else(|| "attack_1".to_string())
+            } else {
+                self.next_from_pool(
+                    &["attack_1", "attack_3", "attack_critical"],
+                    &["attack", "new_punch_attack"],
+                )
+                .unwrap_or_else(|| "attack_1".to_string())
+            }
+        } else if short.ends_with("_axe") {
+            if snap.use_swing {
+                self.first_available_clip(&["mining_use_foward", "attack_1"])
+                    .unwrap_or_else(|| "mining_use_foward".to_string())
+            } else if is_crit && self.clips.contains_key("attack_critical") {
+                "attack_critical".to_string()
+            } else if other_empty {
+                self.next_from_pool(
+                    &["attack_1", "attack_2", "attack_critical", "attack_combo_double_1"],
+                    &["attack_1", "attack"],
+                )
+                .unwrap_or_else(|| "attack_1".to_string())
+            } else {
+                self.next_from_pool(&["attack_1", "attack_critical"], &["attack_3", "attack"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            }
+        } else if short.ends_with("_pickaxe") {
+            if snap.use_swing {
+                self.first_available_clip(&["interact", "attack_1"])
+                    .unwrap_or_else(|| "interact".to_string())
+            } else if is_crit && self.clips.contains_key("attack_critical") {
+                "attack_critical".to_string()
+            } else if other_empty {
+                self.next_from_pool(&["attack_1", "attack_2", "attack_critical"], &["attack_1"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            } else {
+                self.next_from_pool(&["attack_1", "attack_critical"], &["new_punch_attack"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            }
+        } else if short.ends_with("_shovel") {
+            if snap.use_swing {
+                self.first_available_clip(&["new_mining_use_digging", "mining_use_digging", "interact"])
+                    .unwrap_or_else(|| "new_mining_use_digging".to_string())
+            } else if is_crit && self.clips.contains_key("attack_critical") {
+                "attack_critical".to_string()
+            } else if other_empty {
+                self.next_from_pool(&["attack_1", "attack_2", "attack_critical"], &["attack_1"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            } else {
+                self.next_from_pool(&["attack_1", "attack_critical"], &["new_punch_attack"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            }
+        } else if short.ends_with("_hoe") {
+            if snap.use_swing {
+                self.first_available_clip(&["mining_use_foward_2", "new_useitem_hoe_start", "interact"])
+                    .unwrap_or_else(|| "mining_use_foward_2".to_string())
+            } else if is_crit && self.clips.contains_key("attack_critical") {
+                "attack_critical".to_string()
+            } else if other_empty {
+                self.next_from_pool(&["attack_1", "attack_2", "attack_3", "attack_critical"], &["attack_1"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            } else {
+                self.next_from_pool(&["attack_1", "attack_3", "attack_critical"], &["attack_1"])
+                    .unwrap_or_else(|| "attack_1".to_string())
+            }
+        } else if short.contains("punchy_cake") && snap.use_swing {
+            self.first_available_clip(&["punchy_cake_place", "interact"])
+                .unwrap_or_else(|| "punchy_cake_place".to_string())
+        } else if is_block || snap.use_swing {
+            // Guide: Any block in hand (and right-click generic interactions) uses `interact` (1H).
+            self.first_available_clip(&["interact", "new_punch_attack", "punch"])
+                .unwrap_or_else(|| "interact".to_string())
         } else {
-            // Single-hand swing for pickaxes, shovels, hoes, blocks, tools, food, and generic items
             self.first_available_clip(&["new_punch_attack", "attack_1", "punch"])
                 .unwrap_or_else(|| "new_punch_attack".to_string())
         };
@@ -2828,26 +2956,71 @@ impl PunchyEngine {
         }
     }
 
+    fn mining_clip_set(snap: &PunchySnapshot, main_arm: pose::Arm) -> (Option<&'static str>, &'static [&'static str], &'static [&'static str]) {
+        let low = snap.main_item_id.to_ascii_lowercase();
+        let short = low.strip_prefix("minecraft:").unwrap_or(&low);
+        if short == "air" || low.is_empty() {
+            (Some("new_punch_start"), &["new_punch_loop", "punch"], &["new_punch_end"])
+        } else if short.contains("shears") {
+            let sh = if main_arm == pose::Arm::Right { "shears_right" } else { "shears_left" };
+            let sh_arr: &'static [&'static str] = if sh == "shears_right" { &["shears_right", "shears_left"] } else { &["shears_left", "shears_right"] };
+            (None, sh_arr, &[])
+        } else if short.contains("spear") {
+            (None, &["attack_spear_v2", "attack_spear"], &[])
+        } else if short.ends_with("_sword") || short.contains("trident") || short == "stick" {
+            (Some("new_mining_st_start"), &["new_mining_st_loop", "new_mining_forward_loop"], &["new_mining_st_end", "new_mining_forward_end"])
+        } else if short.ends_with("_axe") {
+            (Some("new_mining_sideways_start"), &["new_mining_sideways_loop", "mining_sideways"], &["new_mining_sideways_end"])
+        } else if short.ends_with("_shovel") {
+            (Some("new_mining_digging_start"), &["new_mining_digging_loop", "mining_digging"], &["new_mining_digging_end"])
+        } else if short.ends_with("_pickaxe") || short.ends_with("_hoe") || short.contains("mace") {
+            (Some("new_mining_forward_start"), &["new_mining_forward_loop", "mining_foward"], &["new_mining_forward_end"])
+        } else if snap.main_is_block {
+            (Some("full_block_mining_start"), &["full_block_mining_loop", "new_mining_forward_loop"], &["full_block_mining_end", "new_mining_forward_end"])
+        } else if snap.pitch > 45.0 {
+            (Some("new_mining_digging_start"), &["new_mining_digging_loop", "mining_digging"], &["new_mining_digging_end"])
+        } else {
+            (Some("new_mining_forward_start"), &["new_mining_forward_loop", "mining_foward"], &["new_mining_forward_end"])
+        }
+    }
+
+    fn equip_clip_name(item_id: &str, prev_id: &str, empty: bool) -> &'static str {
+        let low = if empty { prev_id } else { item_id }.to_ascii_lowercase();
+        let short = low.strip_prefix("minecraft:").unwrap_or(&low);
+        if empty {
+            if short.ends_with("_sword") {
+                "hand_out_sword"
+            } else if short.contains("punchy_cake") {
+                "hand_out_punchy_cake"
+            } else if short.contains("punchy_gift") {
+                "hand_out_punchy_gift"
+            } else {
+                "hand_out"
+            }
+        } else if short.ends_with("_sword") {
+            "hand_in_sword"
+        } else if short.contains("spear") {
+            "hand_in_spear"
+        } else if short.contains("punchy_cake") {
+            "hand_in_punchy_cake"
+        } else if short.contains("punchy_gift") {
+            "hand_in_punchy_gift"
+        } else {
+            "hand_in"
+        }
+    }
+
     pub fn step_frame(&mut self, dt: f32, partial: f32, snap: &PunchySnapshot, cfg: &PunchySettings) {
         if !self.loaded || dt <= 0.0 {
             return;
         }
         self.pending = None;
 
-        // 1. Mining state machine (`new_punch_*`, `full_block_mining_*`, `new_mining_digging_*`, `new_mining_forward_*`)
+        // 1. Mining state machine (matched to tool per Punchy Animations Tool & Hand Guide)
         let main_arm = self.arm_for(snap, true);
         if snap.block_breaking {
             if !self.was_mining {
-                let is_empty = snap.main_item_id.is_empty() || snap.main_item_id == "minecraft:air";
-                let (start_opt, loop_cand): (Option<&str>, &[&str]) = if is_empty {
-                    (Some("new_punch_start"), &["new_punch_loop", "punch"])
-                } else if snap.main_is_block && self.clips.contains_key("full_block_mining_loop") {
-                    (Some("full_block_mining_start"), &["full_block_mining_loop", "new_mining_forward_loop"])
-                } else if snap.pitch > 45.0 && self.clips.contains_key("new_mining_digging_loop") {
-                    (Some("new_mining_digging_start"), &["new_mining_digging_loop", "mining_digging"])
-                } else {
-                    (Some("new_mining_forward_start"), &["new_mining_forward_loop", "mining_foward"])
-                };
+                let (start_opt, loop_cand, _) = Self::mining_clip_set(snap, main_arm);
                 if let Some(loop_name) = self.first_available_clip(loop_cand) {
                     let start_name = start_opt.filter(|s| self.clips.contains_key(*s) && !self.disabled_clips.contains(*s));
                     if let Some(sn) = start_name {
@@ -2878,16 +3051,7 @@ impl PunchyEngine {
                 }
             }
         } else if self.was_mining {
-            let is_empty = snap.main_item_id.is_empty() || snap.main_item_id == "minecraft:air";
-            let end_cand: &[&str] = if is_empty {
-                &["new_punch_end"]
-            } else if snap.main_is_block {
-                &["full_block_mining_end", "new_mining_forward_end"]
-            } else if snap.pitch > 45.0 {
-                &["new_mining_digging_end", "new_mining_forward_end"]
-            } else {
-                &["new_mining_forward_end"]
-            };
+            let (_, _, end_cand) = Self::mining_clip_set(snap, main_arm);
             if let Some(ec) = self.first_available_clip(end_cand) {
                 self.request(PendingIntent {
                     source: IntentSource::Mining,
@@ -2948,16 +3112,22 @@ impl PunchyEngine {
                 PunchyUseKind::Block => (
                     IntentSource::SustainedUse,
                     None,
-                    if is_right {
-                        &["use_shield", "use_shield_right"]
-                    } else {
-                        &["use_shield", "use_shield_left"]
-                    },
+                    &["use_shield"],
                     true,
                     false,
                 ),
                 PunchyUseKind::Trident => (IntentSource::SustainedUse, None, &["use_trident"], true, false),
-                PunchyUseKind::Spear => (IntentSource::SustainedUse, None, &["use_spear_pose_1"], true, false),
+                PunchyUseKind::Spear => (
+                    IntentSource::SustainedUse,
+                    None,
+                    if snap.sprinting {
+                        &["use_spear_pose_2", "use_spear_pose_1"]
+                    } else {
+                        &["use_spear_pose_1", "use_spear_pose_3"]
+                    },
+                    true,
+                    false,
+                ),
                 PunchyUseKind::Food => (IntentSource::SustainedUse, Some("eat_start"), &["eat_loop"], false, true),
                 PunchyUseKind::Drink => (IntentSource::SustainedUse, Some("drink_start"), &["drink_loop"], false, true),
                 PunchyUseKind::TootHorn => (IntentSource::SustainedUse, None, &["use_horn"], true, false),
@@ -3023,10 +3193,21 @@ impl PunchyEngine {
         } else if self.was_using {
             let use_arm = self.arm_for(snap, self.last_use_main);
             let two_handed = matches!(self.last_use_kind, PunchyUseKind::Bow | PunchyUseKind::Crossbow);
+            let loyalty = if self.last_use_main {
+                snap.main_trident_loyalty
+            } else {
+                snap.off_trident_loyalty
+            };
             let rel = match self.last_use_kind {
                 PunchyUseKind::Bow => Some(if use_arm == pose::Arm::Right { "use_bow_shoot_right" } else { "use_bow_shoot_left" }),
                 PunchyUseKind::Crossbow => Some("use_crossbow_shot"),
-                PunchyUseKind::Trident => Some(if snap.swimming || snap.touching_water { "use_trident_throw_riptide" } else { "use_trident_throw" }),
+                PunchyUseKind::Trident => Some(if snap.swimming || snap.touching_water {
+                    "use_trident_throw_riptide"
+                } else if loyalty {
+                    "use_trident_throw_loyalty"
+                } else {
+                    "use_trident_throw"
+                }),
                 PunchyUseKind::Food => Some("eat_end"),
                 PunchyUseKind::Drink => Some("drink_end"),
                 _ => None,
@@ -3068,23 +3249,26 @@ impl PunchyEngine {
             self.last_use_kind = PunchyUseKind::None;
         }
 
-        // 3. Hand equip (`hand_in` / `hand_out`, split across mainhand and offhand)
+        // 3. Hand equip (`hand_in` / `hand_out` + item-specific `hand_in_sword` / `hand_in_spear` / `hand_out_sword`...)
         if !self.equip_init {
             self.equip_init = true;
             self.last_main_id = snap.main_item_id.clone();
             self.last_off_id = snap.off_item_id.clone();
         } else {
-            let main_changed = self.last_main_id != snap.main_item_id;
-            let off_changed = self.last_off_id != snap.off_item_id;
+            let prev_main = self.last_main_id.clone();
+            let prev_off = self.last_off_id.clone();
+            let main_changed = prev_main != snap.main_item_id;
+            let off_changed = prev_off != snap.off_item_id;
             self.last_main_id = snap.main_item_id.clone();
             self.last_off_id = snap.off_item_id.clone();
             if main_changed && !snap.using_item {
                 let empty = snap.main_item_id.is_empty() || snap.main_item_id == "minecraft:air";
-                let cn = if empty { "hand_out" } else { "hand_in" };
-                if self.clips.contains_key(cn) {
+                let preferred = Self::equip_clip_name(&snap.main_item_id, &prev_main, empty);
+                let fallback = if empty { "hand_out" } else { "hand_in" };
+                if let Some(cn) = self.first_available_clip(&[preferred, fallback]) {
                     self.request(PendingIntent {
                         source: IntentSource::Equip,
-                        clip_name: cn.to_string(),
+                        clip_name: cn,
                         next_loop_clip: None,
                         arm: Some(main_arm),
                         speed_multiplier: 1.0,
@@ -3096,8 +3280,11 @@ impl PunchyEngine {
                 }
             } else if off_changed && !snap.using_item {
                 let empty = snap.off_item_id.is_empty() || snap.off_item_id == "minecraft:air";
-                let cn = if empty { "hand_out" } else { "hand_in" };
-                if let Some(c) = self.clips.get(cn).cloned() {
+                let preferred = Self::equip_clip_name(&snap.off_item_id, &prev_off, empty);
+                let fallback = if empty { "hand_out" } else { "hand_in" };
+                if let Some(cn) = self.first_available_clip(&[preferred, fallback])
+                    && let Some(c) = self.clips.get(&cn).cloned()
+                {
                     let off_arm = self.arm_for(snap, false);
                     self.offhand_handler.active_arm = Some(off_arm);
                     self.offhand_handler.force_loop = false;
@@ -3106,18 +3293,25 @@ impl PunchyEngine {
             }
         }
 
-        // 4. Inspect key (checks custom binding first)
+        // 4. Inspect key (checks custom binding first, then tool-specific inspect pairs)
         let inspect_edge = snap.inspect_held && !self.was_inspect;
         self.was_inspect = snap.inspect_held;
         if inspect_edge {
             let low = snap.main_item_id.to_ascii_lowercase();
+            let short = low.strip_prefix("minecraft:").unwrap_or(&low);
             let is_left = main_arm == pose::Arm::Left;
-            let default_cn = if low.ends_with("_sword") {
+            let default_cn = if short.ends_with("_sword") {
                 if is_left { "sword_inspect_rework_left" } else { "sword_inspect_rework_right" }
-            } else if low.ends_with("_pickaxe") || low.ends_with("_axe") {
+            } else if short.ends_with("_pickaxe") || short.ends_with("_axe") {
                 if is_left { "new_inspect_pickaxe_left" } else { "new_inspect_pickaxe_right" }
-            } else if low.contains("spear") {
+            } else if short.contains("spear") || short.contains("trident") {
                 "new_inspect_spear"
+            } else if short.contains("golden_dandelion") {
+                "golden_dandelion_inspect"
+            } else if short.contains("punchy_cake") {
+                if is_left { "punchy_cake_inspect_left" } else { "punchy_cake_inspect_right" }
+            } else if short.contains("punchy_gift") {
+                if is_left { "punchy_gift_inspect_left" } else { "punchy_gift_inspect_right" }
             } else if is_left {
                 "new_inspect_left"
             } else {
@@ -3141,20 +3335,36 @@ impl PunchyEngine {
             }
         }
 
-        // 5. Swim overlay
-        if cfg.swim_animations && snap.swimming && snap.speed > 0.02 {
-            let cname = if snap.touching_water { "swiming" } else { "swiming_above" };
-            if !self.was_swimming {
+        // 5. Swim, crawl & climb movement overlay
+        let desired_move = if cfg.swim_animations {
+            if snap.swimming && snap.speed > 0.02 {
+                Some(if snap.touching_water { "swiming" } else { "swiming_above" })
+            } else if snap.crawling && snap.speed > 0.02 {
+                Some("crawl")
+            } else if snap.climbing && (snap.y_speed.abs() > 0.02 || snap.speed > 0.02) {
+                Some("climb")
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(cname) = desired_move {
+            if self.last_move_clip != cname {
                 if let Some(c) = self.clips.get(cname).cloned() {
                     self.swim_handler.force_loop = true;
-                    self.swim_handler.timeline_speed_scale = if snap.sprinting { 1.0 } else { 0.6 };
+                    self.swim_handler.timeline_speed_scale = if snap.sprinting || cname != "swiming" {
+                        1.0
+                    } else {
+                        0.6
+                    };
                     self.swim_handler.play(c, 1.0 / cfg.animation_speed.max(0.01), false, false);
-                    self.was_swimming = true;
+                    self.last_move_clip = cname.to_string();
                 }
             }
-        } else if self.was_swimming {
+        } else if !self.last_move_clip.is_empty() {
             self.swim_handler.stop_with_blend_out(partial);
-            self.was_swimming = false;
+            self.last_move_clip.clear();
         }
 
         // Flush pending intent
@@ -3520,7 +3730,7 @@ mod tests {
         engine.loaded = true;
         let cfg = PunchySettings { animation_speed: 1.0, ..Default::default() };
 
-        // Swinging a pickaxe must NOT pick dual-handed `attack_4` or `attack_2`.
+        // Pickaxe swings with 1H `attack_1` (per Guide), NOT dual-handed `attack_4`.
         let pick_snap = PunchySnapshot {
             main_hand_right: true,
             main_item_id: "minecraft:diamond_pickaxe".to_owned(),
@@ -3529,19 +3739,32 @@ mod tests {
         engine.on_swing(true, &pick_snap, false);
         assert_eq!(
             engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
-            Some("new_punch_attack")
+            Some("attack_1")
         );
 
-        // Axe picks 1H cleave `attack_3`.
+        // Axe with occupied offhand swings 1H (`attack_1`), avoiding two-handed `attack_2`.
         let axe_snap = PunchySnapshot {
             main_hand_right: true,
             main_item_id: "minecraft:iron_axe".to_owned(),
+            off_item_id: "minecraft:shield".to_owned(),
             ..Default::default()
         };
         engine.on_swing(true, &axe_snap, false);
         assert_eq!(
             engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
-            Some("attack_3")
+            Some("attack_1")
+        );
+
+        // Empty hand swings with `new_punch_attack`.
+        let empty_snap = PunchySnapshot {
+            main_hand_right: true,
+            main_item_id: "minecraft:air".to_owned(),
+            ..Default::default()
+        };
+        engine.on_swing(true, &empty_snap, false);
+        assert_eq!(
+            engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
+            Some("new_punch_attack")
         );
 
         // Mace picks `attack_mace`.
@@ -3586,7 +3809,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_guide_clip_hand_rules_hold() {
+    fn bundled_guide_clip_hand_rules_hold_and_all_tools_route_cleanly() {
         let candidates = [
             Path::new("native-data/holdmyitems/player.animation.json"),
             Path::new("../../../native-data/holdmyitems/player.animation.json"),
@@ -3595,14 +3818,104 @@ mod tests {
             return;
         };
         let anim = std::fs::read_to_string(anim_path).unwrap();
-        let clips = clip::parse_animation_json(&anim).unwrap();
-        for single in ["punch", "new_punch_attack", "attack_1", "attack_3", "eat_loop", "drink_loop", "hand_in", "hand_out", "new_mining_forward_loop", "use_shield", "use_horn"] {
+        let parsed_clips = clip::parse_animation_json(&anim).unwrap();
+        let mut engine = PunchyEngine::new();
+        engine.clips = parsed_clips.clone();
+        engine.loaded = true;
+        let clips = &parsed_clips;
+        for single in [
+            "punch", "new_punch_attack", "attack_1", "attack_3", "attack_critical",
+            "eat_loop", "drink_loop", "hand_in", "hand_out", "hand_in_sword", "hand_out_sword",
+            "hand_in_spear", "new_mining_forward_loop", "new_mining_st_loop",
+            "new_mining_sideways_loop", "new_mining_digging_loop", "use_shield", "use_horn",
+            "throw_fishing_rod", "pull_fishing_rod", "interact",
+        ] {
             let c = &clips[single];
             assert!(!pose::PoseHandler::is_dual_handed_at(c, 0.0, false), "{single} should be 1H");
         }
-        for dual in ["use_bow_right", "use_bow_shoot_right", "attack_2", "attack_4", "attack_5", "sword_inspect_old", "swiming"] {
+        for dual in [
+            "use_bow_right", "use_bow_shoot_right", "attack_2", "attack_4", "attack_5",
+            "attack_combo_double_1", "sword_inspect_old", "swiming", "crawl", "climb",
+            "shears_right", "set_fire_right", "throw_item", "golden_dandelion_inspect",
+        ] {
             let c = &clips[dual];
             assert!(pose::PoseHandler::is_dual_handed_at(c, 0.0, false), "{dual} should be 2H");
         }
+
+        // Verify empty hand + tool + block + use swings against real clip library
+        let cfg = PunchySettings { animation_speed: 1.0, ..Default::default() };
+        let swing_cases: &[(&str, bool, bool, bool, &str)] = &[
+            ("minecraft:air", false, false, false, "new_punch_attack"),
+            ("minecraft:oak_planks", true, false, false, "interact"),
+            ("minecraft:oak_planks", true, true, false, "interact"),
+            ("minecraft:flint_and_steel", false, true, false, "set_fire_right"),
+            ("minecraft:shears", false, true, false, "shears_right"),
+            ("minecraft:fishing_rod", false, true, true, "throw_fishing_rod"),
+            ("minecraft:fishing_rod", false, true, false, "pull_fishing_rod"),
+            ("minecraft:snowball", false, true, false, "throw_item"),
+            ("minecraft:iron_spear", false, false, false, "attack_spear_v2"),
+            ("minecraft:iron_axe", false, true, false, "mining_use_foward"),
+            ("minecraft:iron_shovel", false, true, false, "new_mining_use_digging"),
+            ("minecraft:diamond_hoe", false, true, false, "mining_use_foward_2"),
+        ];
+        for &(item, is_block, use_swing, hook_out, expected) in swing_cases {
+            let s = PunchySnapshot {
+                main_hand_right: true,
+                main_item_id: item.to_owned(),
+                main_is_block: is_block,
+                use_swing,
+                fishing_hook_out: hook_out,
+                on_ground: true,
+                ..Default::default()
+            };
+            engine.on_swing(true, &s, false);
+            assert_eq!(
+                engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
+                Some(expected),
+                "unexpected swing clip for {item} (use_swing={use_swing}, hook_out={hook_out})"
+            );
+        }
+
+        // Verify mining loops match tool sets in Guide
+        let mining_cases: &[(&str, bool, &str)] = &[
+            ("minecraft:air", false, "new_punch_start"),
+            ("minecraft:diamond_sword", false, "new_mining_st_start"),
+            ("minecraft:iron_axe", false, "new_mining_sideways_start"),
+            ("minecraft:iron_shovel", false, "new_mining_digging_start"),
+            ("minecraft:diamond_pickaxe", false, "new_mining_forward_start"),
+            ("minecraft:stone", true, "full_block_mining_start"),
+        ];
+        for &(item, is_block, expected_start) in mining_cases {
+            let mut e = PunchyEngine::new();
+            e.clips = clips.clone();
+            e.loaded = true;
+            let s = PunchySnapshot {
+                main_hand_right: true,
+                main_item_id: item.to_owned(),
+                main_is_block: is_block,
+                block_breaking: true,
+                on_ground: true,
+                ..Default::default()
+            };
+            e.step_frame(0.05, 0.0, &s, &cfg);
+            assert_eq!(
+                e.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
+                Some(expected_start),
+                "unexpected mining start for {item}"
+            );
+        }
+
+        // Verify climb / crawl movement overlay
+        let climb_snap = PunchySnapshot {
+            main_hand_right: true,
+            climbing: true,
+            y_speed: 0.1,
+            ..Default::default()
+        };
+        engine.step_frame(0.05, 0.0, &climb_snap, &cfg);
+        assert_eq!(
+            engine.swim_handler.current_clip.as_ref().map(|c| c.name.as_str()),
+            Some("climb")
+        );
     }
 }
