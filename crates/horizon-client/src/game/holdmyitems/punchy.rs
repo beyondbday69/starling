@@ -3006,6 +3006,10 @@ impl Default for PunchyEngine {
 /// Seconds after a swing during which the next swing continues the sword combo.
 const COMBO_WINDOW: f32 = 1.0;
 
+/// Where the fist sits in the item frame before tuning (the frame origin: vanilla's display transform puts the
+/// grip point of the model there). Swords rotate about this point during `item_*` / `itemgrip_*` animation.
+const SWORD_HAND_POINT: math::Vec3 = math::Vec3::new(0.0, 0.0, 0.0);
+
 impl PunchyEngine {
     pub fn new() -> Self {
         Self {
@@ -4371,6 +4375,30 @@ impl PunchyEngine {
                 .scale(math::Vec3::splat(1.1));
         }
 
+        // Pivot for the animated `item_*` / `itemgrip_*` deltas. The item frame is the post-display-transform
+        // frame (`pose * T R S * T(-0.5)`), so its origin is the point of the model that sits in the fist.
+        // Rotating a sword about the old model-space point (0.5, 0.28, 0.5) swung the whole blade around a
+        // spot ~0.5 away from the hand, so the hand slid along the blade. Swords now pivot about the real
+        // hand point, expressed in the frame *after* the tuning transform (inverse of that transform).
+        let grip_pivot = if is_sword {
+            match tuning_tx {
+                Some(tx) => {
+                    let tune = math::Mat4::IDENTITY
+                        .translate(math::Vec3::new(tx.off_x, tx.off_y, tx.off_z))
+                        .translate(item_pivot)
+                        .rotate_z(tx.rot_z * math::DEG_TO_RAD)
+                        .rotate_y(tx.rot_y * math::DEG_TO_RAD)
+                        .rotate_x(tx.rot_x * math::DEG_TO_RAD)
+                        .scale(math::Vec3::splat(tx.scale))
+                        .translate(item_pivot.mul(-1.0));
+                    tune.invert().transform_point(SWORD_HAND_POINT)
+                }
+                None => SWORD_HAND_POINT,
+            }
+        } else {
+            item_pivot
+        };
+
         // Animated `item_*` and `itemgrip_*` bone deltas (conjugated into camera space by arm bind rotation around the hand/hilt grip pivot)
         let arm_bind_rot = self.geo_rig.chain_bind_rot(&["body", arm_bone_name]);
         let arm_bind_inv = arm_bind_rot.invert();
@@ -4384,10 +4412,10 @@ impl PunchyEngine {
                 let cam_rot = arm_bind_rot.mul(local_rot).mul(arm_bind_inv);
                 item_mat = item_mat
                     .translate(d_cam)
-                    .translate(item_pivot)
+                    .translate(grip_pivot)
                     .mul(cam_rot)
                     .scale(s.scl)
-                    .translate(item_pivot.mul(-1.0));
+                    .translate(grip_pivot.mul(-1.0));
             }
         }
 
@@ -4961,7 +4989,15 @@ mod tests {
 
         // Rest sword output
         let rest_out = engine.evaluate_hand(true, true, "minecraft:diamond_sword", PunchyUseKind::None, 0.0, &snap, &cfg);
-        let hilt = math::Vec3::new(0.5, 0.28 + 0.03891051, 0.5 + 0.019455194);
+        // The fist stays put: the frame origin seen through the sword tuning transform.
+        let piv = math::Vec3::new(0.5, 0.28 + 0.03891051, 0.5 + 0.019455194);
+        let hilt = math::Mat4::IDENTITY
+            .translate(piv)
+            .rotate_y(2.8015594 * math::DEG_TO_RAD)
+            .rotate_x(12.256821 * math::DEG_TO_RAD)
+            .translate(piv.mul(-1.0))
+            .invert()
+            .transform_point(SWORD_HAND_POINT);
         let rest_hilt = math::Mat4 { m: rest_out.item_pose }.transform_point(hilt);
 
         // During `attack_1` (at t=0.25 where `itemgrip_right` pitches +68.4 deg), the sword hilt stays anchored!
