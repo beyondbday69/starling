@@ -2980,7 +2980,7 @@ pub struct PunchyEngine {
     locomotion: LocomotionState,
     pending: Option<PendingIntent>,
     combo_idx: usize,
-    /// Seconds left before the sword combo restarts at its first swing.
+    /// Seconds left before the melee combo restarts at its first swing.
     combo_timer: f32,
     /// Item the running combo belongs to (switching items restarts it).
     combo_item: String,
@@ -3003,12 +3003,8 @@ impl Default for PunchyEngine {
     fn default() -> Self { Self::new() }
 }
 
-/// Seconds after a swing during which the next swing continues the sword combo.
+/// Seconds after a swing during which the next swing continues the melee combo.
 const COMBO_WINDOW: f32 = 1.0;
-
-/// Where the fist sits in the item frame before tuning (the frame origin: vanilla's display transform puts the
-/// grip point of the model there). Swords rotate about this point during `item_*` / `itemgrip_*` animation.
-const SWORD_HAND_POINT: math::Vec3 = math::Vec3::new(0.0, 0.0, 0.0);
 
 impl PunchyEngine {
     pub fn new() -> Self {
@@ -3227,8 +3223,8 @@ impl PunchyEngine {
         }
     }
 
-    /// Ordered melee combo over `seq` (attack_1 -> attack_2 -> attack_3 -> attack_1 ...). Restarts from the
-    /// first clip after `COMBO_WINDOW` seconds without a swing or when the held item changes.
+    /// Ordered melee combo over `seq`. Restarts from the first clip after `COMBO_WINDOW` seconds
+    /// without a swing or when the held item changes.
     fn next_combo(&mut self, item: &str, seq: &[String]) -> Option<String> {
         if seq.is_empty() {
             return None;
@@ -3256,6 +3252,7 @@ impl PunchyEngine {
         } else {
             snap.off_charged_crossbow
         };
+        let is_pickaxe = short.ends_with("_pickaxe");
         let arm = self.arm_for(snap, main_hand);
         let is_right = arm == pose::Arm::Right;
         let is_crit = !snap.on_ground && snap.y_speed < -0.05 && !snap.touching_water && !snap.climbing;
@@ -3343,7 +3340,7 @@ impl PunchyEngine {
         } else if short == "stick" {
             self.next_from_pool(&["attack_1", "attack_3"], &["attack", "new_punch_attack"])
                 .unwrap_or_else(|| "attack_1".to_string())
-        } else if short.ends_with("_sword") {
+        } else if short.ends_with("_sword") || is_pickaxe {
             if snap.use_swing {
                 self.first_available_clip(&["interact", "attack_1"])
                     .unwrap_or_else(|| "interact".to_string())
@@ -3359,35 +3356,38 @@ impl PunchyEngine {
                 self.combo_timer = COMBO_WINDOW;
                 crit
             } else {
-                // Sequence: tuning `customAnimation` attack variants if given, else attack_1/2/3.
-                // `attack_critical` is never part of the ground combo.
-                let names: Vec<String> = if rule.attack_variants.is_empty() {
-                    ["attack_1", "attack_2", "attack_3"].iter().map(|n| n.to_string()).collect()
+                // The default pickaxe combo has two strikes; swords also use attack_3.
+                let defaults: &[&str] = if !rule.attack_variants.is_empty() {
+                    &[]
+                } else if is_pickaxe {
+                    &["attack_1", "attack_2"]
                 } else {
-                    rule.attack_variants.clone()
+                    &["attack_1", "attack_2", "attack_3"]
                 };
-                let mut seq: Vec<String> = names
+                let mut seq: Vec<_> = defaults
                     .iter()
+                    .copied()
+                    .chain(rule.attack_variants.iter().map(String::as_str))
                     .filter_map(|n| self.resolve_clip_for_arm(n, is_right))
                     .collect();
                 if !other_empty {
-                    // Two-arm clips (attack_2) would take over an occupied offhand: keep 1-arm clips only.
-                    let one_arm: Vec<String> = seq
-                        .iter()
-                        .filter(|c| {
-                            self.clips
-                                .get(c.as_str())
-                                .is_some_and(|clip| !pose::PoseHandler::is_dual_handed_at(clip, 0.0, true))
+                    // Keep two-arm strikes out of the combo when the other hand holds an item.
+                    let one_arm = |name: &String| {
+                        self.clips.get(name).is_some_and(|clip| {
+                            !pose::PoseHandler::is_dual_handed_at(clip, 0.0, true)
                         })
-                        .cloned()
-                        .collect();
-                    if !one_arm.is_empty() {
-                        seq = one_arm;
+                    };
+                    if is_pickaxe || seq.iter().any(&one_arm) {
+                        seq.retain(one_arm);
                     }
                 }
-                self.next_combo(&low, &seq)
-                    .or_else(|| self.first_available_clip(&["attack", "new_punch_attack"]))
-                    .unwrap_or_else(|| "attack_1".to_string())
+                let Some(attack) = self
+                    .next_combo(&low, &seq)
+                    .or_else(|| self.first_available_clip(&["attack", "new_punch_attack", "attack_1"]))
+                else {
+                    return;
+                };
+                attack
             }
         } else if short.ends_with("_axe") {
             if snap.use_swing {
@@ -3405,22 +3405,6 @@ impl PunchyEngine {
                     .unwrap_or_else(|| "mining_use_foward".to_string());
                 if pick == "new_mining_sideways_start" {
                     swing_followup = self.first_available_clip(&["new_mining_sideways_end"]);
-                }
-                pick
-            }
-        } else if short.ends_with("_pickaxe") {
-            if snap.use_swing {
-                self.first_available_clip(&["interact", "new_mining_forward_start"])
-                    .unwrap_or_else(|| "interact".to_string())
-            } else {
-                let pick = self
-                    .next_from_pool(
-                        &["new_mining_forward_start", "mining_foward"],
-                        &["new_mining_forward_start", "mining_foward", "attack_1"],
-                    )
-                    .unwrap_or_else(|| "new_mining_forward_start".to_string());
-                if pick == "new_mining_forward_start" {
-                    swing_followup = self.first_available_clip(&["new_mining_forward_end"]);
                 }
                 pick
             }
@@ -3637,7 +3621,8 @@ impl PunchyEngine {
                     }
                 }
             }
-        } else if self.was_mining {
+        } else if self.was_mining && !self.swing_just_started {
+            // A fresh swing already took over the mining pose. Only play the release clip on its own.
             let (_, _, end_cand) = Self::mining_clip_set(snap, main_arm);
             let end_resolved = self
                 .first_available_clip(end_cand)
@@ -3654,7 +3639,7 @@ impl PunchyEngine {
                     looping: false,
                     blend_from_current: true,
                 });
-            } else if !self.swing_just_started {
+            } else {
                 self.request(PendingIntent {
                     source: IntentSource::SafetyStop,
                     clip_name: String::new(),
@@ -4352,15 +4337,18 @@ impl PunchyEngine {
                 .translate(math::Vec3::new(0.0, 0.0, -0.1))
                 .rotate_y(40.0 * l * math::DEG_TO_RAD);
         }
-        if let Some(tx) = tuning_tx {
-            item_mat = item_mat
+        let tuning_mat = tuning_tx.map(|tx| {
+            math::Mat4::IDENTITY
                 .translate(math::Vec3::new(tx.off_x, tx.off_y, tx.off_z))
                 .translate(item_pivot)
                 .rotate_z(tx.rot_z * math::DEG_TO_RAD)
                 .rotate_y(tx.rot_y * math::DEG_TO_RAD)
                 .rotate_x(tx.rot_x * math::DEG_TO_RAD)
                 .scale(math::Vec3::splat(tx.scale))
-                .translate(item_pivot.mul(-1.0));
+                .translate(item_pivot.mul(-1.0))
+        });
+        if let Some(tune) = tuning_mat {
+            item_mat = item_mat.mul(tune);
         }
         if is_block_item && render_as_block && apply_block_rot && !is_flower_litter && short_item != "redstone" && !is_bell {
             item_mat = item_mat.translate(math::Vec3::new(0.0, 0.0, -0.05));
@@ -4375,35 +4363,20 @@ impl PunchyEngine {
                 .scale(math::Vec3::splat(1.1));
         }
 
-        // Pivot for the animated `item_*` / `itemgrip_*` deltas. The item frame is the post-display-transform
-        // frame (`pose * T R S * T(-0.5)`), so its origin is the point of the model that sits in the fist.
-        // Rotating a sword about the old model-space point (0.5, 0.28, 0.5) swung the whole blade around a
-        // spot ~0.5 away from the hand, so the hand slid along the blade. Swords now pivot about the real
-        // hand point, expressed in the frame *after* the tuning transform (inverse of that transform).
-        let grip_pivot = if is_sword {
-            match tuning_tx {
-                Some(tx) => {
-                    let tune = math::Mat4::IDENTITY
-                        .translate(math::Vec3::new(tx.off_x, tx.off_y, tx.off_z))
-                        .translate(item_pivot)
-                        .rotate_z(tx.rot_z * math::DEG_TO_RAD)
-                        .rotate_y(tx.rot_y * math::DEG_TO_RAD)
-                        .rotate_x(tx.rot_x * math::DEG_TO_RAD)
-                        .scale(math::Vec3::splat(tx.scale))
-                        .translate(item_pivot.mul(-1.0));
-                    tune.invert().transform_point(SWORD_HAND_POINT)
-                }
-                None => SWORD_HAND_POINT,
-            }
-        } else {
-            item_pivot
-        };
+        if item_sample.is_some() || grip_sample.is_some() {
+            // The display transform puts the handle at the item-frame origin for swords and
+            // pickaxes. Express that point in the tuned frame so bone rotations don't move it.
+            let grip_pivot = if is_sword || is_pickaxe {
+                tuning_mat.map_or(math::Vec3::ZERO, |tune| {
+                    tune.invert().transform_point(math::Vec3::ZERO)
+                })
+            } else {
+                item_pivot
+            };
 
-        // Animated `item_*` and `itemgrip_*` bone deltas (conjugated into camera space by arm bind rotation around the hand/hilt grip pivot)
-        let arm_bind_rot = self.geo_rig.chain_bind_rot(&["body", arm_bone_name]);
-        let arm_bind_inv = arm_bind_rot.invert();
-        for s_opt in [item_sample.as_ref(), grip_sample.as_ref()] {
-            if let Some(s) = s_opt {
+            let arm_bind_rot = self.geo_rig.chain_bind_rot(&["body", arm_bone_name]);
+            let arm_bind_inv = arm_bind_rot.invert();
+            for s in [item_sample, grip_sample].into_iter().flatten() {
                 let d_cam = arm_bind_rot.transform_point(clip::GeoRig::disp_vec(s.pos).mul(0.0625));
                 let local_rot = math::Mat4::IDENTITY
                     .rotate_z(s.rot_deg.z * math::DEG_TO_RAD)
@@ -4718,11 +4691,12 @@ mod tests {
             return;
         };
         let anim = std::fs::read_to_string(anim_path).unwrap();
-        let parsed_clips = clip::parse_animation_json(&anim).unwrap();
-        let mut engine = PunchyEngine::new();
-        engine.clips = parsed_clips.clone();
-        engine.loaded = true;
-        let clips = &parsed_clips;
+        let clips = clip::parse_animation_json(&anim).unwrap();
+        let new_engine = |clips| PunchyEngine {
+            clips,
+            loaded: true,
+            ..Default::default()
+        };
         for single in [
             "punch", "new_punch_attack", "attack_1", "attack_3", "attack_critical",
             "eat_loop", "drink_loop", "hand_in", "hand_out", "hand_in_sword", "hand_out_sword",
@@ -4743,6 +4717,7 @@ mod tests {
         }
 
         // Verify empty hand + tool + block + use swings against real clip library
+        let mut engine = new_engine(clips);
         let cfg = PunchySettings { animation_speed: 1.0, ..Default::default() };
         let swing_cases: &[(&str, bool, bool, bool, &str)] = &[
             ("minecraft:air", false, false, false, "new_punch_attack"),
@@ -4758,11 +4733,12 @@ mod tests {
             ("minecraft:iron_shovel", false, true, false, "new_mining_use_digging"),
             ("minecraft:diamond_hoe", false, true, false, "mining_use_foward_2"),
             ("minecraft:diamond_sword", false, false, false, "attack_1"),
-            ("minecraft:iron_axe", false, false, false, "new_mining_sideways_start"),
-            ("minecraft:diamond_pickaxe", false, false, false, "new_mining_forward_start"),
+            ("minecraft:iron_axe", false, false, false, "mining_use_foward"),
+            ("minecraft:diamond_pickaxe", false, false, false, "attack_1"),
             ("minecraft:iron_shovel", false, false, false, "new_mining_use_digging"),
         ];
         for &(item, is_block, use_swing, hook_out, expected) in swing_cases {
+            engine = new_engine(std::mem::take(&mut engine.clips));
             let s = PunchySnapshot {
                 main_hand_right: true,
                 main_item_id: item.to_owned(),
@@ -4790,9 +4766,7 @@ mod tests {
             ("minecraft:stone", true, "full_block_mining_start"),
         ];
         for &(item, is_block, expected_start) in mining_cases {
-            let mut e = PunchyEngine::new();
-            e.clips = clips.clone();
-            e.loaded = true;
+            engine = new_engine(std::mem::take(&mut engine.clips));
             let s = PunchySnapshot {
                 main_hand_right: true,
                 main_item_id: item.to_owned(),
@@ -4801,15 +4775,16 @@ mod tests {
                 on_ground: true,
                 ..Default::default()
             };
-            e.step_frame(0.05, 0.0, &s, &cfg);
+            engine.step_frame(0.05, 0.0, &s, &cfg);
             assert_eq!(
-                e.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
+                engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()),
                 Some(expected_start),
                 "unexpected mining start for {item}"
             );
         }
 
         // Verify climb / crawl movement overlay
+        let mut engine = new_engine(engine.clips);
         let climb_snap = PunchySnapshot {
             main_hand_right: true,
             climbing: true,
@@ -4950,6 +4925,162 @@ mod tests {
     }
 
     #[test]
+    fn pickaxe_swings_use_the_melee_combo_and_respect_the_other_hand() {
+        let anim = r#"{
+          "animations": {
+            "attack_1": { "animation_length": 0.5, "bones": { "right_arm": { "rotation": [30, 0, 0] } } },
+            "attack_2": { "animation_length": 0.5, "bones": { "right_arm": { "rotation": [10, 0, 0] }, "left_arm": { "rotation": [-20, 0, 0] } } },
+            "attack_3": { "animation_length": 0.5, "bones": { "right_arm": { "rotation": [20, 0, 0] } } },
+            "attack_critical": { "animation_length": 0.5, "bones": { "right_arm": { "rotation": [-30, 0, 0] } } },
+            "new_mining_forward_start": { "animation_length": 0.25, "bones": {} },
+            "interact": { "animation_length": 0.5, "bones": {} }
+          }
+        }"#;
+        let mut engine = PunchyEngine::new();
+        engine.merge_animation_json(anim).unwrap();
+        let ground = PunchySnapshot {
+            main_hand_right: true,
+            main_item_id: "minecraft:diamond_pickaxe".to_owned(),
+            on_ground: true,
+            ..Default::default()
+        };
+        let fall = PunchySnapshot { on_ground: false, y_speed: -0.2, ..ground.clone() };
+        let sprint_fall = PunchySnapshot { sprinting: true, ..fall.clone() };
+        let use_swing = PunchySnapshot { use_swing: true, ..ground.clone() };
+        for (snap, expected) in [
+            (&ground, "attack_1"),
+            (&fall, "attack_critical"),
+            (&use_swing, "interact"),
+            (&sprint_fall, "attack_2"),
+            (&ground, "attack_1"),
+        ] {
+            engine.on_swing(true, snap, false);
+            assert!(engine.active_clip_label().starts_with(expected));
+        }
+        engine.step_frame(1.1, 0.0, &ground, &PunchySettings::default());
+        engine.on_swing(true, &ground, false);
+        assert!(engine.active_clip_label().starts_with("attack_1"));
+
+        let shield = PunchySnapshot { off_item_id: "minecraft:shield".to_owned(), ..ground };
+        engine.on_swing(true, &shield, false);
+        assert!(engine.active_clip_label().starts_with("attack_1"));
+    }
+
+    #[test]
+    fn pickaxe_mining_uses_the_holding_arm_and_yields_to_a_new_swing() {
+        let anim = r#"{
+          "animations": {
+            "new_mining_forward_start": { "animation_length": 0.25, "bones": { "right_arm": { "rotation": [10, 0, 0] }, "left_arm": { "rotation": [10, 0, 0] } } },
+            "new_mining_forward_loop": { "loop": true, "animation_length": 0.5, "bones": { "right_arm": { "rotation": [40, 0, 0] }, "left_arm": { "rotation": [40, 0, 0] } } },
+            "new_mining_forward_end": { "animation_length": 0.3, "bones": { "right_arm": { "rotation": [20, 0, 0] }, "left_arm": { "rotation": [20, 0, 0] } } },
+            "attack_1": { "animation_length": 0.5, "bones": { "left_arm": { "rotation": [-30, 0, 0] } } }
+          }
+        }"#;
+        let cfg = PunchySettings { arm_physics: false, ..Default::default() };
+        let mut engine = PunchyEngine::new();
+        engine.merge_animation_json(anim).unwrap();
+        let idle = PunchySnapshot {
+            main_hand_right: false,
+            main_item_id: "minecraft:iron_pickaxe".to_owned(),
+            off_item_id: "minecraft:shield".to_owned(),
+            on_ground: true,
+            ..Default::default()
+        };
+        let mining = PunchySnapshot { block_breaking: true, ..idle.clone() };
+        let hand = |engine: &PunchyEngine, main_hand, snap: &PunchySnapshot| {
+            let id = if main_hand { &snap.main_item_id } else { &snap.off_item_id };
+            engine.evaluate_hand(main_hand, !main_hand, id, PunchyUseKind::None, 0.0, snap, &cfg)
+        };
+        let idle_main = hand(&engine, true, &idle);
+        let idle_off = hand(&engine, false, &idle);
+
+        engine.step_frame(0.05, 0.0, &mining, &cfg);
+        assert!(engine.active_clip_label().starts_with("new_mining_forward_start"));
+        engine.on_swing(true, &mining, true);
+        engine.step_frame(0.25, 0.0, &mining, &cfg);
+        engine.step_frame(0.7, 0.0, &mining, &cfg);
+        assert!(engine.active_clip_label().starts_with("new_mining_forward_loop"));
+        assert_ne!(hand(&engine, true, &mining).arm_pose, idle_main.arm_pose);
+        let mining_off = hand(&engine, false, &mining);
+        assert_eq!(mining_off.arm_pose, idle_off.arm_pose);
+        assert_eq!(mining_off.item_pose, idle_off.item_pose);
+
+        engine.step_frame(0.05, 0.0, &idle, &cfg);
+        assert!(engine.active_clip_label().starts_with("new_mining_forward_end"));
+        engine.step_frame(0.3, 0.0, &idle, &cfg);
+        assert_eq!(engine.active_clip_label(), "procedural-idle");
+
+        engine.step_frame(0.05, 0.0, &mining, &cfg);
+        engine.on_swing(true, &idle, false);
+        engine.step_frame(0.05, 0.0, &idle, &cfg);
+        assert!(engine.active_clip_label().starts_with("attack_1"));
+    }
+
+    #[test]
+    fn pickaxe_grip_rotations_keep_the_handle_in_the_fist() {
+        let anim = r#"{
+          "animations": {
+            "attack_1": {
+              "animation_length": 0.5,
+              "bones": {
+                "item_right": { "rotation": [45, 0, 0] },
+                "item_left": { "rotation": [45, 0, 0] },
+                "itemgrip_right": { "rotation": [0, 50, 0] },
+                "itemgrip_left": { "rotation": [0, -50, 0] }
+              }
+            }
+          }
+        }"#;
+        let tuning = r#"{
+          "item": {
+            "PICKAXE": {
+              "transforms": {
+                "left": { "scale": 0.5, "offX": 0.25, "offY": -0.125, "offZ": 0.375, "rotZ": 90, "pivotX": -0.5, "pivotY": -0.28, "pivotZ": -0.5 }
+              }
+            }
+          }
+        }"#;
+        let cfg = PunchySettings { arm_physics: false, ..Default::default() };
+        let pickaxe = "minecraft:diamond_pickaxe";
+        // The left-hand tuning puts its pivot at zero and maps (x,y,z) to
+        // (0.25 - y/2, -0.125 + x/2, 0.375 + z/2). Its grip point maps to zero.
+        for (main_hand, handle) in [
+            (true, math::Vec3::ZERO),
+            (false, math::Vec3::new(0.25, 0.5, -0.75)),
+        ] {
+            let mut engine = PunchyEngine::new();
+            engine.merge_animation_json(anim).unwrap();
+            if !main_hand {
+                engine.ingest_tuning_json(tuning).unwrap();
+            }
+            let (main_item, off_item) = if main_hand { (pickaxe, "") } else { ("minecraft:shield", pickaxe) };
+            let snap = PunchySnapshot {
+                main_hand_right: true,
+                main_item_id: main_item.to_owned(),
+                off_item_id: off_item.to_owned(),
+                on_ground: true,
+                ..Default::default()
+            };
+            let hand = |engine: &PunchyEngine| {
+                engine.evaluate_hand(main_hand, main_hand, pickaxe, PunchyUseKind::None, 0.0, &snap, &cfg)
+            };
+            let rest = hand(&engine);
+            engine.on_swing(main_hand, &snap, false);
+            engine.step_frame(0.25, 0.0, &snap, &cfg);
+            let swing = hand(&engine);
+            let rest_item = math::Mat4 { m: rest.item_pose };
+            let swing_item = math::Mat4 { m: swing.item_pose };
+            assert_eq!(swing.arm_pose, rest.arm_pose, "grip animation must not move the arm");
+            assert!(
+                rest_item.transform_point(handle).sub(swing_item.transform_point(handle)).length_sq() < 1.0e-6,
+                "handle drifted in the {} hand", if main_hand { "right" } else { "left" }
+            );
+            let tip = handle.add(math::Vec3::new(0.0, 1.0, 0.0));
+            assert!(rest_item.transform_point(tip).sub(swing_item.transform_point(tip)).length_sq() > 1.0e-2);
+        }
+    }
+
+    #[test]
     fn sword_transforms_and_hilt_pivot_keep_grip_anchored_on_attack_1_2_3_critical() {
         let tuning = r#"{
           "item": {
@@ -4997,7 +5128,7 @@ mod tests {
             .rotate_x(12.256821 * math::DEG_TO_RAD)
             .translate(piv.mul(-1.0))
             .invert()
-            .transform_point(SWORD_HAND_POINT);
+            .transform_point(math::Vec3::ZERO);
         let rest_hilt = math::Mat4 { m: rest_out.item_pose }.transform_point(hilt);
 
         // During `attack_1` (at t=0.25 where `itemgrip_right` pitches +68.4 deg), the sword hilt stays anchored!

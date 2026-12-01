@@ -574,7 +574,7 @@ impl Game<'_> {
             .offhand
             .as_ref()
             .is_some_and(|s| s.enchantment_level("minecraft:loyalty") > 0);
-        let use_swing = self.use_held() && !self.attack_held() && !self.is_hmi_breaking_block();
+        let use_swing = self.use_held() && !self.attack_held() && !input.block_breaking;
         punchy::PunchySnapshot {
             main_hand_right: !self.settings.main_hand_left,
             speed: input.speed,
@@ -583,7 +583,7 @@ impl Game<'_> {
             yaw: input.yaw,
             on_ground: input.on_ground,
             sneaking: input.sneaking,
-            sprinting: input.speed > 0.23 && !input.sneaking && input.on_ground,
+            sprinting: self.player.as_ref().is_some_and(|p| p.sprinting),
             swimming: input.swimming,
             crawling: input.crawling,
             climbing: input.climbing,
@@ -689,7 +689,12 @@ impl Game<'_> {
         }
     }
 
-    fn build_frame_input(&self, partial: f32, inspect_down: bool) -> PlayerFrameInput {
+    fn build_frame_input(
+        &self,
+        partial: f32,
+        inspect_down: bool,
+        block_breaking: bool,
+    ) -> PlayerFrameInput {
         let Some(p) = self.player.as_ref() else {
             return PlayerFrameInput::default();
         };
@@ -731,7 +736,7 @@ impl Game<'_> {
             using_item: self.using.is_some(),
             active_main_hand: self.used_hand() != Some(Hand::Off),
             inspect_held: inspect_down && actively_playing,
-            block_breaking: self.is_hmi_breaking_block(),
+            block_breaking,
             age_ticks: self.ticks as f32 + partial,
             main_equip_progress: main_equip,
             off_equip_progress: off_equip,
@@ -764,7 +769,7 @@ impl Game<'_> {
         if self.creative && !self.res.items().can_destroy_block(self.held(), true) {
             return false;
         }
-        self.mining.is_some()
+        let breaking = self.mining.is_some()
             || self.clicks.destroying.active
             || (self.attack_held()
                 && self.pick().is_some_and(|h| {
@@ -772,7 +777,9 @@ impl Game<'_> {
                         .res
                         .facts()
                         .is_air(self.world.block(h.pos[0], h.pos[1], h.pos[2]))
-                }))
+                }));
+        // The block ray can hit the wall behind a mob. The actual entity hit takes precedence.
+        breaking && !self.entity_targeted()
     }
 
     /// Sanitizes continuous animation hold state when screens, dialogs, or pause occur.
@@ -802,13 +809,13 @@ impl Game<'_> {
         let main_flags = self.classify_stack(self.held(), 0.0);
         let off_flags = self.classify_stack(self.offhand.as_ref(), 0.0);
         let inspect_down = with_state(|s| s.inspect_down);
-        let frame_input = self.build_frame_input(0.0, inspect_down);
+        let breaking = self.is_hmi_breaking_block();
+        let frame_input = self.build_frame_input(0.0, inspect_down, breaking);
         let mut punchy_snap = self.to_punchy_snapshot(&frame_input, &main_flags, &off_flags);
         let is_main = hand == Hand::Main;
         if is_main && self.used_hand() == Some(Hand::Off) {
             punchy_snap.use_swing = false;
         }
-        let breaking = self.is_hmi_breaking_block();
         let left_now = self.attack_held() || breaking || (is_main && self.clicks.destroying.active);
         let right_now = self.use_held();
         with_state(|s| {
@@ -927,7 +934,7 @@ impl Game<'_> {
         });
         let main_flags = self.classify_stack(self.held(), partial);
         let off_flags = self.classify_stack(self.offhand.as_ref(), partial);
-        let input = self.build_frame_input(partial, inspect_down);
+        let input = self.build_frame_input(partial, inspect_down, breaking);
         let punchy_snap = self.to_punchy_snapshot(&input, &main_flags, &off_flags);
         let punchy_cfg = to_punchy_settings(&cfg);
 
@@ -1009,7 +1016,8 @@ impl Game<'_> {
         let base_block = u32::from(raw_light & 15);
 
         let inspect_down = with_state(|s| s.inspect_down);
-        let input = self.build_frame_input(partial, inspect_down);
+        let breaking = self.is_hmi_breaking_block();
+        let input = self.build_frame_input(partial, inspect_down, breaking);
         let items = self.visible_hand_items();
         let main_flags = self.classify_stack(items[0].as_ref(), partial);
         let off_flags = self.classify_stack(items[1].as_ref(), partial);
