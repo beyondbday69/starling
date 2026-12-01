@@ -2549,15 +2549,16 @@ pub struct TuningRuleSet {
 impl TuningRuleSet {
     fn ingest_custom_animations(&mut self, arr: &[json::JsonValue]) {
         for entry in arr {
-            if entry.as_obj().is_none() { continue }
-            let kind = entry
+            if entry.as_obj().is_none() { continue; }
+            let obj = entry;
+            let kind = obj
                 .get("type")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim()
                 .to_ascii_lowercase();
             let s = |k: &str| {
-                entry.get(k)
+                obj.get(k)
                     .and_then(|v| v.as_str())
                     .map(|x| x.trim().to_string())
                     .filter(|x| !x.is_empty())
@@ -2969,6 +2970,10 @@ pub struct PunchyEngine {
     locomotion: LocomotionState,
     pending: Option<PendingIntent>,
     combo_idx: usize,
+    /// Seconds left before the sword combo restarts at its first swing.
+    combo_timer: f32,
+    /// Item the running combo belongs to (switching items restarts it).
+    combo_item: String,
     swing_just_started: bool,
     was_mining: bool,
     was_using: bool,
@@ -2988,6 +2993,9 @@ impl Default for PunchyEngine {
     fn default() -> Self { Self::new() }
 }
 
+/// Seconds after a swing during which the next swing continues the sword combo.
+const COMBO_WINDOW: f32 = 1.0;
+
 impl PunchyEngine {
     pub fn new() -> Self {
         Self {
@@ -3006,6 +3014,8 @@ impl PunchyEngine {
             locomotion: LocomotionState::default(),
             pending: None,
             combo_idx: 0,
+            combo_timer: 0.0,
+            combo_item: String::new(),
             swing_just_started: false,
             was_mining: false,
             was_using: false,
@@ -3203,6 +3213,22 @@ impl PunchyEngine {
         }
     }
 
+    /// Ordered melee combo over `seq` (attack_1 -> attack_2 -> attack_3 -> attack_1 ...). Restarts from the
+    /// first clip after `COMBO_WINDOW` seconds without a swing or when the held item changes.
+    fn next_combo(&mut self, item: &str, seq: &[String]) -> Option<String> {
+        if seq.is_empty() {
+            return None;
+        }
+        if self.combo_item != item || self.combo_timer <= 0.0 {
+            self.combo_idx = 0;
+            self.combo_item = item.to_owned();
+        }
+        self.combo_timer = COMBO_WINDOW;
+        let pick = seq[self.combo_idx % seq.len()].clone();
+        self.combo_idx += 1;
+        Some(pick)
+    }
+
     pub fn on_swing(&mut self, main_hand: bool, snap: &PunchySnapshot, continuous_hold: bool) {
         if !self.loaded || (continuous_hold && main_hand && snap.block_breaking) {
             return;
@@ -3307,20 +3333,47 @@ impl PunchyEngine {
             if snap.use_swing {
                 self.first_available_clip(&["interact", "attack_1"])
                     .unwrap_or_else(|| "interact".to_string())
-            } else if is_crit && let Some(crit) = rule.attack_crit.as_deref().and_then(|c| self.resolve_clip_for_arm(c, is_right)).or_else(|| self.first_available_clip(&["attack_critical"])) {
+            } else if is_crit
+                && !snap.sprinting
+                && let Some(crit) = rule
+                    .attack_crit
+                    .as_deref()
+                    .and_then(|c| self.resolve_clip_for_arm(c, is_right))
+                    .or_else(|| self.first_available_clip(&["attack_critical"]))
+            {
+                // Vanilla critical = falling, not sprinting. Keeps the combo alive but does not advance it.
+                self.combo_timer = COMBO_WINDOW;
                 crit
-            } else if other_empty {
-                self.next_from_pool(
-                    &["attack_1", "attack_2", "attack_3", "attack_critical"],
-                    &["attack", "new_punch_attack"],
-                )
-                .unwrap_or_else(|| "attack_1".to_string())
             } else {
-                self.next_from_pool(
-                    &["attack_1", "attack_3", "attack_critical"],
-                    &["attack", "new_punch_attack"],
-                )
-                .unwrap_or_else(|| "attack_1".to_string())
+                // Sequence: tuning `customAnimation` attack variants if given, else attack_1/2/3.
+                // `attack_critical` is never part of the ground combo.
+                let names: Vec<String> = if rule.attack_variants.is_empty() {
+                    ["attack_1", "attack_2", "attack_3"].iter().map(|n| n.to_string()).collect()
+                } else {
+                    rule.attack_variants.clone()
+                };
+                let mut seq: Vec<String> = names
+                    .iter()
+                    .filter_map(|n| self.resolve_clip_for_arm(n, is_right))
+                    .collect();
+                if !other_empty {
+                    // Two-arm clips (attack_2) would take over an occupied offhand: keep 1-arm clips only.
+                    let one_arm: Vec<String> = seq
+                        .iter()
+                        .filter(|c| {
+                            self.clips
+                                .get(c.as_str())
+                                .is_some_and(|clip| !pose::PoseHandler::is_dual_handed_at(clip, 0.0, true))
+                        })
+                        .cloned()
+                        .collect();
+                    if !one_arm.is_empty() {
+                        seq = one_arm;
+                    }
+                }
+                self.next_combo(&low, &seq)
+                    .or_else(|| self.first_available_clip(&["attack", "new_punch_attack"]))
+                    .unwrap_or_else(|| "attack_1".to_string())
             }
         } else if short.ends_with("_axe") {
             if snap.use_swing {
@@ -3518,6 +3571,7 @@ impl PunchyEngine {
             return;
         }
         self.pending = None;
+        self.combo_timer = (self.combo_timer - dt).max(0.0);
 
         // 1. Mining state machine (matched to tool per Punchy Animations Tool & Hand Guide + tuning)
         let main_arm = self.arm_for(snap, true);
@@ -4059,6 +4113,19 @@ impl PunchyEngine {
         let is_flower_litter = matches!(short_item, "pink_petals" | "wildflowers" | "leaf_litter");
         let is_end_crystal = short_item == "end_crystal";
         let is_painting_or_frame = matches!(short_item, "painting" | "item_frame" | "glow_item_frame");
+        let is_door = short_item.ends_with("_door");
+        let is_bed = short_item.ends_with("_bed");
+        let is_filled_map = short_item == "filled_map";
+        let is_totem = short_item == "totem_of_undying";
+        let is_shears = short_item == "shears";
+        let is_skull = short_item.ends_with("_skull") || short_item.ends_with("_head");
+        let is_dragon_head = short_item == "dragon_head";
+        let is_milk_bucket = short_item == "milk_bucket";
+        let is_bucket = matches!(
+            short_item,
+            "bucket" | "water_bucket" | "lava_bucket" | "powder_snow_bucket" | "axolotl_bucket"
+                | "pufferfish_bucket" | "tadpole_bucket" | "salmon_bucket" | "cod_bucket" | "tropical_fish_bucket"
+        ) || short_item.starts_with("frog_bucket_");
         let is_hangable_special = is_bell || is_lantern || is_hanging_sign || is_flower_litter || is_end_crystal || is_painting_or_frame;
 
         let mut scene_offset = math::Mat4::IDENTITY
@@ -4133,15 +4200,6 @@ impl PunchyEngine {
         let is_trident = this_use_kind == PunchyUseKind::Trident || short_item == "trident";
         let is_mace = short_item == "mace";
         let is_fishing_rod = short_item.contains("fishing_rod");
-        let is_shears = short_item.contains("shears");
-        let is_filled_map = short_item == "filled_map";
-        let is_door = short_item.ends_with("_door");
-        let is_bed = short_item.ends_with("_bed");
-        let is_totem = short_item == "totem_of_undying";
-        let is_dragon_head = short_item == "dragon_head";
-        let is_skull = short_item.ends_with("_skull") || short_item.ends_with("_head") || is_dragon_head;
-        let is_milk_bucket = short_item == "milk_bucket";
-        let is_bucket = short_item.ends_with("_bucket") || short_item == "bucket";
         let is_tool_or_weapon = is_sword || is_axe || is_pickaxe || is_shovel || is_hoe || is_mace || is_spear || is_trident;
         let item_rule = self.tuning.resolve(item_id, is_block_item);
         let tuning_tx = if is_block_item || render_as_block || is_filled_map || is_hangable_special || is_door || is_bed {
@@ -4876,9 +4934,7 @@ mod tests {
           }
         }"#;
         let mut engine = PunchyEngine::new();
-        engine
-            .load_assets(anim, r#"{"minecraft:geometry":[{"bones":[]}]}"#)
-            .unwrap();
+        engine.merge_animation_json(anim).unwrap();
         engine.ingest_tuning_json(tuning).unwrap();
         let cfg = PunchySettings { arm_physics: false, ..Default::default() };
         let snap = PunchySnapshot {
@@ -4909,5 +4965,52 @@ mod tests {
         let crit_snap = PunchySnapshot { on_ground: false, y_speed: -0.2, ..snap };
         engine.on_swing(true, &crit_snap, false);
         assert_eq!(engine.pose_handler.current_clip.as_ref().map(|c| c.name.as_str()), Some("attack_critical"));
+    }
+
+    #[test]
+    fn sword_combo_cycles_in_order_resets_and_crits_only_when_falling() {
+        let mk = |n: &str| format!(r#""{n}": {{ "animation_length": 0.4, "bones": {{ "right_arm": {{ "rotation": [10, 0, 0] }}, "left_arm": {{ "rotation": [10, 0, 0] }} }} }}"#);
+        let json = format!(
+            r#"{{ "format_version": "1.8.0", "animations": {{ {}, {}, {}, {} }} }}"#,
+            mk("attack_1"), mk("attack_2"), mk("attack_3"), mk("attack_critical")
+        );
+        let mut e = PunchyEngine::new();
+        e.merge_animation_json(&json).unwrap();
+        let cfg = PunchySettings { animation_speed: 1.0, ..Default::default() };
+        let ground = PunchySnapshot {
+            main_hand_right: true,
+            main_item_id: "minecraft:iron_sword".to_owned(),
+            off_item_id: "minecraft:air".to_owned(),
+            on_ground: true,
+            ..Default::default()
+        };
+        let cur = |e: &PunchyEngine| e.pose_handler.current_clip.as_ref().map(|c| c.name.clone()).unwrap();
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            e.on_swing(true, &ground, false);
+            seen.push(cur(&e));
+            e.step_frame(0.05, 0.0, &ground, &cfg);
+        }
+        assert_eq!(seen, ["attack_1", "attack_2", "attack_3", "attack_1"]);
+        let fall = PunchySnapshot { on_ground: false, y_speed: -0.4, ..ground.clone() };
+        e.on_swing(true, &fall, false);
+        assert_eq!(cur(&e), "attack_critical");
+        e.on_swing(true, &ground, false);
+        assert_eq!(cur(&e), "attack_2");
+        let sprint_fall = PunchySnapshot { sprinting: true, ..fall.clone() };
+        e.on_swing(true, &sprint_fall, false);
+        assert_eq!(cur(&e), "attack_3");
+        for _ in 0..30 { e.step_frame(0.05, 0.0, &ground, &cfg); }
+        e.on_swing(true, &ground, false);
+        assert_eq!(cur(&e), "attack_1");
+        let shield = PunchySnapshot { off_item_id: "minecraft:shield".to_owned(), ..ground.clone() };
+        for _ in 0..30 { e.step_frame(0.05, 0.0, &shield, &cfg); }
+        let mut seen = Vec::new();
+        for _ in 0..4 { e.on_swing(true, &shield, false); seen.push(cur(&e)); e.step_frame(0.05, 0.0, &shield, &cfg); }
+        // attack_2 is a known two-arm clip, so with an occupied offhand only 1 and 3 are used.
+        assert_eq!(seen, ["attack_1", "attack_3", "attack_1", "attack_3"]);
+        let other = PunchySnapshot { main_item_id: "minecraft:diamond_sword".to_owned(), ..ground.clone() };
+        e.on_swing(true, &other, false);
+        assert_eq!(cur(&e), "attack_1");
     }
 }
