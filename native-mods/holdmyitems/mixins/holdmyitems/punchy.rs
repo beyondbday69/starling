@@ -1857,7 +1857,17 @@ pub mod pose {
 
         pub fn blend(&self, to: &Self, t: f32) -> Self {
             let t = t.clamp(0.0, 1.0);
-            let rot_deg = self.rot_deg.lerp(to.rot_deg, t);
+            // Per-axis shortest path: clips such as `attack_3` end at e.g. -360 deg (a full flourish). A plain lerp
+            // to the rest pose would replay that whole turn backwards during blend-in/out.
+            let shortest = |a: f32, b: f32| {
+                let d = b - a;
+                a + (d - 360.0 * (d / 360.0).round()) * t
+            };
+            let rot_deg = Vec3::new(
+                shortest(self.rot_deg.x, to.rot_deg.x),
+                shortest(self.rot_deg.y, to.rot_deg.y),
+                shortest(self.rot_deg.z, to.rot_deg.z),
+            );
             Self {
                 pos: self.pos.lerp(to.pos, t),
                 rot_deg,
@@ -3506,7 +3516,12 @@ impl PunchyEngine {
                 &mut self.offhand_handler
             };
             handler.active_arm = Some(arm);
-            handler.play(c, spd, false, false);
+            // Chained swings (sword combo 1 -> 2 -> 3) start from the pose on screen instead of snapping to rest.
+            if handler.is_playing || handler.blend_remaining > 0.0 {
+                handler.play_with_blend_from_current(c, spd, false, 0.0);
+            } else {
+                handler.play(c, spd, false, false);
+            }
             handler.force_loop = false;
             handler.next_loop = next_clip;
         }
@@ -5012,5 +5027,46 @@ mod tests {
         let other = PunchySnapshot { main_item_id: "minecraft:diamond_sword".to_owned(), ..ground.clone() };
         e.on_swing(true, &other, false);
         assert_eq!(cur(&e), "attack_1");
+    }
+
+    #[test]
+    fn blend_takes_shortest_euler_path_so_full_turn_clips_do_not_rewind() {
+        let full = pose::Sample { rot_deg: math::Vec3::new(-360.0, 0.0, 0.0), ..Default::default() };
+        let rest = pose::Sample::default();
+        for i in 0..=10 {
+            let t = i as f32 / 10.0;
+            // -360 deg is the rest pose: the blend must stay put (mod 360), not sweep a full turn.
+            assert!((full.blend(&rest, t).rot_deg.x + 360.0).abs() < 1.0e-3, "-360 -> 0 must not spin at t={t}");
+            assert!(rest.blend(&full, t).rot_deg.x.abs() < 1.0e-3);
+        }
+        let mid = pose::Sample { rot_deg: math::Vec3::new(-193.0, 0.0, 0.0), ..Default::default() };
+        // -193 and 0 are 167 deg apart the short way: keep turning the same direction.
+        assert!((mid.blend(&rest, 0.5).rot_deg.x - (-276.5)).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn chained_sword_swing_blends_from_current_pose_instead_of_snapping_to_rest() {
+        let mk = |n: &str, x: f32| format!(r#""{n}": {{ "animation_length": 1.0, "bones": {{ "right_arm": {{ "rotation": [{x}, 0, 0] }} }} }}"#);
+        let json = format!(
+            r#"{{ "format_version": "1.8.0", "animations": {{ {}, {}, {}, {} }} }}"#,
+            mk("attack_1", 60.0), mk("attack_2", 0.0), mk("attack_3", 0.0), mk("attack_critical", 0.0)
+        );
+        let mut e = PunchyEngine::new();
+        e.merge_animation_json(&json).unwrap();
+        let cfg = PunchySettings { animation_speed: 1.0, ..Default::default() };
+        let snap = PunchySnapshot {
+            main_hand_right: true,
+            main_item_id: "minecraft:iron_sword".to_owned(),
+            off_item_id: "minecraft:air".to_owned(),
+            on_ground: true,
+            ..Default::default()
+        };
+        e.on_swing(true, &snap, false);
+        for _ in 0..10 { e.step_frame(0.02, 0.0, &snap, &cfg); }
+        let before = e.pose_handler.sample_bone("right_arm", 0.0).unwrap().rot_deg.x;
+        assert!(before > 30.0);
+        e.on_swing(true, &snap, false);
+        let after = e.pose_handler.sample_bone("right_arm", 0.0).unwrap().rot_deg.x;
+        assert!((after - before).abs() < 1.0, "pose popped from {before} to {after} on chained swing");
     }
 }
