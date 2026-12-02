@@ -256,7 +256,7 @@ impl Pipelines {
                     Visibility::FRAGMENT,
                     Binding::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
-                entry(2, Visibility::FRAGMENT, texture),
+                entry(2, Visibility::VERTEX_FRAGMENT, texture),
                 entry(3, Visibility::FRAGMENT, texture),
                 entry(
                     4,
