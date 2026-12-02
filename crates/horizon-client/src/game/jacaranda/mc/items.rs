@@ -202,12 +202,10 @@ impl Game<'_> {
                     glint_image,
                 );
                 let layers = item_hook::layers(&mut set, &look, &contexts, options);
-                let mut sink = Sink {
-                    batch: &mut batch,
-                    images: &mut images,
-                    source: None,
-                };
-                emit_body(&mut sink, layers.quads, &quads, light, foil);
+                // Starling already submits the item's own body and vanilla glint;
+                // Jacaranda only emits its outline, glow, halo, glyph, shimmer,
+                // trail and light passes over it.
+                let _ = (foil, layers);
             }
             // The captured model, for the blade and the light it sheds.
             let mut mesh = crate::game::jacaranda::core::fx::Mesh::default();

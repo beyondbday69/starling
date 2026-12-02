@@ -138,13 +138,7 @@ impl Material {
     fn cull(self) -> Option<wgpu::Face> {
         matches!(
             self,
-            Self::Outline
-                | Self::Edge
-                | Self::AddCulled
-                | Self::GuiOutline
-                | Self::Shimmer
-                | Self::LightBrighten
-                | Self::LightFill
+            Self::AddCulled | Self::Shimmer | Self::LightBrighten | Self::LightFill
         )
         .then_some(wgpu::Face::Back)
     }
@@ -455,7 +449,7 @@ mod tests {
         assert_eq!(Material::Cutout.compare(Depth::Forward), Compare::LessEqual);
         assert_eq!(Material::Glint.compare(Depth::Forward), Compare::Equal);
         assert_eq!(Material::Shimmer.compare(Depth::Reversed), Compare::Equal);
-        assert_eq!(Material::GuiOutline.cull(), Some(wgpu::Face::Back));
+        assert_eq!(Material::GuiOutline.cull(), None);
         assert_eq!(Material::Glint.cull(), None);
         assert_eq!(Material::Painted.cull(), None);
     }

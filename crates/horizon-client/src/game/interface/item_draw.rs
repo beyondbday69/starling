@@ -599,8 +599,8 @@ impl Game<'_> {
         self.jacaranda_item(
             stack,
             &state,
-            glam::Mat4::from_translation(glam::Vec3::new(x + 8.0, y + 8.0, 0.0))
-                * glam::Mat4::from_scale(glam::Vec3::new(16.0, -16.0, 16.0)),
+            glam::Mat4::from_translation(glam::Vec3::new(x + 8.0, y + 8.0, 0.5))
+                * glam::Mat4::from_scale(glam::Vec3::new(16.0, -16.0, 0.01)),
             crate::game::jacaranda::mc::batch::FULL_BRIGHT,
             crate::game::jacaranda::mc::item_hook::Placement::from_where(
                 crate::game::jacaranda::core::fx::Where::Gui,
