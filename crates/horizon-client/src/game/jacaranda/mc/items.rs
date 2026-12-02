@@ -5,6 +5,7 @@
 //! layers and the pose — and the hooks read the item through `ItemFacts`.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use glam::Mat4;
@@ -28,31 +29,22 @@ use super::materials;
 use super::state::Jacaranda;
 use crate::game::Game;
 use crate::gfx::jacaranda::{Draw, Filter, Image, Stage, Vertex};
-use crate::hud::Rect;
+use crate::hud::{HudAtlas, Rect};
 use crate::item_render::{Foil, ItemQuad, ItemRenderState, LayerGeometry};
 
 /// The atlas as a sprite source: identity by sprite name (so it survives a
 /// frame), pixels by that name's rectangle.
 pub(in crate::game) struct NamedSprites<'a> {
-    pixels: Cow<'a, [u8]>,
-    sprites: &'a HashMap<String, Rect>,
-    size: [u32; 2],
-    revision: u64,
+    atlas: &'a HudAtlas,
+    pixels: OnceCell<Cow<'a, [u8]>>,
     ids: HashMap<String, SpriteId>,
 }
 
 impl<'a> NamedSprites<'a> {
-    pub fn new(
-        pixels: Cow<'a, [u8]>,
-        sprites: &'a HashMap<String, Rect>,
-        size: [u32; 2],
-        revision: u64,
-    ) -> Self {
+    pub fn new(atlas: &'a HudAtlas) -> Self {
         Self {
-            pixels,
-            sprites,
-            size,
-            revision,
+            atlas,
+            pixels: OnceCell::new(),
             ids: HashMap::new(),
         }
     }
@@ -69,7 +61,7 @@ impl<'a> NamedSprites<'a> {
                 if self.ids.contains_key(name) {
                     continue;
                 }
-                let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ self.revision;
+                let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ self.atlas.revision;
                 for byte in name.as_bytes() {
                     hash ^= u64::from(*byte);
                     hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
@@ -84,19 +76,21 @@ impl<'a> NamedSprites<'a> {
     }
 
     fn rect(&self, name: &str) -> Option<Rect> {
-        self.sprites
+        self.atlas
+            .sprites
             .get(name)
-            .or_else(|| self.sprites.get("misc/missingno"))
+            .or_else(|| self.atlas.sprites.get("misc/missingno"))
             .copied()
     }
 
     fn pixels_of(&self, rect: Rect, size: [usize; 2]) -> SpritePixels<'_> {
-        let [width, height] = self.size;
+        let [width, height] = [self.atlas.width, self.atlas.height];
         let origin = [
             (rect.u0 * width as f32).round() as usize,
             (rect.v0 * height as f32).round() as usize,
         ];
-        let image = RgbaImage::new([width as usize, height as usize], &self.pixels)
+        let pixels = self.pixels.get_or_init(|| self.atlas.pixels());
+        let image = RgbaImage::new([width as usize, height as usize], pixels)
             .and_then(|atlas| atlas.region(origin, size));
         match image {
             Some(image) => SpritePixels::from_sheet(size, image, 0),
@@ -137,41 +131,36 @@ impl Game<'_> {
         if state.is_empty() {
             return;
         }
-        let mut source = NamedSprites::new(
-            self.gui.atlas.pixels(),
-            &self.gui.atlas.sprites,
-            [self.gui.atlas.width, self.gui.atlas.height],
-            self.gui.atlas.revision,
-        );
-        source.register(state);
-        // The item's own quads in the pose's space, as vanilla submits them.
-        let mut quads = Vec::new();
-        state.submit(
-            &self.pack.item_renderer,
-            &self.gui.atlas.sprites,
-            &self.item_host(),
-            pose,
-            &mut quads,
-        );
-        let foil = foil_of(&quads);
-        let facts = StackFacts::new(stack, self.res.items());
-        let dir = crate::logging::player_dir().join("config");
         let (Some(batch_cell), Some(images_cell)) = (
             self.jacaranda_batch.as_ref(),
             self.jacaranda_images.as_ref(),
         ) else {
             return;
         };
+        let facts = StackFacts::new(stack, self.res.items());
+        let dir = crate::logging::player_dir().join("config");
         Jacaranda::with(&dir, |j| {
-            let mut batch = batch_cell.borrow_mut();
-            let mut images = images_cell.borrow_mut();
             let Some(look) = item_hook::decide(&mut j.resolver, &facts, &j.config.contexts, place)
             else {
                 return;
             };
+            let mut source = NamedSprites::new(&self.gui.atlas);
+            source.register(state);
             let Some(mut set) = capture(state, &source) else {
                 return;
             };
+            // The item's own quads in the pose's space, as vanilla submits them.
+            let mut quads = Vec::new();
+            state.submit(
+                &self.pack.item_renderer,
+                &self.gui.atlas.sprites,
+                &self.item_host(),
+                pose,
+                &mut quads,
+            );
+            let foil = foil_of(&quads);
+            let mut batch = batch_cell.borrow_mut();
+            let mut images = images_cell.borrow_mut();
             let options = item_hook::options(place, foil, false, true, true);
             let contexts = j.config.contexts.clone();
             let mut frame = j.frame.clone();

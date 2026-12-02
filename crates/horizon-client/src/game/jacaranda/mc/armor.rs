@@ -385,6 +385,7 @@ impl Game<'_> {
             }
             let mut batch = batch_cell.borrow_mut();
             let mut images = images_cell.borrow_mut();
+            let pixels_cell = std::cell::OnceCell::new();
             for (index, layer) in WORN.into_iter().enumerate() {
                 let stack = if local {
                     self.armor[index].as_ref()
@@ -409,7 +410,6 @@ impl Game<'_> {
                     self.gui.atlas.width as usize,
                     self.gui.atlas.height as usize,
                 ];
-                let pixels = self.gui.atlas.pixels();
                 let mut rects = Vec::new();
                 for name in &names {
                     let Some(rect) = horizon_client::cit_armor::worn_layer(
@@ -430,6 +430,7 @@ impl Game<'_> {
                 if rects.is_empty() {
                     continue;
                 }
+                let pixels = pixels_cell.get_or_init(|| self.gui.atlas.pixels());
                 // One allocation holds every layer's pixels: the piece's
                 // textures borrow slices of it.
                 let mut buffer =
