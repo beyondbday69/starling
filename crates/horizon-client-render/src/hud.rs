@@ -3806,7 +3806,7 @@ impl HudRenderer {
             }
             // Jacaranda's item effects join the item's own pass: its outline and
             // tinted glint test against the depth the item wrote, under its scissor.
-            if let (Some(_), Some(jacaranda)) = (clip, jacaranda) {
+            if let Some(jacaranda) = jacaranda {
                 let (lo, hi) = (runs[at].0.start, runs[end - 1].0.end);
                 for item in &batch.jacaranda.items {
                     if item.at >= lo && item.at < hi {

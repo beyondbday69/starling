@@ -10577,7 +10577,7 @@ impl Renderer {
             let hand = jacaranda::Target {
                 view: jacaranda::View::clear(
                     hand_view_proj,
-                    jacaranda::Depth::Forward,
+                    jacaranda::Depth::Reversed,
                     linear_light,
                 )
                 .with_fog(fog)
