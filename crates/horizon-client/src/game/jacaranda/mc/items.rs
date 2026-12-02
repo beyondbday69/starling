@@ -21,6 +21,7 @@ use super::super::{
 };
 use super::attack;
 use super::batch::{Sink, rgba};
+use super::glints;
 use super::item_hook::{self, Placement};
 use super::lights;
 use super::materials;
@@ -28,7 +29,8 @@ use super::state::Jacaranda;
 use crate::game::Game;
 use crate::gfx::jacaranda::{Draw, Filter, Image, Stage, Vertex};
 use crate::hud::Rect;
-use crate::item_render::{FoilType, ItemQuad, ItemRenderState, LayerGeometry};
+use crate::item_render::{ItemQuad, ItemRenderState, LayerGeometry};
+use horizon_assets::item_model::FoilType;
 
 /// The atlas as a sprite source: identity by sprite name (so it survives a
 /// frame), pixels by that name's rectangle.
@@ -177,7 +179,7 @@ impl Game<'_> {
             frame.context = place.where_;
             frame.time = j.time;
             frame.dt = j.dt;
-            frame.instance = Some(std::sync::Arc::from(stack.item.as_str()));
+            frame.instance = Some(std::sync::Arc::from(&*stack.item));
             // The item's place in the world, when it is drawn there: the pose
             // is camera-relative, so world = camera + pose(model).
             if place.where_.in_world() {

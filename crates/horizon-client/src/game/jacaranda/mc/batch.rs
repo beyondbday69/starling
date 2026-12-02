@@ -119,6 +119,11 @@ impl FxBatch {
     pub fn gui_item(&mut self, at: u32, first: u32) {
         self.gui.item(at, first);
     }
+
+    /// Append one quad to the currently active target batch.
+    pub fn quad(&mut self, draw: Draw, quad: [Vertex; 4]) {
+        self.batch(self.target).quad(draw, quad);
+    }
 }
 
 /// The batch and textures of one sink lifetime, so `FxSink` can resolve the

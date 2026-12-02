@@ -46,7 +46,11 @@ impl Game<'_> {
             description:
                 "Item effects, outlines, glints, particles and colored lights, styled per item."
                     .into(),
-            keys: vec![KEY_OPEN.into()],
+            keys: vec![[
+                KEY_OPEN.into(),
+                "Open Jacaranda".into(),
+                "key.keyboard.unknown".into(),
+            ]],
         });
     }
 
@@ -96,6 +100,6 @@ impl Game<'_> {
     pub(in crate::game) fn jacaranda_gui(&self) -> Option<crate::gfx::jacaranda::Gui> {
         self.jacaranda_batch
             .as_ref()
-            .map(|batch| batch.gui().clone())
+            .map(|batch| batch.borrow().gui().clone())
     }
 }

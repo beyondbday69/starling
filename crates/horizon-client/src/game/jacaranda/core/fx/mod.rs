@@ -16,6 +16,7 @@ mod trail_particles;
 mod trail_textures;
 pub mod workers;
 
+pub use cache::FxCache;
 pub use frame::{FxFrame, Where, WorldMap};
 pub use item_fx::{FxParts, GlyphReach, GlyphView, ItemFx};
 pub use mesh::{Mesh, Quad};

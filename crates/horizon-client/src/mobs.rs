@@ -179,7 +179,7 @@ use horizon_world::native_load_context::LoopContext;
 use serde_json::Value;
 use std::{collections::HashMap, fs, path::Path, sync::Arc};
 
-mod model;
+pub(crate) mod model;
 use model::ModelNormals;
 pub use model::{Part, Polygon};
 

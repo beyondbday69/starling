@@ -13,6 +13,7 @@ mod texture;
 pub use alpha_mask::{AlphaMask, OPAQUE_MASK};
 pub use emitters::{EmissionFrame, Emitters, VanillaParticle, VanillaSpawner};
 pub use light_field::{LightEmission, LightField, LightSource};
+pub use light_splats::LightQuad;
 pub use sim::{ParticleCamera, ParticleQuad, ParticleSim, ParticleSink, ParticleSpawn};
 pub use surface::{EmissionMesh, QuadKind, QuadSurface, ToWorld};
 pub use texture::{ParticleKind, ParticleShape, ParticleSheet, ParticleTexture};

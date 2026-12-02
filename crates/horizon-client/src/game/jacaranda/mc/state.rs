@@ -63,7 +63,7 @@ impl Jacaranda {
             config,
             io,
             resolver,
-            fx: ItemFx::new(),
+            fx: ItemFx::default(),
             cache: FxCache::new(),
             mesh: Mesh::default(),
             frame: FxFrame::default(),

@@ -8962,8 +8962,14 @@ impl Game<'_> {
         self.jacaranda_world_lights(camera.to_array());
         hud.jacaranda = self.jacaranda_gui().unwrap_or_default();
         let mut jacaranda_images = Vec::new();
-        let jacaranda_batch = self.jacaranda_draws();
-        let jacaranda_image_set = self.jacaranda_images_field();
+        let jacaranda_batch = self
+            .jacaranda_batch
+            .as_ref()
+            .map(std::cell::RefCell::borrow);
+        let jacaranda_image_set = self
+            .jacaranda_images
+            .as_ref()
+            .map(std::cell::RefCell::borrow);
         if let Some(images) = &jacaranda_image_set {
             images.collect(&mut jacaranda_images);
         }

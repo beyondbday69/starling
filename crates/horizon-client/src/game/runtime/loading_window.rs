@@ -433,6 +433,7 @@ pub(super) fn loading_frame(hud: &HudBatch) -> Frame<'_> {
         underwater: false,
         water_plane: None,
         cave_culling: false,
+        jacaranda: Default::default(),
         title: true,
         sky_blocked: false,
         skybox: false,

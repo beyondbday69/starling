@@ -369,7 +369,10 @@ impl Game<'_> {
         ) else {
             return;
         };
-        let local = self.player.as_ref().is_some_and(|p| p.entity_id == m.id);
+        let local = self
+            .player
+            .as_ref()
+            .is_some_and(|p| p.entity_id == m.id as i32);
         let (_, poses, _) = crate::mobs::render::posed_body_of(m, alpha, self.res.mob_data());
         let base = crate::mobs::render::base_transform(m, alpha, camera);
         let orientation = self.camera_orientation();
@@ -409,7 +412,7 @@ impl Game<'_> {
                 let pixels = self.gui.atlas.pixels();
                 let mut rects = Vec::new();
                 for name in &names {
-                    let Some(rect) = horizon_client::item_render::cit_armor::worn_layer(
+                    let Some(rect) = horizon_client::cit_armor::worn_layer(
                         None,
                         &asset,
                         if layer == "leggings" {
