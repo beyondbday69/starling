@@ -650,10 +650,13 @@ pub(super) fn load_resources(
         pack_error = Some(failure);
         can_rollback = false;
         root = vanilla_root.to_path_buf();
-        resolved = client_reload::stage_runtime_sprites(
-            horizon_assets::resource_source::ResourceRoot::directory(root.clone()),
-            &runtime_sprites,
-        );
+        let fallback = horizon_assets::resource_source::ResourceRoot::directory(root.clone());
+        let fallback = if headless {
+            fallback
+        } else {
+            packs::layer_resources(fallback, Vec::new(), role)?
+        };
+        resolved = client_reload::stage_runtime_sprites(fallback, &runtime_sprites);
         resolved = client_reload::stage_texture_atlases(resolved, &texture_atlases);
     };
     // Every loaded game publishes scalar registry keys, including callers that

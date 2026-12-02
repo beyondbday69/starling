@@ -443,12 +443,21 @@ pub(super) fn spawn_loader(
         .name("resource-loader".into())
         .spawn(move || {
             let mut pack_error = None;
-            let root =
-                packs::startup_root(&vanilla_root, &settings.resource_packs, &[], &mod_sources)
-                    .or_else(|error| {
-                        pack_error = Some(error.to_string());
-                        mods::content_root(&vanilla_root, &mod_sources)
-                    });
+            let root = packs::startup_root(
+                &vanilla_root,
+                &settings.resource_packs,
+                &[],
+                &mod_sources,
+                role,
+            )
+            .or_else(|error| {
+                pack_error = Some(error.to_string());
+                packs::layer_resources(
+                    mods::content_root(&vanilla_root, &mod_sources)?,
+                    Vec::new(),
+                    role,
+                )
+            });
             progress.note(None);
             let result = root
                 .and_then(|root| {
@@ -858,10 +867,17 @@ impl Loading {
                     self.save_menu_settings();
                 }
                 Event::Language(code) => {
+                    let source = self
+                        .gui
+                        .as_ref()
+                        .and_then(|gui| gui.source.clone())
+                        .unwrap_or_else(|| {
+                            horizon_assets::resource_source::ResourceSource::directory(
+                                self.menu.root.clone(),
+                            )
+                        });
                     horizon_client::lang::set(horizon_client::lang::Language::load(
-                        &[&horizon_assets::resource_source::ResourceSource::directory(
-                            self.menu.root.clone(),
-                        )],
+                        &[&source],
                         &code,
                     ));
                     self.save_menu_settings();
@@ -1035,6 +1051,7 @@ impl Loading {
                 Event::NativeSettings(_)
                 | Event::NativeSetting(..)
                 | Event::HudEditor
+                | Event::ModScreen(_)
                 | Event::OpenCatalog(_)
                 | Event::NativeGame(_) => {}
                 // Saved by `Changed`; the game reads the native mods' set as it starts.

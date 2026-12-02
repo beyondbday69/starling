@@ -1542,6 +1542,7 @@
   "starling.mods.native.compiling": "Compiling your native mods...",
   "starling.mods.native.not_compiled": "Not compiled",
   "starling.mods.details": "Mod details...",
+  "starling.mods.open": "Open",
   "starling.mods.native.compile": "Compile",
   "starling.mods.native.differs": "The native mods turned on are not the ones in that build: compile again to apply.",
   "starling.mods.native.next_apk": "Next start: without native mods.",

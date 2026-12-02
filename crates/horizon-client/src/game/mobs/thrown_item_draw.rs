@@ -53,6 +53,15 @@ impl Game<'_> {
         let state = self.resolve_item(&stack, DisplayContext::Ground, Some(&owner), 0);
         let pose =
             glam::Mat4::from_translation(c) * glam::Mat4::from_quat(self.camera_orientation());
+        self.jacaranda_item(
+            &stack,
+            &state,
+            pose,
+            packed,
+            crate::game::jacaranda::mc::item_hook::Placement::from_where(
+                crate::game::jacaranda::core::fx::Where::Ground,
+            ),
+        );
         self.submit_item_world(&state, pose, packed, out);
         true
     }

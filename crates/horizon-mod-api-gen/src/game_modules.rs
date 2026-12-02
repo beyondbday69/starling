@@ -18,6 +18,7 @@ pub(crate) fn declarations(game: &Path) -> Result<String, String> {
             "mod_loader",
             "elytratrails",
             "holdmyitems",
+            "jacaranda",
             "livingmotion",
         ],
     )

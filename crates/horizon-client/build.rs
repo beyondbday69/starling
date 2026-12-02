@@ -26,6 +26,7 @@ fn main() {
                 "mod_loader",
                 "elytratrails",
                 "holdmyitems",
+                "jacaranda",
                 "livingmotion",
             ],
         )

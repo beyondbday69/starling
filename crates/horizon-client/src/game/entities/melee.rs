@@ -222,6 +222,8 @@ impl Game<'_> {
         let target_kind = format!("minecraft:{}", target_kind.trim_start_matches("minecraft:"));
         let (amount, scale, crit, magic) =
             self.melee_damage(&target_kind, true, Some(self.mobs[index].id));
+        // Jacaranda's burst where the blow lands (`GameModeAttackMixin`).
+        self.jacaranda_hit(index, crit);
         let sweep = self.sweep_attack_position(scale, crit, &target_kind);
         let (knockback, knockback_attack) = self.extra_knockback(&target_kind, scale);
         self.attack_ticks = 0;

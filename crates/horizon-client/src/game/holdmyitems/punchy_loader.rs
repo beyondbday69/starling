@@ -161,12 +161,15 @@ pub fn mirror_quat_x(q: [f32; 4]) -> [f32; 4] {
 /// Parses a `custom_bindings.json` object (schema-safe JSON parser without external serde dependency).
 pub fn parse_custom_bindings_json(src: &str) -> Result<CustomBindings, String> {
     let v = mini_json::parse(src)?;
-    let obj = v.as_obj().ok_or_else(|| "custom_bindings.json root must be object".to_owned())?;
+    let obj = v
+        .as_obj()
+        .ok_or_else(|| "custom_bindings.json root must be object".to_owned())?;
     let mut out = CustomBindings::default();
     if let Some(actions) = obj.get("actions").and_then(|x| x.as_obj()) {
         for (k, val) in actions {
             if let Some(clip) = val.as_str() {
-                out.actions.insert(k.trim().to_ascii_lowercase(), clip.trim().to_owned());
+                out.actions
+                    .insert(k.trim().to_ascii_lowercase(), clip.trim().to_owned());
             }
         }
     }
@@ -179,14 +182,16 @@ pub fn parse_custom_bindings_json(src: &str) -> Result<CustomBindings, String> {
                         per_action.insert(act.trim().to_ascii_lowercase(), clip.trim().to_owned());
                     }
                 }
-                out.items.insert(item_id.trim().to_ascii_lowercase(), per_action);
+                out.items
+                    .insert(item_id.trim().to_ascii_lowercase(), per_action);
             }
         }
     }
     if let Some(speeds) = obj.get("speeds").and_then(|x| x.as_obj()) {
         for (clip, val) in speeds {
             if let Some(f) = val.as_f32() {
-                out.speeds.insert(clip.trim().to_owned(), f.clamp(0.1, 10.0));
+                out.speeds
+                    .insert(clip.trim().to_owned(), f.clamp(0.1, 10.0));
             }
         }
     }
@@ -235,7 +240,9 @@ impl CustomBindings {
 /// Inspects a Bedrock `.animation.json` string and extracts per-clip dual-hand layout metadata.
 pub fn inspect_animation_json(source_pack: &str, src: &str) -> Result<Vec<ClipMetadata>, String> {
     let root = mini_json::parse(src)?;
-    let root_obj = root.as_obj().ok_or_else(|| "animation JSON root must be object".to_owned())?;
+    let root_obj = root
+        .as_obj()
+        .ok_or_else(|| "animation JSON root must be object".to_owned())?;
     let anims = root_obj
         .get("animations")
         .and_then(|a| a.as_obj())
@@ -279,10 +286,17 @@ fn build_clip_metadata(
         .unwrap_or(0.0);
     let loop_mode = match clip_obj.get("loop") {
         Some(v) if v.as_bool() == Some(true) => "loop".to_owned(),
-        Some(v) if v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("hold_on_last_frame")) => {
+        Some(v)
+            if v.as_str()
+                .is_some_and(|s| s.eq_ignore_ascii_case("hold_on_last_frame")) =>
+        {
             "hold_on_last_frame".to_owned()
         }
-        Some(v) if v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("loop") || s.eq_ignore_ascii_case("true")) => {
+        Some(v)
+            if v.as_str().is_some_and(|s| {
+                s.eq_ignore_ascii_case("loop") || s.eq_ignore_ascii_case("true")
+            }) =>
+        {
             "loop".to_owned()
         }
         _ => "once".to_owned(),
@@ -331,7 +345,11 @@ fn build_clip_metadata(
     let layout = if has_dual_handed || is_asymmetric_two_handed_name(name) {
         ClipHandLayout::DualHanded
     } else {
-        match (!right_bones.is_empty(), !left_bones.is_empty(), !shared_bones.is_empty()) {
+        match (
+            !right_bones.is_empty(),
+            !left_bones.is_empty(),
+            !shared_bones.is_empty(),
+        ) {
             (true, true, _) => ClipHandLayout::SplitHands,
             (true, false, _) => ClipHandLayout::RightOnly,
             (false, true, _) => ClipHandLayout::LeftOnly,
@@ -413,12 +431,19 @@ impl TuningRuleSet {
                 .unwrap_or("")
                 .trim()
                 .to_ascii_lowercase();
-            let s = |k: &str| obj.get(k).and_then(|v| v.as_str()).map(|x| x.trim().to_owned()).filter(|x| !x.is_empty());
+            let s = |k: &str| {
+                obj.get(k)
+                    .and_then(|v| v.as_str())
+                    .map(|x| x.trim().to_owned())
+                    .filter(|x| !x.is_empty())
+            };
             match kind.as_str() {
                 "attack" => {
                     let mut vars = Vec::new();
                     for k in ["var_1", "var_2", "var_3", "var_4", "var_5", "var_6", "name"] {
-                        if let Some(c) = s(k) && !vars.contains(&c) {
+                        if let Some(c) = s(k)
+                            && !vars.contains(&c)
+                        {
                             vars.push(c);
                         }
                     }
@@ -430,47 +455,89 @@ impl TuningRuleSet {
                     }
                 }
                 "mining_v2" => {
-                    if let Some(v) = s("start") { self.mining_start = Some(v); }
-                    if let Some(v) = s("looping").or_else(|| s("loop")) { self.mining_loop = Some(v); }
-                    if let Some(v) = s("end") { self.mining_end = Some(v); }
+                    if let Some(v) = s("start") {
+                        self.mining_start = Some(v);
+                    }
+                    if let Some(v) = s("looping").or_else(|| s("loop")) {
+                        self.mining_loop = Some(v);
+                    }
+                    if let Some(v) = s("end") {
+                        self.mining_end = Some(v);
+                    }
                 }
                 "mining" => {
-                    if let Some(v) = s("name") { self.mining_single = Some(v); }
+                    if let Some(v) = s("name") {
+                        self.mining_single = Some(v);
+                    }
                 }
                 "useitem" | "use_item" | "use_shield" | "use_bow" | "use_crossbow" => {
-                    if let Some(v) = s("name") { self.use_item = Some(v); }
-                    if let Some(v) = s("start") { self.use_start = Some(v); }
-                    if let Some(v) = s("looping").or_else(|| s("loop")) { self.use_loop = Some(v); }
-                    if let Some(v) = s("end") { self.use_end = Some(v); }
+                    if let Some(v) = s("name") {
+                        self.use_item = Some(v);
+                    }
+                    if let Some(v) = s("start") {
+                        self.use_start = Some(v);
+                    }
+                    if let Some(v) = s("looping").or_else(|| s("loop")) {
+                        self.use_loop = Some(v);
+                    }
+                    if let Some(v) = s("end") {
+                        self.use_end = Some(v);
+                    }
                 }
                 "use_crossbow_shot" => {
-                    if let Some(v) = s("name") { self.use_end = Some(v); }
+                    if let Some(v) = s("name") {
+                        self.use_end = Some(v);
+                    }
                 }
                 "eating" | "drinking" => {
-                    if let Some(v) = s("start") { self.use_start = Some(v); }
-                    if let Some(v) = s("looping").or_else(|| s("loop")) { self.use_loop = Some(v); }
-                    if let Some(v) = s("end") { self.use_end = Some(v); }
+                    if let Some(v) = s("start") {
+                        self.use_start = Some(v);
+                    }
+                    if let Some(v) = s("looping").or_else(|| s("loop")) {
+                        self.use_loop = Some(v);
+                    }
+                    if let Some(v) = s("end") {
+                        self.use_end = Some(v);
+                    }
                 }
                 "inspect" => {
-                    if let Some(v) = s("name") { self.inspect = Some(v); }
+                    if let Some(v) = s("name") {
+                        self.inspect = Some(v);
+                    }
                 }
                 "hand_in" => {
-                    if let Some(v) = s("var_1").or_else(|| s("name")) { self.hand_in = Some(v); }
+                    if let Some(v) = s("var_1").or_else(|| s("name")) {
+                        self.hand_in = Some(v);
+                    }
                 }
                 "hand_out" => {
-                    if let Some(v) = s("var_1").or_else(|| s("name")) { self.hand_out = Some(v); }
+                    if let Some(v) = s("var_1").or_else(|| s("name")) {
+                        self.hand_out = Some(v);
+                    }
                 }
                 "fishingrod" => {
-                    if let Some(v) = s("throw") { self.fishing_throw = Some(v); }
-                    if let Some(v) = s("pull") { self.fishing_pull = Some(v); }
+                    if let Some(v) = s("throw") {
+                        self.fishing_throw = Some(v);
+                    }
+                    if let Some(v) = s("pull") {
+                        self.fishing_pull = Some(v);
+                    }
                 }
                 "spear_charge" => {
-                    if let Some(v) = s("stage_1") { self.spear_stages[0] = Some(v); }
-                    if let Some(v) = s("stage_2") { self.spear_stages[1] = Some(v); }
-                    if let Some(v) = s("stage_3") { self.spear_stages[2] = Some(v); }
+                    if let Some(v) = s("stage_1") {
+                        self.spear_stages[0] = Some(v);
+                    }
+                    if let Some(v) = s("stage_2") {
+                        self.spear_stages[1] = Some(v);
+                    }
+                    if let Some(v) = s("stage_3") {
+                        self.spear_stages[2] = Some(v);
+                    }
                 }
                 "interaction" => {
-                    if let Some(v) = s("animation").or_else(|| s("name")) { self.interaction = Some(v); }
+                    if let Some(v) = s("animation").or_else(|| s("name")) {
+                        self.interaction = Some(v);
+                    }
                 }
                 _ => {}
             }
@@ -485,7 +552,10 @@ impl TuningRuleSet {
                 r.pattern_matching = Some(t);
             }
         }
-        if let Some(b) = obj.get("disable_mining_animation").and_then(|v| v.as_bool()) {
+        if let Some(b) = obj
+            .get("disable_mining_animation")
+            .and_then(|v| v.as_bool())
+        {
             r.disable_mining_animation = b;
         }
         if let Some(arr) = obj.get("customAnimation").and_then(|v| v.as_arr()) {
@@ -504,26 +574,56 @@ impl TuningRuleSet {
         if !other.attack_variants.is_empty() {
             self.attack_variants = other.attack_variants.clone();
         }
-        if other.attack_crit.is_some() { self.attack_crit = other.attack_crit.clone(); }
-        if other.mining_start.is_some() { self.mining_start = other.mining_start.clone(); }
-        if other.mining_loop.is_some() { self.mining_loop = other.mining_loop.clone(); }
-        if other.mining_end.is_some() { self.mining_end = other.mining_end.clone(); }
-        if other.mining_single.is_some() { self.mining_single = other.mining_single.clone(); }
-        if other.use_item.is_some() { self.use_item = other.use_item.clone(); }
-        if other.use_start.is_some() { self.use_start = other.use_start.clone(); }
-        if other.use_loop.is_some() { self.use_loop = other.use_loop.clone(); }
-        if other.use_end.is_some() { self.use_end = other.use_end.clone(); }
-        if other.inspect.is_some() { self.inspect = other.inspect.clone(); }
-        if other.hand_in.is_some() { self.hand_in = other.hand_in.clone(); }
-        if other.hand_out.is_some() { self.hand_out = other.hand_out.clone(); }
-        if other.fishing_throw.is_some() { self.fishing_throw = other.fishing_throw.clone(); }
-        if other.fishing_pull.is_some() { self.fishing_pull = other.fishing_pull.clone(); }
+        if other.attack_crit.is_some() {
+            self.attack_crit = other.attack_crit.clone();
+        }
+        if other.mining_start.is_some() {
+            self.mining_start = other.mining_start.clone();
+        }
+        if other.mining_loop.is_some() {
+            self.mining_loop = other.mining_loop.clone();
+        }
+        if other.mining_end.is_some() {
+            self.mining_end = other.mining_end.clone();
+        }
+        if other.mining_single.is_some() {
+            self.mining_single = other.mining_single.clone();
+        }
+        if other.use_item.is_some() {
+            self.use_item = other.use_item.clone();
+        }
+        if other.use_start.is_some() {
+            self.use_start = other.use_start.clone();
+        }
+        if other.use_loop.is_some() {
+            self.use_loop = other.use_loop.clone();
+        }
+        if other.use_end.is_some() {
+            self.use_end = other.use_end.clone();
+        }
+        if other.inspect.is_some() {
+            self.inspect = other.inspect.clone();
+        }
+        if other.hand_in.is_some() {
+            self.hand_in = other.hand_in.clone();
+        }
+        if other.hand_out.is_some() {
+            self.hand_out = other.hand_out.clone();
+        }
+        if other.fishing_throw.is_some() {
+            self.fishing_throw = other.fishing_throw.clone();
+        }
+        if other.fishing_pull.is_some() {
+            self.fishing_pull = other.fishing_pull.clone();
+        }
         for i in 0..3 {
             if other.spear_stages[i].is_some() {
                 self.spear_stages[i] = other.spear_stages[i].clone();
             }
         }
-        if other.interaction.is_some() { self.interaction = other.interaction.clone(); }
+        if other.interaction.is_some() {
+            self.interaction = other.interaction.clone();
+        }
     }
 }
 
@@ -550,13 +650,17 @@ impl TuningDatabase {
 
     pub fn ingest_json(&mut self, src: &str) -> Result<usize, String> {
         let root = mini_json::parse(src)?;
-        let obj = root.as_obj().ok_or_else(|| "tuning JSON root must be object".to_owned())?;
+        let obj = root
+            .as_obj()
+            .ok_or_else(|| "tuning JSON root must be object".to_owned())?;
         let mut loaded = 0usize;
 
         if let Some(groups) = obj.get("customGroups").and_then(|v| v.as_arr()) {
             for g in groups {
                 let Some(go) = g.as_obj() else { continue };
-                let Some(gname) = go.get("name").and_then(|v| v.as_str()) else { continue };
+                let Some(gname) = go.get("name").and_then(|v| v.as_str()) else {
+                    continue;
+                };
                 let gkey = gname.trim().to_ascii_uppercase();
                 if let Some(items) = go.get("items").and_then(|v| v.as_arr()) {
                     for it in items {
@@ -582,7 +686,12 @@ impl TuningDatabase {
         if let Some(defs) = obj.get("default_animations").and_then(|v| v.as_arr()) {
             for entry in defs {
                 let Some(eo) = entry.as_obj() else { continue };
-                let kind = eo.get("type").and_then(|v| v.as_str()).unwrap_or("").trim().to_ascii_lowercase();
+                let kind = eo
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
                 if kind == "eating" {
                     let mut r = TuningRuleSet::default();
                     r.ingest_custom_animations(std::slice::from_ref(entry));
@@ -592,7 +701,8 @@ impl TuningDatabase {
                     r.ingest_custom_animations(std::slice::from_ref(entry));
                     self.drinking_default.merge_from(&r);
                 } else {
-                    self.defaults.ingest_custom_animations(std::slice::from_ref(entry));
+                    self.defaults
+                        .ingest_custom_animations(std::slice::from_ref(entry));
                 }
                 loaded += 1;
             }
@@ -614,7 +724,12 @@ impl TuningDatabase {
         if let Some(spec) = obj.get("itemSpecific").and_then(|v| v.as_obj()) {
             for (raw_id, val) in spec {
                 // Skip variant keys like "minecraft:barrel|birthday" unless base key doesn't exist
-                let base_id = raw_id.split('|').next().unwrap_or(raw_id).trim().to_ascii_lowercase();
+                let base_id = raw_id
+                    .split('|')
+                    .next()
+                    .unwrap_or(raw_id)
+                    .trim()
+                    .to_ascii_lowercase();
                 if raw_id.contains('|') && self.item_specific.contains_key(&base_id) {
                     continue;
                 }
@@ -701,7 +816,11 @@ impl TuningDatabase {
         }
 
         // Exact itemSpecific rules
-        if let Some(r) = self.item_specific.get(&low).or_else(|| self.item_specific.get(short)) {
+        if let Some(r) = self
+            .item_specific
+            .get(&low)
+            .or_else(|| self.item_specific.get(short))
+        {
             out.merge_from(r);
         }
 
@@ -728,7 +847,12 @@ impl AnimationCatalog {
         self.custom_overrides = 0;
     }
 
-    pub fn ingest_animation_json(&mut self, source_pack: &str, src: &str, is_custom: bool) -> Result<usize, String> {
+    pub fn ingest_animation_json(
+        &mut self,
+        source_pack: &str,
+        src: &str,
+        is_custom: bool,
+    ) -> Result<usize, String> {
         let parsed = inspect_animation_json(source_pack, src)?;
         let count = parsed.len();
         if !self.sources.iter().any(|s| s == source_pack) {
@@ -857,11 +981,15 @@ pub fn extract_json_files_from_zip(zip_bytes: &[u8]) -> Result<Vec<(String, Stri
         if name.ends_with('/') || !name.to_ascii_lowercase().ends_with(".json") {
             continue;
         }
-        if lfh_off + 30 > zip_bytes.len() || !zip_bytes[lfh_off..].starts_with(&[0x50, 0x4b, 0x03, 0x04]) {
+        if lfh_off + 30 > zip_bytes.len()
+            || !zip_bytes[lfh_off..].starts_with(&[0x50, 0x4b, 0x03, 0x04])
+        {
             continue;
         }
-        let lfh_name_len = u16::from_le_bytes([zip_bytes[lfh_off + 26], zip_bytes[lfh_off + 27]]) as usize;
-        let lfh_extra_len = u16::from_le_bytes([zip_bytes[lfh_off + 28], zip_bytes[lfh_off + 29]]) as usize;
+        let lfh_name_len =
+            u16::from_le_bytes([zip_bytes[lfh_off + 26], zip_bytes[lfh_off + 27]]) as usize;
+        let lfh_extra_len =
+            u16::from_le_bytes([zip_bytes[lfh_off + 28], zip_bytes[lfh_off + 29]]) as usize;
         let data_start = lfh_off + 30 + lfh_name_len + lfh_extra_len;
         if data_start + comp_size > zip_bytes.len() {
             continue;
@@ -993,7 +1121,11 @@ fn inflate_raw(src: &[u8]) -> Result<Vec<u8>, String> {
         16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
     ];
 
-    let mut r = BitReader { b: src, byte: 0, bit: 0 };
+    let mut r = BitReader {
+        b: src,
+        byte: 0,
+        bit: 0,
+    };
     let mut out = Vec::with_capacity(src.len().saturating_mul(2));
     loop {
         let bfinal = r.read_bits(1)?;
@@ -1052,7 +1184,10 @@ fn inflate_raw(src: &[u8]) -> Result<Vec<u8>, String> {
                 if lens.len() != total {
                     return Err("deflate length mismatch".to_owned());
                 }
-                (HuffTree::build(&lens[..hlit])?, HuffTree::build(&lens[hlit..])?)
+                (
+                    HuffTree::build(&lens[..hlit])?,
+                    HuffTree::build(&lens[hlit..])?,
+                )
             };
 
             loop {
@@ -1311,7 +1446,10 @@ mod mini_json {
 
     pub fn parse(src: &str) -> Result<Value, String> {
         let clean = src.strip_prefix('\u{FEFF}').unwrap_or(src);
-        let mut p = Parser { b: clean.as_bytes(), i: 0 };
+        let mut p = Parser {
+            b: clean.as_bytes(),
+            i: 0,
+        };
         p.parse_val(0)
     }
 }
@@ -1345,7 +1483,8 @@ mod tests {
           }
         }"#;
         let mut cat = AnimationCatalog::default();
-        cat.ingest_animation_json("test_pack", sample, false).unwrap();
+        cat.ingest_animation_json("test_pack", sample, false)
+            .unwrap();
         let sum = cat.summary();
         assert_eq!(sum.total_clips, 2);
         assert_eq!(sum.right_only, 1);
@@ -1365,7 +1504,10 @@ mod tests {
             let count = db.ingest_json(&txt).unwrap();
             assert!(count > 10);
             let sword = db.resolve_rules("minecraft:diamond_sword", false);
-            assert_eq!(sword.attack_variants, vec!["attack_1", "attack_2", "attack_3"]);
+            assert_eq!(
+                sword.attack_variants,
+                vec!["attack_1", "attack_2", "attack_3"]
+            );
             assert_eq!(sword.mining_loop.as_deref(), Some("new_mining_st_loop"));
             let snowball = db.resolve_rules("minecraft:snowball", false);
             assert_eq!(snowball.use_item.as_deref(), Some("throw_item"));

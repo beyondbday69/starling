@@ -339,9 +339,8 @@ impl ActiveFallingTree {
         if elapsed_ticks <= Self::DROP_TICKS {
             0.0
         } else {
-            ((elapsed_ticks - Self::DROP_TICKS)
-                / (self.fall_ticks - Self::DROP_TICKS).max(0.1))
-            .clamp(0.0, 1.0)
+            ((elapsed_ticks - Self::DROP_TICKS) / (self.fall_ticks - Self::DROP_TICKS).max(0.1))
+                .clamp(0.0, 1.0)
         }
     }
 
@@ -382,7 +381,10 @@ impl ActiveTree {
         .clamp(0.0, 1.0);
         let pivot = self.pivot();
         let way = glam::DVec3::new(self.toward[0], 0.0, self.toward[2]);
-        let axis = glam::DVec3::Y.cross(way).try_normalize().unwrap_or(glam::DVec3::X);
+        let axis = glam::DVec3::Y
+            .cross(way)
+            .try_normalize()
+            .unwrap_or(glam::DVec3::X);
         glam::DMat4::from_translation(pivot)
             * glam::DMat4::from_axis_angle(axis, self.angle * f * f)
             * glam::DMat4::from_translation(-pivot - glam::DVec3::Y)
@@ -587,7 +589,11 @@ impl Game<'_> {
         let dim = self.fallingtrees_dimension_id().to_string();
         self.audio.play_unshared(
             "minecraft:block.wood.break",
-            Some([pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5]),
+            Some([
+                pos[0] as f64 + 0.5,
+                pos[1] as f64 + 0.5,
+                pos[2] as f64 + 0.5,
+            ]),
             1.0,
             0.7,
         );
@@ -712,11 +718,7 @@ impl Game<'_> {
         }
     }
 
-    pub(crate) fn fallingtrees_geometry(
-        &self,
-        camera: glam::DVec3,
-        out: &mut Vec<Vertex>,
-    ) {
+    pub(crate) fn fallingtrees_geometry(&self, camera: glam::DVec3, out: &mut Vec<Vertex>) {
         let now = self.world.game_time as f64 + self.clock.fraction();
         let s = STATE.lock().unwrap_or_else(|e| e.into_inner());
         if s.active.is_empty() {

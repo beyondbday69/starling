@@ -10,6 +10,20 @@ impl Game<'_> {
     /// the container's hotbar keys are now (`checkHotbarKeyPressed`).
     pub(super) fn key_pressed(&mut self, key: KeyCode, raw: KeyCode) -> Result<()> {
         self.direct_craft_stop();
+        // Jacaranda's screen reads its own keys while it is open: Escape closes
+        // it through the app, which asks about unsaved changes first.
+        if self.jacaranda_key(key) {
+            return Ok(());
+        }
+        // A screen swallows the keys it does not use, as vanilla's do: only
+        // the window's own shortcut reaches past an open one.
+        if self.screen == Screen::Jacaranda && !matches!(key, KeyCode::F11 | KeyCode::F2) {
+            return Ok(());
+        }
+        // key.jacaranda.open, from the world: the screen's own key.
+        if self.jacaranda_key_press(key) {
+            return Ok(());
+        }
         if self.screen == Screen::Playing && self.replay.playing() {
             self.studio_key(key);
             return Ok(());
@@ -100,6 +114,7 @@ impl Game<'_> {
                 Screen::Mod => self.close_mod_screen(),
                 Screen::Studio => self.close_studio_screen(),
                 Screen::HudEditor => self.close_hud_editor(),
+                Screen::Jacaranda => self.jacaranda_close(),
             },
             // `checkHotbarKeyPressed`: the keys the controls bind to the off
             // hand and the hotbar slots, so a rebound key swaps instead of

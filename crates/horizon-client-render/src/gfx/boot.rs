@@ -336,6 +336,7 @@ impl BootRenderer {
             [self.config.width, self.config.height],
             0..batch.vertices.len() as u32,
             None,
+            None,
         );
         self.uploads.finish(&encoder);
         crate::spans::startup::time("boot.submit", || self.queue.submit([encoder.finish()]));

@@ -5,14 +5,14 @@
 // (Horizon Nightly c9d474dd9116e84c243f8992d75c11314df56f06, see horizon-mixin.toml).
 // Injected as `crate::game::holdmyitems_native` (`file = "crates/horizon-client/src/game.rs"`).
 
+use super::punchy;
+use super::punchy_loader;
 use super::runtime::{
     self as hmi, Config, HandEvaluation, HmiParticle, HmiState, ItemFlags, LoadedConfig, Mat4f,
     ModelPartAnimator, ParticleBlend, ParticleSpace, PlayerFrameInput, SettingsEffect, UseKind,
 };
 use crate::block_entity_render::{diffuse_lights, vertex_light};
 use crate::first_person::{self, Hand};
-use super::punchy;
-use super::punchy_loader;
 use crate::game::maps;
 use crate::game::native_hooks::{NativeColoredLight, NativeMod, NativeShake};
 use crate::game::{Dim, Game, Screen};
@@ -54,7 +54,10 @@ struct State {
     /// refreshed each frame in `holdmyitems_frame(&mut self)` so `holdmyitems_render_hands(&self)`
     /// can pose and emit them without needing `&mut self`.
     cached_maps: [Option<(i32, Vec<Vertex>)>; 2],
-    cached_prop_states: std::collections::HashMap<(u32, &'static str, &'static str), Option<horizon_world::registry::BlockStateId>>,
+    cached_prop_states: std::collections::HashMap<
+        (u32, &'static str, &'static str),
+        Option<horizon_world::registry::BlockStateId>,
+    >,
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
@@ -130,7 +133,8 @@ fn collect_dir_files_recursive(dir: &std::path::Path, out: &mut Vec<std::path::P
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut sub: Vec<std::path::PathBuf> = entries.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    let mut sub: Vec<std::path::PathBuf> =
+        entries.filter_map(|e| e.ok().map(|x| x.path())).collect();
     sub.sort();
     for path in sub {
         if path.is_dir() {
@@ -177,7 +181,9 @@ fn ingest_pack_json_entry(
         if let Err(err) = state.punchy.merge_animation_json(text) {
             eprintln!("Custom animation load error ({rel_name}): {err}");
         } else {
-            let _ = state.punchy_catalog.ingest_animation_json(rel_name, text, true);
+            let _ = state
+                .punchy_catalog
+                .ingest_animation_json(rel_name, text, true);
         }
     }
 }
@@ -211,7 +217,9 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
         if let Err(err) = state.punchy.load_assets(&anim, &geo) {
             eprintln!("Hold My Items Punchy asset load error: {err}");
         } else {
-            let _ = state.punchy_catalog.ingest_animation_json("bundled:punchy", &anim, false);
+            let _ = state
+                .punchy_catalog
+                .ingest_animation_json("bundled:punchy", &anim, false);
         }
     }
 
@@ -255,13 +263,22 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
             let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
                 continue;
             };
-            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
             if ext == "zip" {
                 if let Ok(bytes) = std::fs::read(&path)
                     && let Ok(entries) = punchy_loader::extract_json_files_from_zip(&bytes)
                 {
                     for (entry_path, entry_text) in entries {
-                        ingest_pack_json_entry(state, &mut merged_bindings, &entry_path, &entry_text);
+                        ingest_pack_json_entry(
+                            state,
+                            &mut merged_bindings,
+                            &entry_path,
+                            &entry_text,
+                        );
                     }
                 }
                 continue;
@@ -288,7 +305,9 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
             .filter_map(|e| e.ok().map(|x| x.path()))
             .filter(|p| {
                 p.is_file()
-                    && p.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                    && p.extension()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
                     && p.file_name().and_then(|s| s.to_str()) != Some(BUNDLED_PACK_FILENAME)
             })
             .collect();
@@ -306,7 +325,11 @@ fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
 
     if let Ok(custom_text) = std::fs::read_to_string(data_dir.join("custom_animations.json")) {
         if state.punchy.merge_animation_json(&custom_text).is_ok() {
-            let _ = state.punchy_catalog.ingest_animation_json("custom_animations.json", &custom_text, true);
+            let _ = state.punchy_catalog.ingest_animation_json(
+                "custom_animations.json",
+                &custom_text,
+                true,
+            );
         }
     }
 
@@ -404,7 +427,11 @@ fn punchy_ui_rows(cfg: &Config, tab: usize) -> Vec<(&'static str, String, u32)> 
             let (ui_lbl, ui_col) = punchy_on_off_color(cfg.punchy_custom_ui);
             vec![
                 ("Punchy! FPA Mode", m_lbl.to_owned(), m_col),
-                ("Anim Speed", format!("< {:.2}x >", cfg.punchy_anim_speed), 0xFFE8A3),
+                (
+                    "Anim Speed",
+                    format!("< {:.2}x >", cfg.punchy_anim_speed),
+                    0xFFE8A3,
+                ),
                 ("Camera Animations", cam_lbl.to_owned(), cam_col),
                 ("Walk Bob & Lean", walk_lbl.to_owned(), walk_col),
                 ("Sprint Swing Blend", spr_lbl.to_owned(), spr_col),
@@ -417,7 +444,11 @@ fn punchy_ui_rows(cfg: &Config, tab: usize) -> Vec<(&'static str, String, u32)> 
             let (swim_lbl, swim_col) = punchy_on_off_color(cfg.punchy_swim_anim);
             let (cmb_lbl, cmb_col) = punchy_on_off_color(cfg.sword_counter_attack);
             vec![
-                ("Base Swing Ticks", format!("< {}t >", cfg.swing_speed), 0xFFE8A3),
+                (
+                    "Base Swing Ticks",
+                    format!("< {}t >", cfg.swing_speed),
+                    0xFFE8A3,
+                ),
                 ("Arm Physics Lag", phys_lbl.to_owned(), phys_col),
                 ("Swim Animations", swim_lbl.to_owned(), swim_col),
                 ("Sword Counter Combo", cmb_lbl.to_owned(), cmb_col),
@@ -1375,7 +1406,9 @@ impl Game<'_> {
         key: &'static str,
         val: &'static str,
     ) -> Option<horizon_world::registry::BlockStateId> {
-        if let Some(cached) = with_state(|s| s.cached_prop_states.get(&(state.0, key, val)).copied()) {
+        if let Some(cached) =
+            with_state(|s| s.cached_prop_states.get(&(state.0, key, val)).copied())
+        {
             return cached;
         }
         let reg = self.pack.assets.registry;
@@ -1467,7 +1500,8 @@ impl Game<'_> {
                 let g = (p.tint_rgb >> 8) & 0xFF;
                 let b = p.tint_rgb & 0xFF;
                 let color = (a_byte << 24) | (b << 16) | (g << 8) | r;
-                let light = if p.blend == ParticleBlend::Additive || p.sprite == "particle/firefly" {
+                let light = if p.blend == ParticleBlend::Additive || p.sprite == "particle/firefly"
+                {
                     vertex_light(0xFF)
                 } else {
                     packed_light
@@ -1583,7 +1617,19 @@ impl Game<'_> {
         let short = lower.strip_prefix("key.keyboard.").unwrap_or(&lower);
         if matches!(
             short,
-            "escape" | "tab" | "up" | "down" | "left" | "right" | "w" | "s" | "a" | "d" | "enter" | "keypad.enter" | "space"
+            "escape"
+                | "tab"
+                | "up"
+                | "down"
+                | "left"
+                | "right"
+                | "w"
+                | "s"
+                | "a"
+                | "d"
+                | "enter"
+                | "keypad.enter"
+                | "space"
         ) {
             self.holdmyitems_key(name, true);
             return true;
@@ -1596,7 +1642,8 @@ impl Game<'_> {
         button: winit::event::MouseButton,
         pressed: bool,
     ) -> bool {
-        if !pressed || button != winit::event::MouseButton::Left || !self.holdmyitems_overlay_open() {
+        if !pressed || button != winit::event::MouseButton::Left || !self.holdmyitems_overlay_open()
+        {
             return false;
         }
         let Some(mut cfg) = active_config(self) else {
@@ -1645,7 +1692,11 @@ impl Game<'_> {
             for (idx, (_label, pill, _col)) in rows.iter().enumerate() {
                 let rr = [ox + 6.0, rows_y + (idx as f32) * 15.0, ow - 12.0, 14.0];
                 if Self::point_in_rect(cx, cy, rr) {
-                    let dir = if pill.contains('<') && cx < ox + 232.0 { -1 } else { 1 };
+                    let dir = if pill.contains('<') && cx < ox + 232.0 {
+                        -1
+                    } else {
+                        1
+                    };
                     with_state(|s| {
                         s.punchy.ui_cursor = idx;
                     });
@@ -1784,9 +1835,21 @@ impl Game<'_> {
         let (ox, oy, ow, oh) = Self::punchy_panel_box(rows.len());
         let [cx, cy] = self.cursor();
 
-        let bg = if cfg.punchy_custom_ui { 0xDD11141C } else { 0xBB101014 };
-        let header_bg = if cfg.punchy_custom_ui { 0xEE1D2230 } else { 0xCC181820 };
-        let border = if cfg.punchy_custom_ui { 0xFFF2B01E } else { 0xFF8892A4 };
+        let bg = if cfg.punchy_custom_ui {
+            0xDD11141C
+        } else {
+            0xBB101014
+        };
+        let header_bg = if cfg.punchy_custom_ui {
+            0xEE1D2230
+        } else {
+            0xCC181820
+        };
+        let border = if cfg.punchy_custom_ui {
+            0xFFF2B01E
+        } else {
+            0xFF8892A4
+        };
         let gold = 0xFFF2B01E_u32;
         let gold_soft = 0xFFFFE8A3_u32;
         let muted = 0xFFB8C0CE_u32;
@@ -1799,7 +1862,13 @@ impl Game<'_> {
         self.native_fill(batch, [ox, oy, 1.0, oh], border);
         self.native_fill(batch, [ox + ow - 1.0, oy, 1.0, oh], border);
 
-        self.native_text(batch, "PUNCHY! x HOLD MY ITEMS", [ox + 8.0, oy + 5.0], gold, true);
+        self.native_text(
+            batch,
+            "PUNCHY! x HOLD MY ITEMS",
+            [ox + 8.0, oy + 5.0],
+            gold,
+            true,
+        );
         let close_rect = [ox + ow - 22.0, oy + 3.0, 16.0, 13.0];
         let close_hover = Self::point_in_rect(cx, cy, close_rect);
         self.native_fill(
@@ -1807,7 +1876,13 @@ impl Game<'_> {
             close_rect,
             if close_hover { 0xFFAA2E28 } else { 0xFF4A2024 },
         );
-        self.native_text(batch, "X", [close_rect[0] + 5.0, close_rect[1] + 3.0], 0xFFFFFFFF, true);
+        self.native_text(
+            batch,
+            "X",
+            [close_rect[0] + 5.0, close_rect[1] + 3.0],
+            0xFFFFFFFF,
+            true,
+        );
 
         let mode_text = if cfg.punchy_mode {
             format!("Engine: PUNCHY! FPA ({clip_count} clips)  |  {clip_label}")
@@ -1818,7 +1893,11 @@ impl Game<'_> {
             batch,
             &mode_text,
             [ox + 8.0, oy + 21.0],
-            if cfg.punchy_mode { gold_soft } else { 0xFF55FFFF },
+            if cfg.punchy_mode {
+                gold_soft
+            } else {
+                0xFF55FFFF
+            },
             true,
         );
 
@@ -1875,7 +1954,11 @@ impl Game<'_> {
         }
 
         let footer_y = rows_y + (rows.len() as f32) * 15.0 + 4.0;
-        self.native_fill(batch, [ox + 6.0, footer_y - 2.0, ow - 12.0, 1.0], 0x44FFFFFF);
+        self.native_fill(
+            batch,
+            [ox + 6.0, footer_y - 2.0, ow - 12.0, 1.0],
+            0x44FFFFFF,
+        );
         self.native_text(
             batch,
             "Click/Tap or Tab/Arrows  |  P / Esc / X: Close",
@@ -1909,7 +1992,9 @@ impl Game<'_> {
                 });
                 let fresh = read_config(self);
                 apply_config(fresh);
-                self.native_chat("§a[Hold My Items] Reloaded config.json, Lua overrides, and Punchy! assets.");
+                self.native_chat(
+                    "§a[Hold My Items] Reloaded config.json, Lua overrides, and Punchy! assets.",
+                );
             }
             "punchy" => {
                 let mut cfg = active_config(self).unwrap_or_default();
@@ -1969,15 +2054,22 @@ impl Game<'_> {
                             s.punchy_catalog
                                 .clips
                                 .keys()
-                                .filter(|k| filter.is_empty() || k.to_ascii_lowercase().contains(&filter))
+                                .filter(|k| {
+                                    filter.is_empty() || k.to_ascii_lowercase().contains(&filter)
+                                })
                                 .take(15)
                                 .cloned()
                                 .collect()
                         });
                         if matches.is_empty() {
-                            self.native_chat("§c[Punchy Loader] No animations matched that filter.");
+                            self.native_chat(
+                                "§c[Punchy Loader] No animations matched that filter.",
+                            );
                         } else {
-                            self.native_chat(&format!("§6[Punchy Loader] Clips: §f{}", matches.join(", ")));
+                            self.native_chat(&format!(
+                                "§6[Punchy Loader] Clips: §f{}",
+                                matches.join(", ")
+                            ));
                         }
                     }
                     "info" => {
@@ -1991,21 +2083,28 @@ impl Game<'_> {
                         });
                         match desc {
                             Some(txt) => self.native_chat(&format!("§6[Punchy Loader] §f{txt}")),
-                            None => self.native_chat(&format!("§c[Punchy Loader] Unknown clip '{clip_name}'.")),
+                            None => self.native_chat(&format!(
+                                "§c[Punchy Loader] Unknown clip '{clip_name}'."
+                            )),
                         }
                     }
                     "play" => {
                         let Some(clip_name) = parts.next() else {
-                            self.native_chat("§cUsage: /hmi anim play <clip_name> [main|off] [loop]");
+                            self.native_chat(
+                                "§cUsage: /hmi anim play <clip_name> [main|off] [loop]",
+                            );
                             return;
                         };
                         let arg2 = parts.next().unwrap_or("main");
                         let arg3 = parts.next().unwrap_or("");
-                        let is_off = arg2.eq_ignore_ascii_case("off") || arg3.eq_ignore_ascii_case("off");
-                        let looping = arg2.eq_ignore_ascii_case("loop") || arg3.eq_ignore_ascii_case("loop");
+                        let is_off =
+                            arg2.eq_ignore_ascii_case("off") || arg3.eq_ignore_ascii_case("off");
+                        let looping =
+                            arg2.eq_ignore_ascii_case("loop") || arg3.eq_ignore_ascii_case("loop");
                         let ok = with_state(|s| {
                             ensure_punchy_loaded(self, s);
-                            s.punchy.play_clip_by_name(clip_name, !is_off, main_hand_right, looping)
+                            s.punchy
+                                .play_clip_by_name(clip_name, !is_off, main_hand_right, looping)
                         });
                         if ok {
                             self.native_chat(&format!(
@@ -2014,7 +2113,9 @@ impl Game<'_> {
                                 if looping { " (loop)" } else { "" }
                             ));
                         } else {
-                            self.native_chat(&format!("§c[Punchy Loader] Clip '{clip_name}' not found."));
+                            self.native_chat(&format!(
+                                "§c[Punchy Loader] Clip '{clip_name}' not found."
+                            ));
                         }
                     }
                     "stop" => {

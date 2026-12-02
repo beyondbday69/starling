@@ -434,29 +434,12 @@ pub fn name_line(stack: &ItemStack, translate: &dyn Fn(&str) -> Option<String>) 
 /// unless a command or server set it; the ominous banner's uncommon), then
 /// the enchantment upgrade.
 pub fn rarity<'a>(stack: &ItemStack, default: &'a str) -> &'a str {
-    let set = match stack.data().and_then(|d| d.other("minecraft:rarity")) {
-        Some(Tag::String(s)) => match &*s.to_string_lossy() {
-            "common" => Some("common"),
-            "uncommon" => Some("uncommon"),
-            "rare" => Some("rare"),
-            "epic" => Some("epic"),
-            _ => None,
-        },
-        _ => None,
-    };
-    let rarity = if let Some(set) = set {
-        set
-    } else if stack
-        .data()
-        .is_some_and(|data| data.other("!minecraft:rarity").is_some())
-    {
-        "common"
-    } else if stack.data().is_some_and(|data| data.ominous_banner) {
-        "uncommon"
-    } else {
-        default
-    };
-    horizon_items::properties::ItemRarity::of(rarity, !stack.enchantments().is_empty()).as_str()
+    use horizon_items::properties::{ItemRarity, rarity_component};
+    ItemRarity::of(
+        rarity_component(stack, default),
+        !stack.enchantments().is_empty(),
+    )
+    .as_str()
 }
 
 /// `BundleItem.getTooltipImage`: the contents grid of a bundle, or None when

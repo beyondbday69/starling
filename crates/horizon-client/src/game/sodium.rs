@@ -2,15 +2,14 @@
 // graphics optimization mod for Minecraft.
 // Settings are kept in `Options > Mods > Sodium`.
 
-use std::sync::Mutex;
 use super::Game;
 use crate::mod_api::NativeMod;
+use std::sync::Mutex;
 
 pub const ID: &str = "sodium";
 pub const NAME: &str = "Sodium";
 pub const VERSION: &str = "0.6.6";
-pub const DESCRIPTION: &str =
-    "A modern rendering engine replacement for Minecraft, which greatly improves frame rates and reduces micro-stutter. Official port.";
+pub const DESCRIPTION: &str = "A modern rendering engine replacement for Minecraft, which greatly improves frame rates and reduces micro-stutter. Official port.";
 
 /// Mod settings for Options > Mods > Sodium.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,10 +48,14 @@ impl SodiumSettings {
             })
         };
         let number = |key: &str, default: u32| {
-            get(key).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(default)
+            get(key)
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .unwrap_or(default)
         };
         let byte = |key: &str, default: u8| {
-            get(key).and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(default)
+            get(key)
+                .and_then(|v| v.trim().parse::<u8>().ok())
+                .unwrap_or(default)
         };
 
         Self {
@@ -183,9 +186,8 @@ impl Game<'_> {
     pub(crate) fn sodium_settings(&self) -> Vec<String> {
         let settings = {
             let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-            *s.settings.get_or_insert_with(|| {
-                SodiumSettings::read(|key| self.native_setting(ID, key))
-            })
+            *s.settings
+                .get_or_insert_with(|| SodiumSettings::read(|key| self.native_setting(ID, key)))
         };
         settings.labels()
     }
@@ -193,9 +195,8 @@ impl Game<'_> {
     pub(crate) fn sodium_settings_click(&mut self, button: usize) {
         let mut settings = {
             let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-            *s.settings.get_or_insert_with(|| {
-                SodiumSettings::read(|key| self.native_setting(ID, key))
-            })
+            *s.settings
+                .get_or_insert_with(|| SodiumSettings::read(|key| self.native_setting(ID, key)))
         };
         settings.click(button);
         {

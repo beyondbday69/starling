@@ -46,13 +46,24 @@ impl Game<'_> {
                 let feet = self
                     .previous_position
                     .lerp(p.position, self.clock.camera_fraction());
+                let hands = [
+                    self.stack_in(self.selected),
+                    self.stack_in(shield::OFFHAND_SLOT),
+                ];
                 let (level, item) = brighter(
                     lum,
-                    [
-                        self.stack_in(self.selected).map(|s| &*s.item),
-                        self.stack_in(shield::OFFHAND_SLOT).map(|s| &*s.item),
-                    ],
+                    [hands[0].map(|s| &*s.item), hands[1].map(|s| &*s.item)],
                     p.fire_ticks > 0,
+                );
+                // Jacaranda's own light for the same hands (`Lights.level`):
+                // a style lights an item the pack's `[[lights]]` never named.
+                let level = level.max(
+                    hands
+                        .into_iter()
+                        .flatten()
+                        .map(|s| self.jacaranda_item_light(s))
+                        .max()
+                        .unwrap_or(0) as u8,
                 );
                 (
                     Source {
@@ -90,6 +101,7 @@ impl Game<'_> {
                     [Some(&*dropped.stack.item), None],
                     dropped.fire_ticks > 0,
                 );
+                let level = level.max(self.jacaranda_item_light(&dropped.stack) as u8);
                 if level == 0 {
                     return None;
                 }

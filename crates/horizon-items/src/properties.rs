@@ -37,6 +37,27 @@ impl ItemRarity {
     }
 }
 
+/// `DataComponents.RARITY` before `ItemStack.getRarity`'s enchantment upgrade.
+/// A stack's component, removal or modeled ominous-banner rarity wins over its prototype.
+pub fn rarity_component<'a>(stack: &crate::items::ItemStack, prototype: &'a str) -> &'a str {
+    let Some(data) = stack.data() else {
+        return prototype;
+    };
+    if let Some(Tag::String(value)) = data.other("minecraft:rarity")
+        && let Some(name) = ["common", "uncommon", "rare", "epic"]
+            .into_iter()
+            .find(|name| value.0.iter().copied().eq(name.encode_utf16()))
+    {
+        name
+    } else if data.other("!minecraft:rarity").is_some() {
+        "common"
+    } else if data.ominous_banner {
+        "uncommon"
+    } else {
+        prototype
+    }
+}
+
 /// A visible item bar: its width out of thirteen pixels and its RGB colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // exhaustive: a plain drawing value, also constructed by the bundle calculation.

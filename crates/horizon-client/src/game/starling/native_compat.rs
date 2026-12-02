@@ -97,6 +97,7 @@ impl Game<'_> {
     }
     /// Once a frame, in a world or not, after Horizon's extras.
     pub(in crate::game) fn native_frame(&mut self, elapsed: Duration) {
+        self.jacaranda_frame();
         self.entity_features_sync();
         self.holdmyitems_frame(elapsed);
         self.livingmotion_frame();
@@ -363,6 +364,9 @@ impl Game<'_> {
         }
         if !mods.iter().any(|m| m.id == "livingmotion") {
             self.livingmotion_listed(mods);
+        }
+        if !mods.iter().any(|m| m.id == "jacaranda") {
+            self.jacaranda_listed(mods);
         }
         if !mods.iter().any(|m| m.id == "fallingtrees") {
             mods.push(Self::fallingtrees_mod_entry());

@@ -251,10 +251,15 @@ fn initial_load_stages_and_applies_client_reload_listeners() {
                 &game.settings.resource_packs,
                 &[],
                 &game.options.mods,
+                game.options.execution_role,
             )
             .or_else(|error| {
                 log::warn!("Horizon: resource packs not applied: {error}");
-                crate::game::mods::content_root(&game.options.resources, &game.options.mods)
+                crate::game::packs::layer_resources(
+                    crate::game::mods::content_root(&game.options.resources, &game.options.mods)?,
+                    Vec::new(),
+                    game.options.execution_role,
+                )
             })
             .unwrap();
             let mut loaded = load_resources(

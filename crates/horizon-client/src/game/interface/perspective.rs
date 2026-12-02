@@ -874,6 +874,11 @@ impl Game<'_> {
         };
         // The mods' layers' posed parts, kept from the draw below while they want them.
         let (mut parts, layers) = (None, self.mod_layers(m));
+        // Jacaranda's worn armour: the pieces' silhouettes and their effects,
+        // drawn with the armour layer below (`ArmorHook.worn`).
+        if body || self.spectator() {
+            self.jacaranda_worn(m, alpha as f32, camera);
+        }
         // A spectator still draws its own model in third person: the poses'
         // visibility (set by player_model_visibility) hides body parts, and
         // translucent_body marks the body OIT for the ghostly look. Only first

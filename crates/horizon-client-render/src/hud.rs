@@ -2367,6 +2367,8 @@ pub struct HudBatch {
     pub game_time: f32,
     /// Screen's first vertex: the preceding HUD is part of its blurred background.
     pub blur_at: u32,
+    /// Textured item effects, interleaved with the GUI's regular vertices.
+    pub jacaranda: crate::gfx::jacaranda::Gui,
     /// Player object profiles encountered while painting text this frame.
     pub inline_profiles: Vec<std::sync::Arc<serde_json::Value>>,
 }
@@ -2449,6 +2451,7 @@ impl HudBatch {
             glint_colour: 0,
             game_time: 0.0,
             blur_at: 0,
+            jacaranda: Default::default(),
             inline_profiles: Vec::new(),
         }
     }
@@ -3683,6 +3686,7 @@ impl HudRenderer {
     }
     /// Draw part of the prepared batch, preserving its blend/depth runs.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_range(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -3692,6 +3696,7 @@ impl HudRenderer {
         batch: &HudBatch,
         size: [u32; 2],
         vertices: std::ops::Range<u32>,
+        jacaranda: Option<&crate::gfx::jacaranda::Gpu>,
         mut timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) {
         if vertices.is_empty() || size.contains(&0) {
@@ -3796,6 +3801,16 @@ impl HudRenderer {
                     _ => {
                         pass.set_pipeline(pipeline);
                         pass.draw(range.clone(), 0..1);
+                    }
+                }
+            }
+            // Jacaranda's item effects join the item's own pass: its outline and
+            // tinted glint test against the depth the item wrote, under its scissor.
+            if let (Some(_), Some(jacaranda)) = (clip, jacaranda) {
+                let (lo, hi) = (runs[at].0.start, runs[end - 1].0.end);
+                for item in &batch.jacaranda.items {
+                    if item.at >= lo && item.at < hi {
+                        jacaranda.gui(&mut pass, item.runs.clone(), coverage.is_some());
                     }
                 }
             }

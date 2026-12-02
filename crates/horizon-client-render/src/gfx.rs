@@ -411,8 +411,8 @@ mod entity_source;
 pub mod external;
 mod flat;
 mod frame_gen;
-pub mod fsr;
 mod frustum;
+pub mod fsr;
 mod gpu_culling;
 mod hdr;
 mod hdr_icc;
@@ -478,6 +478,7 @@ mod surface_setup;
 use surface_setup::{AdapterChoice, AdapterFailure, open_adapter, pick_adapter, set_up_surface};
 mod off_page;
 use off_page::move_off_page;
+pub mod jacaranda;
 pub mod submit;
 mod sunrise_fan;
 mod timing;
@@ -1087,6 +1088,8 @@ pub struct Frame<'a> {
     /// drawn after the hand at its projection, without the bob or fog.
     pub debug_crosshair: &'a [[f32; 8]],
     pub hud: &'a HudBatch,
+    /// Jacaranda's world and hand draws; its GUI draws live on `hud.jacaranda`.
+    pub jacaranda: jacaranda::Frame<'a>,
     /// `GlintAlpha` (accessibility Glint Strength); the entity shader uses it
     /// for held/world items, independent of what the HUD batch last drew.
     pub glint_alpha: f32,
@@ -1384,6 +1387,7 @@ pub struct Renderer {
     mirror: Option<MirrorTarget>,
     /// Native mods' world views' targets and pipelines, and the largest side the device gives one.
     world_views: world_views::Kept,
+    jacaranda: jacaranda::Gpu,
     world_view_side: u32,
     entity_pipeline: wgpu::RenderPipeline,
     static_entity_pipeline: wgpu::RenderPipeline,
@@ -5298,6 +5302,11 @@ impl Renderer {
         let depth = Self::depth(&device, &config);
         let world_post = world_post::Post::new(&device, frame_format, &adapter.get_info().name);
         let uploads = upload::Uploads::new(&device);
+        let mut boot_uploads = upload::Uploads::new(&device);
+        let mut boot_encoder = device.create_command_encoder(&Default::default());
+        let jacaranda = jacaranda::Gpu::new(&device, &kept, &mut boot_uploads, &mut boot_encoder);
+        boot_uploads.finish(&boot_encoder);
+        queue.submit([boot_encoder.finish()]);
         let section_uploads = upload::Uploads::with_chunk(&device, SECTION_UPLOAD_CHUNK);
         let stars = stars::Stars::new(&device, (frame_format, linear_light));
         let custom_sky = custom_sky::CustomSky::new(&device, (frame_format, linear_light));
@@ -5437,6 +5446,7 @@ impl Renderer {
             mirror_group,
             mirror: None,
             world_views: views,
+            jacaranda,
             world_view_side: max_side,
             entity_pipeline,
             static_entity_pipeline,
@@ -10552,6 +10562,60 @@ impl Renderer {
             Some((color, depth)) => (color, depth),
             None => (&view_target, &self.depth),
         };
+        // Jacaranda's draws: the world at the frame's projection and fog, the hand
+        // at its own, and the HUD's pixel space with the depth its items wrote.
+        {
+            let kept = self.reuse.on(&self.device);
+            let linear_light = self.output.frame.format == LINEAR_FRAME;
+            let world = jacaranda::Target {
+                view: jacaranda::View::clear(jittered, jacaranda::Depth::Reversed, linear_light)
+                    .with_fog(fog)
+                    .with_fog_color(fog_color),
+                format: self.output.frame.format,
+                alternate: None,
+            };
+            let hand = jacaranda::Target {
+                view: jacaranda::View::clear(
+                    hand_view_proj,
+                    jacaranda::Depth::Forward,
+                    linear_light,
+                )
+                .with_fog(fog)
+                .with_fog_color(fog_color),
+                format: self.output.frame.overlay_format,
+                alternate: None,
+            };
+            let coverage = self.hdr.as_ref().and_then(|h| h.coverage_view());
+            let hud_format = if self.hdr.as_ref().and_then(|h| h.hud()).is_some() {
+                hud_coverage::HUD_FORMAT
+            } else {
+                self.output.frame.format
+            };
+            let gui = jacaranda::Target {
+                view: jacaranda::View::gui(
+                    [self.config.width, self.config.height],
+                    frame.hud.scale,
+                ),
+                format: hud_format,
+                alternate: coverage.map(|_| hud_coverage::HUD_FORMAT),
+            };
+            let inputs = jacaranda::Inputs {
+                world,
+                hand,
+                gui,
+                atlas: &self.entity_atlas,
+                lightmap: &self.lightmap_view,
+            };
+            self.jacaranda.prepare(
+                &self.device,
+                &kept,
+                &mut self.uploads,
+                &mut encoder,
+                &frame.jacaranda,
+                &frame.hud.jacaranda,
+                inputs,
+            );
+        }
         if culling && let Some(cull) = &mut self.cull {
             cull.bind_depth(&self.device, world_depth);
         }
@@ -12183,6 +12247,19 @@ impl Renderer {
                     0..1,
                 );
             }
+            // Jacaranda's world draws: outlines over the items they belong to, glows,
+            // trails and particles, then the projected light passes (`LightPass`).
+            if frame.jacaranda.world.is_some() {
+                pass.stage(self.own_timing.as_mut(), "jacaranda");
+                self.jacaranda.world(
+                    &mut pass,
+                    frame.jacaranda.world,
+                    jacaranda::Stage::Body,
+                    None,
+                );
+                pass.set_bind_group(0, &self.group, &[]);
+                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+            }
             // Native mods' primitives: after the entities and the rest of the world, into its
             // targets (its resolution, reversed depth and TAA), before the hand
             // (RenderLevelStageEvent.AfterLevel), with any stage not drawn yet.
@@ -12200,6 +12277,7 @@ impl Renderer {
                 pass.set_bind_group(0, &self.group, &[]);
                 pass.draw(0..3, 0..1);
                 self.draw_hand(&mut pass, hand_quads, world_quads + additive_quads);
+                self.jacaranda.hand(&mut pass, false);
             }
         }
         if let Some((color, depth)) = &scaled
@@ -12750,6 +12828,7 @@ impl Renderer {
             size,
             frame.hud.blur_at..frame.hud.vertices.len() as u32,
             None,
+            None,
         );
         self.uploads.finish(&encoder);
         if has_section_copies {
@@ -12849,6 +12928,7 @@ impl Renderer {
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
             pass.draw_indexed(0..overlay.hand_quads * 6, overlay.first_hand_vertex, 0..1);
+            self.jacaranda.hand(&mut pass, false);
             drop(pass);
             if let Some(hdr) = &self.hdr
                 && !no_pack_hdr_gain(layered, self.shader_pack_kind().is_some(), !frame.title)
@@ -13105,6 +13185,7 @@ impl Renderer {
             frame.hud,
             [self.config.width, self.config.height],
             0..blur_at,
+            Some(&self.jacaranda),
             timing.as_mut(),
         );
         if let Some(radius) = menu_blur {
@@ -13163,6 +13244,7 @@ impl Renderer {
             frame.hud,
             [self.config.width, self.config.height],
             blur_at..frame.hud.vertices.len() as u32,
+            Some(&self.jacaranda),
             timing.as_mut(),
         );
         if overlay.real {

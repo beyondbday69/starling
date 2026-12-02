@@ -475,6 +475,7 @@ impl Game<'_> {
             Screen::Mod => "mod",
             Screen::HudEditor => "hud-editor",
             Screen::Studio => "studio",
+            Screen::Jacaranda => "jacaranda",
             Screen::EmoteWheel => "emote-wheel",
         }
     }

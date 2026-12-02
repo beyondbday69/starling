@@ -529,6 +529,7 @@ impl Scene {
             debug_lines_on_top: &[],
             debug_crosshair: &[],
             hud,
+            jacaranda: Default::default(),
             glint_alpha: f.glint_alpha,
             glint_ticks: f.glint_ticks,
             nether_lighting: f.nether_lighting,

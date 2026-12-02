@@ -2127,6 +2127,9 @@ pub(crate) enum Act {
     ResetModKey(usize, usize),
     /// Setting `.1` of native mod `.0`'s page clicked: a toggle, choice or colour steps on.
     NativeSetting(usize, usize),
+    /// A native mod's own screen, by mod id (`game/jacaranda/mc/ui`): the game
+    /// opens it over this screen.
+    ModScreen(&'static str),
     PageRow(usize, usize),
     /// Browse mods: the page of listing `.0` of `mod_browser`.
     ModProject(usize),
@@ -2333,6 +2336,8 @@ pub enum Event {
     DebugEntriesChanged,
     /// A slider is being dragged: apply settings live but defer saving.
     SliderDrag,
+    /// A native mod's own screen, by mod id: Options > Mods asked for it.
+    ModScreen(&'static str),
     /// A category volume slider (`SoundSource` index) moved to a new value,
     /// after its `SliderDrag` (the sound slider's `onValueUpdate`).
     Volume(usize, f32),
@@ -4273,6 +4278,19 @@ impl OptionsUi {
             return Vec::new();
         };
         let mut rows = vec![Row::Note(m.title.clone())];
+        // A native mod with a screen of its own opens it from here (`Jacaranda`).
+        if m.id == "jacaranda" {
+            rows.push(Row::Buttons(
+                button(
+                    0.0,
+                    0.0,
+                    310.0,
+                    Text::translate("starling.mods.open", &[]),
+                    Act::ModScreen("jacaranda"),
+                ),
+                None,
+            ));
+        }
         let Some(page) = &m.native else {
             return rows;
         };
@@ -5669,6 +5687,7 @@ impl OptionsUi {
                             self.push(Page::NativeMod(*i));
                             events.push(Event::NativeSettings(*i));
                         }
+                        Act::ModScreen(id) => events.push(Event::ModScreen(*id)),
                         Act::OpenModFolder => events.push(Event::OpenModFolder),
                         Act::ModKey(i, k) => {
                             self.selected_key = Some(MOD_KEY);
@@ -7065,6 +7084,7 @@ impl OptionsUi {
                             self.push(Page::NativeMod(i));
                             events.push(Event::NativeSettings(i));
                         }
+                        Act::ModScreen(id) => events.push(Event::ModScreen(id)),
                         Act::OpenModFolder => events.push(Event::OpenModFolder),
                         Act::ModKey(i, k) => {
                             self.selected_key = Some(MOD_KEY);

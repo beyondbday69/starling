@@ -7922,6 +7922,10 @@ impl Game<'_> {
             } else {
                 Vec::new()
             };
+            if is_player {
+                // Jacaranda's worn armour over the layers above (`ArmorHook.worn`).
+                self.jacaranda_worn(mob, alpha as f32, camera);
+            }
             let body = out.len();
             // The GPU path: an ordinary mob, no layers the CPU path changes after drawing them
             // (a player's, the HDR tiers below, the sulfur cube's shell). A glowing mob's
@@ -8347,6 +8351,15 @@ impl Game<'_> {
                 let pose = glam::Mat4::from_translation(c)
                     * glam::Mat4::from_quat(self.camera_orientation())
                     * glam::Mat4::from_scale(glam::Vec3::splat(a.sprite_scale()));
+                self.jacaranda_item(
+                    stack,
+                    &state,
+                    pose,
+                    packed,
+                    crate::game::jacaranda::mc::item_hook::Placement::from_where(
+                        crate::game::jacaranda::core::fx::Where::Ground,
+                    ),
+                );
                 self.submit_item_world(&state, pose, packed, out);
                 continue;
             }

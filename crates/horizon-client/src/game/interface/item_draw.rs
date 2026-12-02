@@ -465,7 +465,7 @@ impl Game<'_> {
     }
     /// The local player as `ItemOwner`; `stack` is the stack drawn, to tell
     /// whether it is the one in use.
-    pub(super) fn player_owner(&self, stack: Option<&ItemStack>) -> OwnerState {
+    pub(in crate::game) fn player_owner(&self, stack: Option<&ItemStack>) -> OwnerState {
         let position = self
             .player
             .as_ref()
@@ -501,7 +501,7 @@ impl Game<'_> {
         owner
     }
     /// `ItemModelResolver.updateForTopItem`.
-    pub(super) fn resolve_item(
+    pub(in crate::game) fn resolve_item(
         &self,
         stack: &ItemStack,
         display: DisplayContext,
@@ -580,9 +580,34 @@ impl Game<'_> {
         state
     }
     /// `GuiGraphics.renderItem(player, level, stack, x, y, 0)`.
-    pub(super) fn draw_item_model(&self, batch: &mut HudBatch, stack: &ItemStack, x: f32, y: f32) {
+    pub(in crate::game) fn draw_item_model(
+        &self,
+        batch: &mut HudBatch,
+        stack: &ItemStack,
+        x: f32,
+        y: f32,
+    ) {
         let owner = self.player_owner(Some(stack));
         let state = self.resolve_item(stack, DisplayContext::Gui, Some(&owner), 0);
+        // Jacaranda's GUI item: its effects join this item's own depth pass, and
+        // its captured model draws the flat outline over it.
+        let at = batch.vertices.len() as u32;
+        let gui_first = self
+            .jacaranda_batch
+            .as_ref()
+            .map(|cell| cell.borrow().gui().batch.mark());
+        self.jacaranda_item(
+            stack,
+            &state,
+            glam::Mat4::from_translation(glam::Vec3::new(x, y, 0.0)),
+            crate::game::jacaranda::mc::batch::FULL_BRIGHT,
+            crate::game::jacaranda::mc::item_hook::Placement::from_where(
+                crate::game::jacaranda::core::fx::Where::Gui,
+            ),
+        );
+        if let (Some(cell), Some(first)) = (self.jacaranda_batch.as_ref(), gui_first) {
+            cell.borrow_mut().gui_item(at, first);
+        }
         item_render::gui::draw(
             &state,
             &self.pack.item_renderer,
@@ -656,7 +681,7 @@ impl Game<'_> {
         );
     }
     /// [`Self::submit_item_world`] without the level's diffuse shading.
-    pub(super) fn submit_item_unlit(
+    pub(in crate::game) fn submit_item_unlit(
         &self,
         state: &ItemRenderState,
         pose: glam::Mat4,

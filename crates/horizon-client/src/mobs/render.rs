@@ -1476,7 +1476,7 @@ fn draw_normals(
 }
 /// A part's matrix under `base` for its pose (`ModelPart.translateAndRotate`
 /// and its scale), as `draw` and the GPU path (`super::skin`) both use it.
-pub(super) fn posed(base: glam::Mat4, p: [f32; 9]) -> glam::Mat4 {
+pub fn posed(base: glam::Mat4, p: [f32; 9]) -> glam::Mat4 {
     base * glam::Mat4::from_translation(glam::Vec3::new(p[0], p[1], p[2]) / 16.0)
         * glam::Mat4::from_quat(glam::Quat::from_euler(
             glam::EulerRot::ZYX,
@@ -2045,6 +2045,15 @@ fn paints_with_jem(layers: &[Layer], i: usize, body: [&str; 2]) -> bool {
 /// the body draws it (the vanilla animation, then the pack's own), with the `attachments`
 /// anchors its bones declare. Everything that anchors to a mob — an item in its hand, a
 /// block on its head — walks the same tree the player saw.
+/// The same walk, for the callers outside this module that need the poses too
+/// (Jacaranda's worn armour).
+pub fn posed_body_of(
+    m: &Mob,
+    alpha: f32,
+    data: &MobData,
+) -> (std::sync::Arc<Part>, Poses, Vec<(String, String, [f32; 3])>) {
+    posed_body(m, alpha, data)
+}
 fn posed_body(
     m: &Mob,
     alpha: f32,

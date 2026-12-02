@@ -1895,6 +1895,7 @@ dependencies = [
  "horizon-threads",
  "horizon-world",
  "image",
+ "indexmap",
  "jni 0.21.1",
  "log",
  "miniz_oxide 0.8.9",

@@ -1,8 +1,10 @@
 //! Resource pack selection bound to the game: the pack screen lists, and a
 //! full resource reload after a change, while playing.
 use super::{
-    Game, PackResources, Resources, UiResources, build_renderer, prepare_renderer_textures,
+    Game, PackResources, Resources, UiResources, build_renderer, execution_role::ExecutionRole,
+    prepare_renderer_textures,
 };
+use horizon_assets::resource_source::ResourceRoot;
 use horizon_client::{
     assets::Assets,
     datapack::DataPack,
@@ -56,12 +58,13 @@ pub fn open_uri(uri: &str) {
 /// ([`super::mods::content_root`] of `vanilla`), so mod resources sit below the player's packs
 /// as in vanilla, and a pack change leaves the content root's cache alone (#12403). Built-in
 /// packs are found in `vanilla`.
-pub fn startup_root(
+pub(super) fn startup_root(
     vanilla: &Path,
     selected: &[String],
     server: &[Pack],
     mod_sources: &super::mods::ModsState,
-) -> horizon_client::Result<horizon_assets::resource_source::ResourceRoot> {
+    role: ExecutionRole,
+) -> horizon_client::Result<ResourceRoot> {
     let mut all = packs::discover(vanilla, &packs_dir());
     all.extend(super::pack_finders::discover(
         mod_api::PackType::ClientResources,
@@ -69,14 +72,27 @@ pub fn startup_root(
     ));
     let mut enabled = packs::enabled(&all, selected);
     enabled.extend_from_slice(server);
-    let base = super::mods::content_root(vanilla, mod_sources)?;
-    let source = packs::resources(base.source().clone(), &enabled)?;
-    Ok(horizon_assets::resource_source::ResourceRoot::new(
-        base.prepared().to_path_buf(),
-        cache_dir(),
-        source,
+    layer_resources(
+        super::mods::content_root(vanilla, mod_sources)?,
+        enabled,
+        role,
     )
-    .with_data(base.data().clone(), base.data_changes().clone()))
+}
+
+/// The built-in client layer remains present when a selected pack fails to load.
+pub(super) fn layer_resources(
+    base: ResourceRoot,
+    mut enabled: Vec<Pack>,
+    role: ExecutionRole,
+) -> horizon_client::Result<ResourceRoot> {
+    if role.is_client() {
+        enabled.insert(0, super::jacaranda::assets::pack());
+    }
+    let source = packs::resources(base.source().clone(), &enabled)?;
+    Ok(
+        ResourceRoot::new(base.prepared().to_path_buf(), cache_dir(), source)
+            .with_data(base.data().clone(), base.data_changes().clone()),
+    )
 }
 fn info(p: &Pack) -> PackInfo {
     if let Some(info) = &p.selection {
@@ -705,7 +721,13 @@ pub(super) fn stage_pack(
     japanese: bool,
     progress: &super::Progress,
 ) -> horizon_client::Result<StagedPack> {
-    let resource_root = startup_root(vanilla_root, selected, server, mod_sources)?;
+    let resource_root = startup_root(
+        vanilla_root,
+        selected,
+        server,
+        mod_sources,
+        ExecutionRole::Client,
+    )?;
     let resource_root = super::client_reload::stage_runtime_sprites(resource_root, runtime_sprites);
     let resource_root = super::client_reload::stage_texture_atlases(resource_root, texture_atlases);
     let root = resource_root.prepared().to_path_buf();
@@ -1110,11 +1132,13 @@ mod tests {
             ..Default::default()
         };
         sources.select(&std::env::current_dir().unwrap(), &Default::default());
-        let without_pack = startup_root(&vanilla, &[], &[], &sources).unwrap();
+        let without_pack =
+            startup_root(&vanilla, &[], &[], &sources, ExecutionRole::Client).unwrap();
         assert_eq!(without_pack.source().read(asset).unwrap(), b"mod");
         let pack = packs::folder(&dir.join("packs"), packs::RESOURCE_FORMAT);
         assert_eq!(pack.len(), 1);
-        let with_pack = startup_root(&vanilla, &[], &pack, &sources).unwrap();
+        let with_pack =
+            startup_root(&vanilla, &[], &pack, &sources, ExecutionRole::Client).unwrap();
         assert_eq!(with_pack.source().read(asset).unwrap(), b"pack");
         // The selected archive changes resource lookup without materializing
         // its override beside generated tables.

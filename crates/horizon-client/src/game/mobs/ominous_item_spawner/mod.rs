@@ -259,6 +259,15 @@ impl Game<'_> {
                 item_render::rendered_amount(s.item.count),
                 seed,
             ) {
+                self.jacaranda_item(
+                    &s.item,
+                    &state,
+                    copy,
+                    vertex_light(0xFF),
+                    crate::game::jacaranda::mc::item_hook::Placement::from_where(
+                        crate::game::jacaranda::core::fx::Where::Ground,
+                    ),
+                );
                 self.submit_item_world(&state, copy, vertex_light(0xFF), out);
             }
         }

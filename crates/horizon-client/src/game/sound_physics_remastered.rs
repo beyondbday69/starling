@@ -2,15 +2,14 @@
 // per-block acoustic materials, distance falloff and raytraced reverberation.
 // Settings are kept in `Options > Mods > Sound Physics Remastered`.
 
-use std::sync::Mutex;
 use super::Game;
 use crate::mod_api::NativeMod;
+use std::sync::Mutex;
 
 pub const ID: &str = "sound_physics_remastered";
 pub const NAME: &str = "Sound Physics Remastered";
 pub const VERSION: &str = "1.0.0";
-pub const DESCRIPTION: &str =
-    "Sound Physics Remastered for Horizon: direct-path occlusion raymarching, per-block sound materials, distance falloff and raytraced reverberation.";
+pub const DESCRIPTION: &str = "Sound Physics Remastered for Horizon: direct-path occlusion raymarching, per-block sound materials, distance falloff and raytraced reverberation.";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SoundPhysicsSettings {
@@ -44,7 +43,9 @@ impl SoundPhysicsSettings {
             })
         };
         let number = |key: &str, default: u32| {
-            get(key).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(default)
+            get(key)
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .unwrap_or(default)
         };
 
         Self {
@@ -115,19 +116,48 @@ pub struct Material {
 
 pub fn material_for(block: &str) -> Material {
     if block.contains("air") {
-        Material { absorption: 0.0, reflectivity: 0.0 }
+        Material {
+            absorption: 0.0,
+            reflectivity: 0.0,
+        }
     } else if block.contains("wool") || block.contains("carpet") {
-        Material { absorption: 1.0, reflectivity: 0.1 }
-    } else if block.contains("wood") || block.contains("log") || block.contains("plank") || block.contains("door") {
-        Material { absorption: 0.5, reflectivity: 0.4 }
+        Material {
+            absorption: 1.0,
+            reflectivity: 0.1,
+        }
+    } else if block.contains("wood")
+        || block.contains("log")
+        || block.contains("plank")
+        || block.contains("door")
+    {
+        Material {
+            absorption: 0.5,
+            reflectivity: 0.4,
+        }
     } else if block.contains("glass") {
-        Material { absorption: 0.1, reflectivity: 0.7 }
-    } else if block.contains("dirt") || block.contains("grass") || block.contains("sand") || block.contains("gravel") {
-        Material { absorption: 0.7, reflectivity: 0.3 }
+        Material {
+            absorption: 0.1,
+            reflectivity: 0.7,
+        }
+    } else if block.contains("dirt")
+        || block.contains("grass")
+        || block.contains("sand")
+        || block.contains("gravel")
+    {
+        Material {
+            absorption: 0.7,
+            reflectivity: 0.3,
+        }
     } else if block.contains("water") {
-        Material { absorption: 0.3, reflectivity: 0.5 }
+        Material {
+            absorption: 0.3,
+            reflectivity: 0.5,
+        }
     } else {
-        Material { absorption: 0.2, reflectivity: 0.8 } // Default stone
+        Material {
+            absorption: 0.2,
+            reflectivity: 0.8,
+        } // Default stone
     }
 }
 
@@ -227,7 +257,11 @@ impl Game<'_> {
             for s in 1..steps {
                 let t = s as f64 / steps as f64;
                 let p = [eye[0] + dx * t, eye[1] + dy * t, eye[2] + dz * t];
-                let voxel = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
+                let voxel = [
+                    p[0].floor() as i32,
+                    p[1].floor() as i32,
+                    p[2].floor() as i32,
+                ];
 
                 if Some(voxel) != last_voxel {
                     let name = self.native_block(voxel);
@@ -259,7 +293,8 @@ impl Game<'_> {
                 0.0
             };
 
-            self.audio.set_sound_environment(instance, gain, cutoff, send);
+            self.audio
+                .set_sound_environment(instance, gain, cutoff, send);
         }
     }
 }

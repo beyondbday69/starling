@@ -72,6 +72,7 @@ include!(concat!(env!("OUT_DIR"), "/game_modules.rs"));
 pub(crate) mod elytratrails;
 pub(crate) mod fallingtrees;
 pub(crate) mod holdmyitems;
+pub(crate) mod jacaranda;
 pub(crate) mod livingmotion;
 pub(crate) mod mod_loader;
 pub(crate) mod sodium;
@@ -281,6 +282,9 @@ enum Screen {
     /// Horizon Studio script screen (`studio_screen_open`): canvas draws
     /// itself, takes input through the screen hooks, does not draw chat.
     Studio,
+    /// Jacaranda's settings screen (`game/jacaranda/mc/ui`): it draws and takes
+    /// its input through the HUD batch, and the world keeps running under it.
+    Jacaranda,
 }
 impl Screen {
     /// The id native mods see for this screen (`ScreenView.id`, the
@@ -312,6 +316,7 @@ impl Screen {
             Screen::Mod => "mod",
             Screen::HudEditor => "hud_editor",
             Screen::Studio => "studio",
+            Screen::Jacaranda => "jacaranda",
         }
     }
 }
@@ -1344,6 +1349,15 @@ struct Game<'a> {
     /// so they too first tick on the next tick.
     contact_drops: std::ops::Range<u32>,
     particles: horizon_client::particles::ParticleEngine,
+    /// Jacaranda's draws for this frame: the item hooks fill these while the
+    /// entities and the HUD are built, and the renderer draws them with the world.
+    jacaranda_batch: Option<std::cell::RefCell<jacaranda::mc::batch::FxBatch>>,
+    /// Jacaranda's images: the silhouette atlas, its particle sheets and the
+    /// procedural masks, uploaded by the renderer.
+    jacaranda_images: Option<std::cell::RefCell<jacaranda::mc::images::Images>>,
+    /// Jacaranda's screen, while one is open (`JacarandaScreen`): its app, its
+    /// clock and the settings it has saved but the game has not taken yet.
+    jacaranda_screen: Option<jacaranda::mc::ui::screen::JacarandaScreen>,
     /// `ItemPickupParticle`s: taken items, orbs and arrows flying to their collector.
     pickups: pickups::Pickups,
     /// Sign text being edited (`SignEditScreen`).
@@ -5364,6 +5378,7 @@ impl Game<'_> {
         // Screen.extractBlurredBackground blurs the world and HUD, while the
         // screen's background, widgets, toasts and debug overlay stay sharp.
         batch.blur_at = batch.vertices.len() as u32;
+        batch.jacaranda.blur_at = batch.jacaranda.items.len();
         // PackConfirmScreen takes the open screen's place (it comes back once
         // the prompt is answered): the screen under the prompt isn't drawn.
         let screen = if self.server_packs.prompt.is_some() || self.book.is_some() {
@@ -5446,6 +5461,7 @@ impl Game<'_> {
                 self.draw_pad_menu_guide(&mut batch, from);
             }
             Screen::Chat => self.draw_chat_screen(&mut batch),
+            Screen::Jacaranda => self.draw_jacaranda(&mut batch),
             Screen::Playing | Screen::Options | Screen::Win => {}
         }
         // ScreenEvent.Render.Post: the open screen has drawn itself and its
@@ -8409,6 +8425,9 @@ impl Game<'_> {
         pr.lap("pr_camera");
         self.audio
             .set_listener([camera.x, camera.y, camera.z], view_yaw, view_pitch);
+        // Jacaranda's item draws and its projected light read this frame's
+        // camera, not last frame's.
+        self.jacaranda_set_camera(camera.to_array(), view_yaw);
         pr.lap("pr_listener");
         let block = [
             camera.x.floor() as i32,
@@ -8938,6 +8957,25 @@ impl Game<'_> {
         let glowing = std::mem::take(self.glowing_vertices.get_mut());
         let shadow_only = std::mem::take(self.shadow_only_vertices.get_mut());
         let skin = std::mem::take(self.skin_frame.get_mut());
+        // Jacaranda's draws for this frame: the batches the item hooks filled
+        // while the entities and the HUD were built, and their images.
+        self.jacaranda_world_lights(camera.to_array());
+        hud.jacaranda = self.jacaranda_gui().unwrap_or_default();
+        let mut jacaranda_images = Vec::new();
+        let jacaranda_batch = self.jacaranda_draws();
+        let jacaranda_image_set = self.jacaranda_images_field();
+        if let Some(images) = &jacaranda_image_set {
+            images.collect(&mut jacaranda_images);
+        }
+        let jacaranda = horizon_client::gfx::jacaranda::Frame {
+            world: jacaranda_batch
+                .as_deref()
+                .map(jacaranda::mc::batch::FxBatch::world),
+            hand: jacaranda_batch
+                .as_deref()
+                .map(jacaranda::mc::batch::FxBatch::hand),
+            images: &jacaranda_images,
+        };
         let frame = Frame {
             weather: &weather,
             weather_time: horizon_client::weather::Time::new(self.world.game_time, alpha as f32),
@@ -8998,6 +9036,7 @@ impl Game<'_> {
             debug_lines_on_top: &debug_lines_on_top,
             debug_crosshair: &debug_crosshair,
             hud: &hud,
+            jacaranda,
             glint_alpha: self.glint_frame.alpha,
             glint_ticks: self.glint_frame.scroll_ticks(),
             clouds: (!title
@@ -9661,6 +9700,9 @@ impl Game<'_> {
                         let previous = self.cursor;
                         self.cursor =
                             self.interface_point([position.x as f32, position.y as f32], b.scale);
+                        if self.screen == Screen::Jacaranda {
+                            self.jacaranda_cursor_moved();
+                        }
                         if self.studio_mouse_dragged(b.width) {
                             return Ok(());
                         }
@@ -9851,6 +9893,9 @@ impl Game<'_> {
                     }
                     if self.screen == Screen::HudEditor && d != 0.0 {
                         self.hud_editor_scroll(f64::from(d));
+                    }
+                    if self.screen == Screen::Jacaranda && d != 0.0 {
+                        self.jacaranda_scroll(f64::from(d));
                     }
                     if self.screen == Screen::Advancements {
                         self.advancements_scroll(scaled(raw_x) as f32, d);
@@ -10159,6 +10204,7 @@ impl Game<'_> {
                             self.stats_click(size);
                         }
                         Screen::Stats if button == MouseButton::Left => self.stats_release(),
+                        Screen::Jacaranda => self.jacaranda_mouse(pressed, button),
                         Screen::GameModeSwitcher if !pressed => self.switcher_release(button),
                         _ => {}
                     }
@@ -11074,6 +11120,9 @@ impl<'a> Game<'a> {
             ticked_entities_through: u32::MAX,
             contact_drops: 0..0,
             particles,
+            jacaranda_batch: None,
+            jacaranda_images: None,
+            jacaranda_screen: None,
             pickups: Default::default(),
             sign_edit: None,
             book: None,
@@ -11768,11 +11817,16 @@ pub(crate) fn run_with(
         &early_settings.resource_packs,
         &[],
         &options.mods,
+        options.execution_role,
     )
     .or_else(|e| {
         log::warn!("Horizon: resource packs not applied: {e}");
         pack_error = Some(e.to_string());
-        mods::content_root(&vanilla_root, &options.mods)
+        packs::layer_resources(
+            mods::content_root(&vanilla_root, &options.mods)?,
+            Vec::new(),
+            options.execution_role,
+        )
     })?;
     let mut loaded = load_resources(
         selected_root,

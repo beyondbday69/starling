@@ -373,14 +373,23 @@ impl ResourceSource {
     }
     /// [`Self::read`], but a folder's file from its disk too when the folder's prepared data
     /// file lacks it: one put there after preparing (Starling's downloaded touch controls),
-    /// which `read` reports missing without asking the disk.
+    /// which `read` reports missing without asking the disk. Follow only the winning layer.
     pub fn read_loose(&self, name: &str) -> io::Result<Vec<u8>> {
+        if !stays_inside(name) {
+            return self.read(name);
+        }
         match self.0.as_ref() {
-            Storage::Directory(root) if stays_inside(name) => match self.read(name) {
+            Storage::Directory(root) => match self.read(name) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => fs::read(root.join(name)),
                 read => read,
             },
-            _ => self.read(name),
+            Storage::Prefix { source, prefix } => source.read_loose(&format!("{prefix}{name}")),
+            Storage::Index(files) => match files.get(name).map(|resource| &resource.0) {
+                Some(ResourceStorage::File { source, name }) => source.read_loose(name),
+                _ => self.read(name),
+            },
+            #[cfg(not(target_arch = "wasm32"))]
+            Storage::Archive(_) => self.read(name),
         }
     }
     /// The folder that supplies `name`, following an index to the layer its
@@ -920,6 +929,36 @@ mod tests {
                 .list("assets/demo/sounds/")
                 .contains(&sound.to_owned())
         );
+    }
+
+    #[test]
+    fn loose_reads_follow_only_the_winning_entry() {
+        let fixture = Fixture::new();
+        fs::write(fixture.0.join("horizon-resources.json"), b"{}").unwrap();
+        horizon_core::prepared_files::write(&fixture.0).unwrap();
+        let name = "assets/demo/textures/added.png";
+        let path = fixture.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"added after prepare").unwrap();
+
+        let base = ResourceSource::directory(fixture.0.clone());
+        let index = |entry| ResourceSource::indexed(BTreeMap::from([(name.into(), entry)]));
+        let indexed = index(Resource::file(base, name.into()));
+        assert_eq!(
+            indexed.read(name).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(indexed.read_loose(name).unwrap(), b"added after prepare");
+        assert_eq!(
+            indexed
+                .subdirectory("assets/demo")
+                .unwrap()
+                .read_loose("textures/added.png")
+                .unwrap(),
+            b"added after prepare"
+        );
+        let overridden = index(Resource::bytes(b"pack override".to_vec()));
+        assert_eq!(overridden.read_loose(name).unwrap(), b"pack override");
     }
 
     #[test]
