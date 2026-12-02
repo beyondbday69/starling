@@ -29,8 +29,7 @@ use super::state::Jacaranda;
 use crate::game::Game;
 use crate::gfx::jacaranda::{Draw, Filter, Image, Stage, Vertex};
 use crate::hud::Rect;
-use crate::item_render::{ItemQuad, ItemRenderState, LayerGeometry};
-use horizon_assets::item_model::FoilType;
+use crate::item_render::{Foil, ItemQuad, ItemRenderState, LayerGeometry};
 
 /// The atlas as a sprite source: identity by sprite name (so it survives a
 /// frame), pixels by that name's rectangle.
@@ -367,9 +366,9 @@ fn target(place: Placement) -> super::batch::Target {
 fn foil_of(quads: &[ItemQuad]) -> ItemFoil {
     for quad in quads {
         match quad.foil {
-            FoilType::None => {}
-            FoilType::Standard => return ItemFoil::Standard,
-            FoilType::Special => return ItemFoil::Special,
+            Foil::None => {}
+            Foil::Standard => return ItemFoil::Standard,
+            Foil::Special => return ItemFoil::Special,
         }
     }
     ItemFoil::None

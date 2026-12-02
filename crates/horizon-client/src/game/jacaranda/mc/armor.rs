@@ -15,7 +15,7 @@ use super::batch::Sink;
 use super::item_hook;
 use super::state::Jacaranda;
 use crate::game::Game;
-use crate::mobs::{anim::Poses, model::Part, render::posed};
+use crate::mobs::{Part, anim::Poses, render::posed};
 use horizon_items::items::ItemStack;
 
 /// One armour texture's pixels, as the resource stack decoded them.
@@ -321,7 +321,7 @@ fn remap(corners: &mut [[f32; 3]; 4], uv: &mut [[f32; 2]; 4], fill: Fill, piece:
 }
 
 /// Whether the quad's own winding faces away from the polygon's normal.
-fn opposes(corners: &[[f32; 3]; 4], polygon: &crate::mobs::model::Polygon, matrix: Mat4) -> bool {
+fn opposes(corners: &[[f32; 3]; 4], polygon: &crate::mobs::Polygon, matrix: Mat4) -> bool {
     let [a, b, _, d] = *corners;
     let ab = glam::Vec3::from_array(b) - glam::Vec3::from_array(a);
     let ad = glam::Vec3::from_array(d) - glam::Vec3::from_array(a);
@@ -335,7 +335,7 @@ fn opposes(corners: &[[f32; 3]; 4], polygon: &crate::mobs::model::Polygon, matri
 fn cover(
     mesh: &mut Mesh,
     mut corners: [[f32; 3]; 4],
-    polygon: &crate::mobs::model::Polygon,
+    polygon: &crate::mobs::Polygon,
     matrix: Mat4,
 ) {
     if opposes(&corners, polygon, matrix) {
