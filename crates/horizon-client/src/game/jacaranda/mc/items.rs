@@ -329,12 +329,11 @@ impl Game<'_> {
                     instance: frame.instance.as_deref(),
                     to_world,
                     dt: j.dt,
-                    particles: contexts.particles
-                        && (place.where_ != Where::FirstPerson || contexts.particles_first_person),
-                    glyphs: contexts.glyphs
-                        && (place.where_ != Where::FirstPerson || contexts.glyphs_first_person),
+                    particles: place.where_ != Where::FirstPerson
+                        || contexts.particles_first_person,
+                    glyphs: true,
                 };
-                j.emitters.emit(&look, &mesh, emission, &OPAQUE_MASK, None);
+                j.emitters.emit(&look, &mesh, emission, OPAQUE_MASK, None);
             }
             if place.gui {
                 let mut sink = Sink {
