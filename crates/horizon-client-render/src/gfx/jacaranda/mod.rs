@@ -214,6 +214,7 @@ pub struct Frame<'a> {
 /// An item's draw, interleaved with the normal HUD by its vertex offset: the
 /// runs join the item's own `Blend::Depth` pass, under its scissor and against
 /// the depth it wrote.
+#[derive(Clone)]
 pub struct GuiItem {
     /// The HUD's first vertex of the item these runs belong to.
     pub at: u32,

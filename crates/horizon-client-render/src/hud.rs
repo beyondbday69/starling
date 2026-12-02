@@ -3682,10 +3682,10 @@ impl HudRenderer {
             size,
             0..batch.vertices.len() as u32,
             None,
+            None,
         );
     }
     /// Draw part of the prepared batch, preserving its blend/depth runs.
-    #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
     pub fn draw_range(
         &self,
