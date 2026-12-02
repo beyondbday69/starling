@@ -143,6 +143,11 @@ impl Game<'_> {
         };
         let facts = StackFacts::new(stack, self.res.items());
         let dir = crate::logging::player_dir().join("config");
+        // `ItemHook.effects`' `f.pixel`: the framebuffer's height.
+        let window_height = self
+            .renderer
+            .as_ref()
+            .map_or(720.0, |r| r.config.height as f32);
         Jacaranda::with(&dir, |j| {
             let Some(look) = item_hook::decide(&mut j.resolver, &facts, &j.config.contexts, place)
             else {
@@ -163,21 +168,38 @@ impl Game<'_> {
                 &mut quads,
             );
             let foil = foil_of(&quads);
+            // `LayerRenderState.submit` draws a layer under `pose * itemTransform`,
+            // which is the pose the reference hands its effect hooks
+            // (`ItemHook.Draw.pose`): the captured model is in the layer's own
+            // space, so the transform belongs here and not in the capture.
+            let model = state
+                .layers
+                .first()
+                .map_or(pose, |layer| pose * layer.matrix);
+            // A draw too far from the camera is left as vanilla draws it.
+            if place.where_.in_world()
+                && place.where_ != Where::FirstPerson
+                && model.transform_point3(glam::Vec3::ZERO).length()
+                    > j.config.performance.outline_distance
+            {
+                return false;
+            }
             let mut batch = batch_cell.borrow_mut();
             let mut images = images_cell.borrow_mut();
             let options = item_hook::options(place, foil, false, true, true);
             let contexts = j.config.contexts.clone();
             let mut frame = j.frame.clone();
+            frame.reset();
             frame.context = place.where_;
             frame.time = j.time;
             frame.dt = j.dt;
             frame.instance = Some(std::sync::Arc::from(&*stack.item));
             // The item's place in the world, when it is drawn there: the pose
-            // is camera-relative, so world = camera + pose(model).
+            // is camera-relative, so world = camera + model(point).
             if place.where_.in_world() {
                 let camera = j.camera;
                 frame.to_world = Some(std::sync::Arc::new(move |point: [f32; 3]| {
-                    let at = pose.transform_point3(glam::Vec3::from_array(point));
+                    let at = model.transform_point3(glam::Vec3::from_array(point));
                     [
                         camera[0] + f64::from(at.x),
                         camera[1] + f64::from(at.y),
@@ -186,7 +208,7 @@ impl Game<'_> {
                 }));
             }
             batch.set_light(light, look.outline.emissive);
-            batch.set_model(pose);
+            batch.set_model(model);
             batch.set_target(target(place));
             // The body, when the style replaces the layer's material, with the
             // glint the style asks for over it.
@@ -216,6 +238,31 @@ impl Game<'_> {
             if let Some(faces) = set.faces(&mut j.silhouettes, &source) {
                 mesh.copy_from(&faces.prepared);
             }
+            // This draw's frame: its eye, its silhouette mask and the effects
+            // its place allows, as `ItemHook.effects` builds them.
+            {
+                let centre = mesh.center();
+                let mask = j.silhouettes.snapshot();
+                item_hook::item_frame(
+                    &mut frame,
+                    &contexts,
+                    &j.config.performance,
+                    place,
+                    set.outlines,
+                    model,
+                    mask,
+                    centre,
+                    window_height,
+                    j.world_m11,
+                );
+            }
+            if place.gui {
+                // A GUI item's outline is the flat one drawn below, from its
+                // retained record (`GuiOutlines`); the extruded pass would draw
+                // a second, opaque rim over the slot.
+                frame.outline = false;
+            }
+            let epoch = j.silhouettes.generation();
             {
                 let mut sink = Sink {
                     batch: &mut batch,
@@ -229,6 +276,7 @@ impl Game<'_> {
                     &mut j.fx,
                     &mut j.cache,
                     &mut j.silhouettes,
+                    epoch,
                     &source,
                     &mut sink,
                 );
@@ -237,11 +285,11 @@ impl Game<'_> {
             // sheds along the blade (`ItemHook.swingTrail`).
             if place.where_.in_world()
                 && let Some(model_blade) = item_hook::blade(&mesh)
-                && pose.determinant().abs() > 1e-12
+                && model.determinant().abs() > 1e-12
             {
                 let key = frame.instance.as_deref().unwrap_or("item");
                 let to_trail = |point: [f32; 3]| -> [f64; 3] {
-                    let at = pose.transform_point3(glam::Vec3::from_array(point));
+                    let at = model.transform_point3(glam::Vec3::from_array(point));
                     [f64::from(at.x), f64::from(at.y), f64::from(at.z)]
                 };
                 let blade = [to_trail(model_blade[0]), to_trail(model_blade[1])];
@@ -250,7 +298,7 @@ impl Game<'_> {
                 j.trails
                     .render(key, &mut |quad| ribbons.push(quad), j.clock);
                 if !ribbons.is_empty() {
-                    let from_trail = pose.inverse();
+                    let from_trail = model.inverse();
                     let mut sink = Sink {
                         batch: &mut batch,
                         images: &mut images,
@@ -336,20 +384,28 @@ impl Game<'_> {
                 j.emitters.emit(&look, &mesh, emission, OPAQUE_MASK, None);
             }
             if place.gui {
+                // `GuiOutlines`: the outline is drawn flat from the model's
+                // retained record, sampling the silhouette atlas. The effects
+                // above leave it off so the item is not outlined twice.
+                let mut outline_frame = frame.clone();
+                outline_frame.outline = true;
+                let atlas = images.atlas();
                 let mut sink = Sink {
                     batch: &mut batch,
                     images: &mut images,
                     source: None,
                 };
                 item_hook::gui_outline(
-                    &mut set,
+                    &mut mesh,
                     &look,
-                    light,
-                    Image::EntityAtlas,
-                    &mut j.silhouettes,
-                    &source,
+                    &contexts,
+                    &outline_frame,
+                    &mut j.fx,
+                    &mut j.gui_cache,
+                    epoch,
+                    atlas,
                     &mut sink,
-                    pose,
+                    model,
                 );
             }
             true

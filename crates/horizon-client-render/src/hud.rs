@@ -3804,9 +3804,11 @@ impl HudRenderer {
                     }
                 }
             }
-            // Jacaranda's item effects join the item's own pass: its outline and
-            // tinted glint test against the depth the item wrote, under its scissor.
-            if let (Some(_), Some(jacaranda)) = (clip, jacaranda) {
+            // Jacaranda's item effects join the item's own pass, after its quads: its
+            // outline and tinted glint, under the item's scissor. GUI draws have no
+            // depth state of their own (a hotbar item writes none), so they join the
+            // pass the item was drawn in whatever it is.
+            if let Some(jacaranda) = jacaranda {
                 let (lo, hi) = (runs[at].0.start, runs[end - 1].0.end);
                 for item in &batch.jacaranda.items {
                     if item.at >= lo && item.at < hi {

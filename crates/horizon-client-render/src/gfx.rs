@@ -10567,24 +10567,18 @@ impl Renderer {
         {
             let kept = self.reuse.on(&self.device);
             let linear_light = self.output.frame.format == LINEAR_FRAME;
-            let world = jacaranda::Target {
-                view: jacaranda::View::clear(jittered, jacaranda::Depth::Reversed, linear_light)
+            let world = jacaranda::Target::tested(
+                jacaranda::View::clear(jittered, jacaranda::Depth::Reversed, linear_light)
                     .with_fog(fog)
                     .with_fog_color(fog_color),
-                format: self.output.frame.format,
-                alternate: None,
-            };
-            let hand = jacaranda::Target {
-                view: jacaranda::View::clear(
-                    hand_view_proj,
-                    jacaranda::Depth::Reversed,
-                    linear_light,
-                )
-                .with_fog(fog)
-                .with_fog_color(fog_color),
-                format: self.output.frame.overlay_format,
-                alternate: None,
-            };
+                self.output.frame.format,
+            );
+            let hand = jacaranda::Target::tested(
+                jacaranda::View::clear(hand_view_proj, jacaranda::Depth::Reversed, linear_light)
+                    .with_fog(fog)
+                    .with_fog_color(fog_color),
+                self.output.frame.overlay_format,
+            );
             let coverage = self.hdr.as_ref().and_then(|h| h.coverage_view());
             let hud_format = if self.hdr.as_ref().and_then(|h| h.hud()).is_some() {
                 hud_coverage::HUD_FORMAT
@@ -10596,6 +10590,9 @@ impl Renderer {
                     [self.config.width, self.config.height],
                     frame.hud.scale,
                 ),
+                // A GUI item writes no depth, and the HUD pass these draws join
+                // has none to test against.
+                depth: None,
                 format: hud_format,
                 alternate: coverage.map(|_| hud_coverage::HUD_FORMAT),
             };

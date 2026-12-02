@@ -37,7 +37,9 @@ pub(crate) enum Depth {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) struct Key {
     pub material: Material,
-    pub depth: Depth,
+    /// The depth buffer the pass draws against; `None` for the HUD's draws,
+    /// whose pass has no depth attachment and whose items write no depth.
+    pub depth: Option<Depth>,
     pub format: TextureFormat,
     pub coverage: bool,
 }
@@ -313,10 +315,10 @@ impl Pipelines {
                 cull_mode: material.cull(),
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
+            depth_stencil: key.depth.map(|depth| wgpu::DepthStencilState {
                 format: TextureFormat::Depth32Float,
                 depth_write_enabled: Some(material.write_depth()),
-                depth_compare: Some(material.compare(key.depth)),
+                depth_compare: Some(material.compare(depth)),
                 stencil: Default::default(),
                 // `LightPass`'s `DepthStencilState(_, false, 1.0, 1.0)`.
                 bias: if material.projected() {

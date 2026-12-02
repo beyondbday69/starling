@@ -77,9 +77,25 @@ impl View {
 #[derive(Clone, Copy)]
 pub(crate) struct Target {
     pub view: View,
+    /// The depth buffer the target's pass offers, when it has one. The HUD's
+    /// GUI draws join a pass with none: a GUI item writes no depth to test
+    /// against, so their pipelines carry no depth state either.
+    pub depth: Option<Depth>,
     pub format: wgpu::TextureFormat,
     /// The HUD's coverage attachment, which the same quads are also drawn on.
     pub alternate: Option<wgpu::TextureFormat>,
+}
+
+impl Target {
+    /// A target whose pass has the depth buffer `view` draws against.
+    pub fn tested(view: View, format: wgpu::TextureFormat) -> Self {
+        Self {
+            depth: Some(view.depth),
+            view,
+            format,
+            alternate: None,
+        }
+    }
 }
 
 /// The targets and textures one Jacaranda frame draws into.
@@ -259,7 +275,7 @@ impl Gpu {
         ] {
             draws.clear();
             let Some(batch) = batch else { continue };
-            let depth = target.view.depth;
+            let depth = target.depth;
             let base = self.vertex_data.len() as u32;
             self.vertex_data.extend_from_slice(&batch.vertices);
             for run in &batch.runs {

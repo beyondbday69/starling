@@ -27,6 +27,10 @@ pub(in crate::game) struct Jacaranda {
     pub resolver: Resolver,
     pub fx: ItemFx,
     pub cache: FxCache,
+    /// The flat GUI outlines' retained records (`GuiOutlines.RECORDS`), apart
+    /// from the effects' cache so one item's two captures never replace each
+    /// other.
+    pub gui_cache: FxCache,
     pub mesh: Mesh,
     pub frame: FxFrame,
     pub silhouettes: Silhouettes,
@@ -40,6 +44,9 @@ pub(in crate::game) struct Jacaranda {
     /// light read them.
     pub camera: [f64; 3],
     pub camera_yaw: f32,
+    /// `ItemHook.worldM11`: the projection's `m11`, which turns a model-space
+    /// length into the pixels it covers.
+    pub world_m11: f32,
     /// Seconds of unpaused play since the first frame.
     pub clock: f64,
     /// Seconds since the first frame, wrapped at [`CLOCK_WRAP`].
@@ -65,6 +72,7 @@ impl Jacaranda {
             resolver,
             fx: ItemFx::default(),
             cache: FxCache::new(),
+            gui_cache: FxCache::new(),
             mesh: Mesh::default(),
             frame: FxFrame::default(),
             silhouettes: Silhouettes::default(),
@@ -75,6 +83,7 @@ impl Jacaranda {
             lights: LightField::default(),
             camera: [0.0; 3],
             camera_yaw: 0.0,
+            world_m11: 1.5,
             clock: 0.0,
             time: 0.0,
             dt: 0.0,
@@ -127,6 +136,7 @@ impl Jacaranda {
         self.resolver.set_config(config.clone());
         self.generation = self.generation.wrapping_add(1);
         self.cache.clear();
+        self.gui_cache.clear();
         self.silhouettes.clear();
         self.io.save(&config);
     }

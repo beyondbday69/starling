@@ -54,8 +54,9 @@ impl Game<'_> {
         });
     }
 
-    /// Once a frame: Jacaranda's clock, its particle simulation, the frame's
-    /// silhouette upload and the batch the item hooks fill.
+    /// Once a frame: Jacaranda's clock, its particle simulation and the batch
+    /// the item hooks fill. The silhouette atlas is staged after the frame's
+    /// draws, so a mask captured this frame is uploaded for it.
     pub(in crate::game) fn jacaranda_frame(&mut self) {
         let paused = self.pause;
         let dir = config_dir();
@@ -71,10 +72,7 @@ impl Game<'_> {
         }
         let glint = &self.gui.atlas.glint;
         images.borrow_mut().load_glint(&glint.0, [glint.1, glint.2]);
-        mc::state::Jacaranda::with(&dir, |state| {
-            state.frame_start(paused);
-            state.sync_images(&mut images.borrow_mut());
-        });
+        mc::state::Jacaranda::with(&dir, |state| state.frame_start(paused));
     }
 
     /// The frame's Jacaranda draws, when the mod has run at least one frame.

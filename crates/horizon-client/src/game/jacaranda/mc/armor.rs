@@ -505,6 +505,7 @@ impl Game<'_> {
                     &frame,
                     &mut j.fx,
                     &mut j.cache,
+                    j.silhouettes.generation(),
                     &mut sink,
                 );
             }

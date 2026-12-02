@@ -5,6 +5,9 @@ use std::sync::Arc;
 
 use glam::Mat4;
 
+use super::super::core::config::Performance;
+use super::super::core::fx::{FxParts, FxQuad, Material, rand};
+use super::super::core::particle::AlphaMask;
 use super::super::{
     core::{
         config::{Contexts, Lights as LightSettings},
@@ -14,7 +17,8 @@ use super::super::{
         style::{GlintMode, Style},
     },
     geometry::{
-        ItemFoil, LayerDecision, LayerOptions, QuadSet, RestyledQuads, Silhouettes, SpriteSource,
+        ItemFoil, LayerDecision, LayerOptions, PackOutlines, QuadSet, RestyledQuads, Silhouettes,
+        SpriteSource,
     },
 };
 use super::batch::Sink;
@@ -115,6 +119,7 @@ pub(in crate::game) fn layers<'a>(
 
 /// The style's effects for one draw, riding on the captured model
 /// (`ItemHook.endState`/`drawEffects`), retained by item identity.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::game) fn effects(
     set: &mut QuadSet,
     style: &Arc<Style>,
@@ -122,6 +127,7 @@ pub(in crate::game) fn effects(
     fx: &mut ItemFx,
     cache: &mut FxCache,
     silhouettes: &mut Silhouettes,
+    epoch: u32,
     source: &impl SpriteSource,
     sink: &mut dyn FxSink,
 ) {
@@ -129,7 +135,7 @@ pub(in crate::game) fn effects(
     if let Some(faces) = set.faces(silhouettes, source) {
         mesh.copy_from(&faces.prepared);
     }
-    effects_on_mesh(&mut mesh, style, frame, fx, cache, sink);
+    effects_on_mesh(&mut mesh, style, frame, fx, cache, epoch, sink);
 }
 
 /// The style's effects over a model that is already captured (`ItemHook`'s
@@ -140,15 +146,109 @@ pub(in crate::game) fn effects_on_mesh(
     frame: &FxFrame,
     fx: &mut ItemFx,
     cache: &mut FxCache,
+    epoch: u32,
     sink: &mut dyn FxSink,
 ) {
-    let parts = ItemFx::timed_parts(style);
+    // The parts that only change with the clock are drawn every frame; the
+    // rest (`ItemHook.drawEffects`'s `still = 15 & ~timed`) is retained by
+    // item identity. The outline is a still part: keeping only the timed ones
+    // here would leave every item outlined by nothing at all.
+    let timed = ItemFx::timed_parts(style);
+    let still = FxParts::ALL.without(timed);
     let key = frame.instance.as_deref().unwrap_or("item");
-    if let Some(kept) = cache.find(key, mesh, style, parts, 0, frame) {
-        kept.replay(frame.time, sink);
-    } else {
-        cache.record(key, fx, mesh, style, parts, 0, frame, sink);
+    if !still.empty() {
+        if let Some(kept) = cache.find(key, mesh, style, still, epoch, frame) {
+            kept.replay(frame.time, sink);
+        } else {
+            cache.record(key, fx, mesh, style, still, epoch, frame, sink);
+        }
     }
+    if !timed.empty() {
+        fx.draw_parts(mesh, style, frame, sink, timed);
+    }
+}
+
+/// `ItemHook.effects`' per-draw frame: the item's place in the camera, the eye
+/// looking at it, the pixel a texel covers and which effects its place allows.
+/// `model` is the draw's pose, layer transform included, so the camera basis
+/// and eye are the reference's (`d.pose`, `d.toCam`).
+#[allow(clippy::too_many_arguments)]
+pub(in crate::game) fn item_frame(
+    frame: &mut FxFrame,
+    contexts: &Contexts,
+    performance: &Performance,
+    place: Placement,
+    outlines: PackOutlines,
+    model: Mat4,
+    mask: Arc<dyn AlphaMask>,
+    centre: [f32; 3],
+    window_height: f32,
+    world_m11: f32,
+) {
+    // The camera's basis in the model's space: the reference turns the camera's
+    // own forward and up by the inverse pose. The GUI starts from (0, 0, -1) and
+    // (0, -1, 0) because its pose flips y.
+    let (forward, up) = if place.gui {
+        (glam::Vec3::NEG_Z, glam::Vec3::NEG_Y)
+    } else {
+        (glam::Vec3::NEG_Z, glam::Vec3::Y)
+    };
+    let inverse = model.inverse();
+    frame.view(
+        inverse.transform_vector3(forward).to_array(),
+        inverse.transform_vector3(up).to_array(),
+    );
+    let world = place.where_.in_world();
+    if place.where_ != Where::Gui && place.where_ != Where::Preview {
+        let eye = inverse.transform_point3(glam::Vec3::ZERO);
+        frame.ray(std::array::from_fn(|i| centre[i] - eye[i]));
+        frame.eye = eye.to_array();
+        frame.eye_known = true;
+    }
+    frame.mask = Some(mask);
+    if frame.eye_known {
+        // `ItemHook.effects`' `m11`: the hand's fixed 1/tan(35°), the world's projection.
+        let m11 = if place.hand {
+            1.0 / 35.0_f32.to_radians().tan()
+        } else {
+            world_m11
+        };
+        let m11 = m11.max(0.1);
+        frame.pixel = 2.0 / (m11 * window_height.max(1.0));
+        frame.view_height = 2.0 / m11;
+        frame.near = near_in_model(model);
+    }
+    // `ItemHook.effects`: the outline is off in the GUI unless the contexts ask
+    // for it, and a place too far from the camera loses the animated effects.
+    frame.outline = outlines.allows_effect(contexts, place.gui, false);
+    let distance = if world && place.where_ != Where::FirstPerson {
+        model.transform_point3(glam::Vec3::ZERO).length()
+    } else {
+        0.0
+    };
+    frame.distance = distance;
+    let near = distance <= performance.effect_distance;
+    if place.gui {
+        frame.glow = contexts.gui_glow;
+        frame.halo = contexts.gui_halo;
+        frame.glyphs = contexts.gui_glyphs;
+        frame.particles = false;
+    } else {
+        frame.glow = near;
+        frame.halo = near;
+        frame.glyphs = near;
+        frame.particles = near
+            && world
+            && (place.where_ != Where::FirstPerson || contexts.particles_first_person);
+    }
+    let seed = rand::of(frame.instance.as_deref().unwrap_or("minecraft:air"));
+    frame.seed = seed;
+}
+
+/// `ItemHook.nearInModel`: the near plane in the model's own units.
+fn near_in_model(model: Mat4) -> f32 {
+    let scale = model.determinant().abs().cbrt();
+    if scale > 1.0e-6 { 0.05 / scale } else { 0.0 }
 }
 
 /// The tags a weapon carries, as item tags the rules can read
@@ -270,53 +370,74 @@ pub(in crate::game) fn foil(
     Some(glints::foil(image, &scaled, strength))
 }
 
-/// A GUI item's outline, drawn flat in the item's own depth pass
-/// (`GuiOutlines`): the silhouette faces in the outline's colour, culled, on
-/// the GUI outline material.
+/// A GUI item's outline, drawn flat in the item's own pass (`GuiOutlines`):
+/// the outline geometry the model's retained record holds, in the outline's
+/// colour on the GUI outline material. `GuiOutlines.Record.of` keeps only the
+/// record's plain outline runs, and so does this.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::game) fn gui_outline(
-    set: &mut QuadSet,
-    style: &Style,
-    light: u32,
+    mesh: &mut Mesh,
+    style: &Arc<Style>,
+    contexts: &Contexts,
+    frame: &FxFrame,
+    fx: &mut ItemFx,
+    cache: &mut FxCache,
+    epoch: u32,
     atlas: Image,
-    silhouettes: &mut Silhouettes,
-    source: &impl SpriteSource,
     sink: &mut Sink<'_>,
     model: Mat4,
 ) -> bool {
-    if !style.outline.enabled || style.outline.opacity <= 0.0 {
+    if !contexts.gui_outline || !style.outline.enabled || style.outline.opacity <= 0.0 {
         return false;
     }
-    let Some(faces) = set.faces(silhouettes, source) else {
-        return false;
+    // `GuiOutlines.keep`: the model's outline runs, retained by item identity in
+    // a cache of their own so the effects' capture of the same item stays whole.
+    let key = frame.instance.as_deref().unwrap_or("item");
+    let kept = match cache.find(key, mesh, style, FxParts::OUTLINE, epoch, frame) {
+        Some(kept) => kept,
+        None => {
+            let Some(kept) = cache.record(
+                key,
+                fx,
+                mesh,
+                style,
+                FxParts::OUTLINE,
+                epoch,
+                frame,
+                &mut |_: FxQuad| {},
+            ) else {
+                return false;
+            };
+            kept
+        }
     };
-    let color = style.outline.colors.sample(0.5);
-    let alpha = (style.outline.opacity * f32::from(color.a()) / 255.0).clamp(0.0, 1.0);
+    // The colour rides on the vertices, as `GuiOutlines.Record.write` sets it;
+    // the draw's own tint stays white so it is not applied twice. A lit
+    // `GuiOutlines` vertex carries the lightmap's brightest texel.
     let draw = Draw {
         stage: Stage::Outline,
         material: super::materials::gui_outline(),
         image: atlas,
         filter: Filter::Nearest,
         model,
-        light: Some(light),
-        color: [
-            f32::from(color.r()) / 255.0,
-            f32::from(color.g()) / 255.0,
-            f32::from(color.b()) / 255.0,
-            alpha,
-        ],
+        light: Some(super::batch::FULL_BRIGHT),
+        color: [1.0; 4],
         band: None,
         foil: None,
     };
+    let tones = kept.tones(frame.time);
     let mut drawn = false;
-    for quad in faces.prepared.quads() {
-        if quad.cell < 0 || quad.kind == super::super::core::particle::QuadKind::Cover {
+    for (index, quad) in kept.quads().iter().enumerate() {
+        // `GuiOutlines.Record.of` keeps the plain outline runs; a glint or
+        // edge run of the same record is left to the effects above.
+        if quad.material != Material::Outline {
             continue;
         }
-        let color = super::batch::rgba(color);
-        let vertices = std::array::from_fn::<_, 4, _>(|i| Vertex {
-            pos: quad.xyz[i],
-            color,
-            uv: quad.uv[i],
+        let colors = tones.colors(index);
+        let vertices = std::array::from_fn::<_, 4, _>(|v| Vertex {
+            pos: quad.xyz[v],
+            color: super::batch::rgba(colors[v]),
+            uv: quad.uv[v],
             band: 0.0,
             foil_uv: [0.0; 2],
         });
@@ -382,7 +503,121 @@ pub(in crate::game) fn blade(mesh: &Mesh) -> Option<[[f32; 3]; 2]> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::core::fx::{FxQuad, Material};
     use super::*;
+    /// Every quad the style's effects emit, in order, as the draw sink sees them.
+    #[derive(Default)]
+    struct Recorder(Vec<FxQuad>);
+
+    impl FxSink for Recorder {
+        fn quad(&mut self, quad: FxQuad) {
+            self.0.push(quad);
+        }
+    }
+
+    /// A flat, see-through item model: one face of a cuboid, as an enchanted
+    /// tool's sprite is.
+    fn face() -> Mesh {
+        let mut mesh = Mesh::default();
+        mesh.add(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ],
+            [[0.0; 2]; 4],
+            [0.0, 0.0, 1.0],
+            true,
+            0,
+        );
+        mesh
+    }
+
+    /// The retained effects keep the still parts, so an item still draws its
+    /// outline: only the glow, halo and glyphs are drawn afresh each frame
+    /// (`ItemHook.drawEffects`).
+    #[test]
+    fn an_items_effects_include_its_outline() {
+        let mut mesh = face();
+        let look = Arc::new(Style::default());
+        assert!(
+            !ItemFx::timed_parts(&look).contains(FxParts::OUTLINE),
+            "the outline is a still part"
+        );
+        let frame = FxFrame {
+            context: Where::FirstPerson,
+            eye: [0.5, 0.5, 2.0],
+            eye_known: true,
+            pixel: 0.01,
+            ..FxFrame::default()
+        };
+        let mut sink = Recorder::default();
+        effects_on_mesh(
+            &mut mesh,
+            &look,
+            &frame,
+            &mut ItemFx::default(),
+            &mut FxCache::new(),
+            0,
+            &mut sink,
+        );
+        assert!(
+            sink.0.iter().any(|quad| quad.material == Material::Outline),
+            "an outline quad among {} the effects drew",
+            sink.0.len()
+        );
+    }
+
+    /// The frame looks at the item through the draw's own matrix: the eye, the
+    /// pixel a texel covers and the auto-off-too-far gates all follow it.
+    #[test]
+    fn the_frame_looks_at_the_item_through_the_draws_pose() {
+        let mut silhouettes = Silhouettes::default();
+        let place = Placement::from_where(Where::FirstPerson);
+        let mut frame = FxFrame::default();
+        item_frame(
+            &mut frame,
+            &Contexts::default(),
+            &Performance::default(),
+            place,
+            PackOutlines::default(),
+            // The item sits two blocks in front of the camera.
+            Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -2.0)),
+            silhouettes.snapshot(),
+            [0.5, 0.5, 0.5],
+            720.0,
+            1.5,
+        );
+        assert!(frame.eye_known);
+        assert_eq!(frame.eye, [0.0, 0.0, 2.0]);
+        assert_eq!(frame.forward, [0.0, 0.0, -1.0]);
+        assert_eq!(frame.up, [0.0, 1.0, 0.0]);
+        // The hand's fixed 1/tan(35°) and the framebuffer's height.
+        let m11 = 1.0 / 35.0_f32.to_radians().tan();
+        assert!((frame.pixel - 2.0 / (m11 * 720.0)).abs() < 1.0e-9);
+        assert!(frame.outline && frame.glow && frame.halo);
+
+        // A GUI item has no eye and its place asks the contexts for the outline.
+        let mut gui = FxFrame::default();
+        let mut contexts = Contexts::default();
+        contexts.gui_outline = false;
+        item_frame(
+            &mut gui,
+            &contexts,
+            &Performance::default(),
+            Placement::from_where(Where::Gui),
+            PackOutlines::default(),
+            Mat4::IDENTITY,
+            silhouettes.snapshot(),
+            [0.5; 3],
+            720.0,
+            1.5,
+        );
+        assert!(!gui.eye_known);
+        assert!(!gui.outline);
+        assert!(!gui.particles);
+    }
 
     fn quad(mesh: &mut Mesh, x: f32, y: f32) {
         mesh.add(

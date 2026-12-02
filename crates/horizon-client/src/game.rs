@@ -8425,9 +8425,6 @@ impl Game<'_> {
         pr.lap("pr_camera");
         self.audio
             .set_listener([camera.x, camera.y, camera.z], view_yaw, view_pitch);
-        // Jacaranda's item draws and its projected light read this frame's
-        // camera, not last frame's.
-        self.jacaranda_set_camera(camera.to_array(), view_yaw);
         pr.lap("pr_listener");
         let block = [
             camera.x.floor() as i32,
@@ -8711,6 +8708,14 @@ impl Game<'_> {
         } else {
             self.fov_degrees(camera_alpha as f32, camera.to_array())
         };
+        // Jacaranda's item draws and its projected light read this frame's
+        // camera and projection, not last frame's: its outline width is a count
+        // of the pixels a model-space length covers.
+        self.jacaranda_set_camera(
+            camera.to_array(),
+            view_yaw,
+            1.0 / (fov_degrees.to_radians() * 0.5).tan(),
+        );
         let camera_effects = fov::camera_effects_enabled(title, self.studio.flying());
         let bob = if !camera_effects {
             glam::Mat4::IDENTITY
@@ -8969,8 +8974,12 @@ impl Game<'_> {
         let jacaranda_image_set = self
             .jacaranda_images
             .as_ref()
-            .map(std::cell::RefCell::borrow);
-        if let Some(images) = &jacaranda_image_set {
+            .map(std::cell::RefCell::borrow_mut);
+        if let Some(mut images) = jacaranda_image_set {
+            // After this frame's item draws: a silhouette cell a draw captured
+            // is in the atlas the renderer uploads before that same frame draws.
+            let dir = jacaranda::config_dir();
+            jacaranda::mc::state::Jacaranda::with(&dir, |state| state.sync_images(&mut *images));
             images.collect(&mut jacaranda_images);
         }
         let jacaranda = horizon_client::gfx::jacaranda::Frame {
