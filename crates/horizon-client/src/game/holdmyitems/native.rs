@@ -1011,6 +1011,10 @@ impl Game<'_> {
     /// Replaces `out` (the first-person hand vertex buffer from `hand_geometry`) with
     /// the complete Hold My Items 5.2.0 first-person arms, 3D blocks, items, per-quad
     /// animations, maps, and first-person particles. Returns `true` when `out` was replaced.
+    pub(in crate::game) fn holdmyitems_active(&self) -> bool {
+        enabled(self) && active_config(self).is_some()
+    }
+
     pub(crate) fn holdmyitems_render_hands(&self, partial: f32, out: &mut Vec<Vertex>) -> bool {
         if !enabled(self) {
             return false;
@@ -1342,6 +1346,15 @@ impl Game<'_> {
                 };
                 let state = self.resolve_item(stack, context, Some(&owner), seed);
                 let world_pose = to_world * item_view_mat;
+                self.jacaranda_item(
+                    stack,
+                    &state,
+                    world_pose,
+                    packed_light,
+                    crate::game::jacaranda::mc::item_hook::Placement::from_where(
+                        crate::game::jacaranda::core::fx::Where::FirstPerson,
+                    ),
+                );
                 let before_item = out.len();
                 self.submit_item_hmi(&state, world_pose, packed_light, &eval.animator, out);
                 let after_item = out.len();

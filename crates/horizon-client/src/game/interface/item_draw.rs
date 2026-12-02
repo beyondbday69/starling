@@ -599,7 +599,8 @@ impl Game<'_> {
         self.jacaranda_item(
             stack,
             &state,
-            glam::Mat4::from_translation(glam::Vec3::new(x, y, 0.0)),
+            glam::Mat4::from_translation(glam::Vec3::new(x + 8.0, y + 8.0, 0.0))
+                * glam::Mat4::from_scale(glam::Vec3::new(16.0, -16.0, 16.0)),
             crate::game::jacaranda::mc::batch::FULL_BRIGHT,
             crate::game::jacaranda::mc::item_hook::Placement::from_where(
                 crate::game::jacaranda::core::fx::Where::Gui,
@@ -941,6 +942,17 @@ impl Game<'_> {
             let skinned = skinning
                 .then(|| self.submit_item_skinned(&state, &copies, packed, lights))
                 .flatten();
+            for &copy in &copies {
+                self.jacaranda_item(
+                    &item.stack,
+                    &state,
+                    copy,
+                    packed,
+                    crate::game::jacaranda::mc::item_hook::Placement::from_where(
+                        crate::game::jacaranda::core::fx::Where::Ground,
+                    ),
+                );
+            }
             if skinned.is_none() {
                 for &copy in &copies {
                     self.submit_item_world(&state, copy, packed, out);

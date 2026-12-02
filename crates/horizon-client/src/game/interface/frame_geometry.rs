@@ -479,12 +479,19 @@ impl Game<'_> {
                 eye[1].floor() as i32,
                 eye[2].floor() as i32,
             );
-            self.submit_item_world(
-                &state,
-                m,
-                block_entity_render::vertex_light(light),
-                &mut out,
-            );
+            let packed_light = block_entity_render::vertex_light(light);
+            if !self.holdmyitems_active() {
+                self.jacaranda_item(
+                    &stack,
+                    &state,
+                    m,
+                    packed_light,
+                    crate::game::jacaranda::mc::item_hook::Placement::from_where(
+                        crate::game::jacaranda::core::fx::Where::FirstPerson,
+                    ),
+                );
+            }
+            self.submit_item_world(&state, m, packed_light, &mut out);
         }
         if self.holdmyitems_render_hands(a, &mut out) {
             runs.clear();
