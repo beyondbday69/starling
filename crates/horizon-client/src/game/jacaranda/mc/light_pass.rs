@@ -236,11 +236,19 @@ impl Game<'_> {
     /// Project the lights last frame's item draws collected onto the surfaces
     /// around them (`LightPass.draw`), after the level's own geometry.
     pub(in crate::game) fn jacaranda_world_lights(&mut self, camera: [f64; 3]) {
-        let Some(cell) = self.jacaranda_batch.as_ref() else {
+        let (Some(cell), Some(images_cell)) = (
+            self.jacaranda_batch.as_ref(),
+            self.jacaranda_images.as_ref(),
+        ) else {
             return;
         };
         let dir = crate::logging::player_dir().join("config");
+        let orientation = self.camera_orientation();
+        let right = (orientation * glam::Vec3::X).to_array();
+        let up = (orientation * glam::Vec3::Y).to_array();
+        let forward = (orientation * glam::Vec3::NEG_Z).to_array();
         let mut batch = cell.borrow_mut();
+        let mut images = images_cell.borrow_mut();
         let blocks = LevelBlocks {
             world: &self.world,
             behaviours: self.res.behaviours(),
@@ -250,22 +258,38 @@ impl Game<'_> {
         };
         Jacaranda::with(&dir, |state| {
             let settings = state.config.lights.clone();
-            if !settings.enabled || !settings.built_in {
-                return;
+            if settings.enabled && settings.built_in {
+                let lights: Vec<&LightSource> = state
+                    .lights
+                    .nearest(camera, settings.max_sources.max(0) as usize)
+                    .collect();
+                if !lights.is_empty() {
+                    emit(
+                        batch.batch(super::batch::Target::World),
+                        &lights,
+                        camera,
+                        &blocks,
+                        settings.strength,
+                    );
+                }
             }
-            let lights: Vec<&LightSource> = state
-                .lights
-                .nearest(camera, settings.max_sources.max(0) as usize)
-                .collect();
-            if lights.is_empty() {
-                return;
-            }
-            emit(
-                batch.batch(super::batch::Target::World),
-                &lights,
-                camera,
-                &blocks,
-                settings.strength,
+            batch.set_target(super::batch::Target::World);
+            batch.set_model(glam::Mat4::IDENTITY);
+            batch.set_light(super::batch::FULL_BRIGHT, true);
+            let mut sink = super::batch::Sink {
+                batch: &mut batch,
+                images: &mut images,
+                source: None,
+            };
+            state.emitters.sim_mut().render(
+                super::super::core::particle::ParticleCamera {
+                    position: camera,
+                    right,
+                    up,
+                    forward,
+                    near: 0.25,
+                },
+                &mut sink,
             );
         });
     }

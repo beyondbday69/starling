@@ -1346,7 +1346,7 @@ impl Game<'_> {
                 };
                 let state = self.resolve_item(stack, context, Some(&owner), seed);
                 let world_pose = to_world * item_view_mat;
-                self.jacaranda_item(
+                let jacaranda_styled = self.jacaranda_item(
                     stack,
                     &state,
                     world_pose,
@@ -1359,7 +1359,8 @@ impl Game<'_> {
                 self.submit_item_hmi(&state, world_pose, packed_light, &eval.animator, out);
                 let after_item = out.len();
 
-                if this_flags.is_enchanted_tool()
+                if !jacaranda_styled
+                    && this_flags.is_enchanted_tool()
                     && cfg.enchanted_outlines
                     && after_item > before_item
                 {

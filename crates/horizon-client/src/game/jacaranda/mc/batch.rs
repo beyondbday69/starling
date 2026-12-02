@@ -7,6 +7,7 @@ use horizon_assets::resource_source::ResourceSource;
 use super::super::core::{
     color::Argb,
     fx::{FxQuad, FxSink, FxTexture, HaloKey, Material as FxMaterial, TrailTexture},
+    particle::{ParticleQuad, ParticleSink, ParticleTexture},
 };
 use super::images::Images;
 use crate::gfx::jacaranda::{Batch, Draw, Filter, Gui, Image, Material, Stage, Vertex};
@@ -198,6 +199,42 @@ impl FxSink for Sink<'_> {
     }
 }
 
+impl ParticleSink for Sink<'_> {
+    fn quad(&mut self, quad: ParticleQuad<'_>) {
+        let image = match quad.texture {
+            ParticleTexture::BuiltIn => {
+                let Some(image) = self.images.sheet(!quad.additive) else {
+                    return;
+                };
+                image
+            }
+            ParticleTexture::Custom(_) => {
+                let Some(image) = self.images.sheet(!quad.additive) else {
+                    return;
+                };
+                image
+            }
+        };
+        let (material, light) = if quad.additive {
+            (Material::Premultiplied, FULL_BRIGHT)
+        } else {
+            (Material::Painted, self.batch.light)
+        };
+        let draw = self.draw(material, image, Filter::Linear, Stage::Particle, light);
+        let color = rgba(quad.color);
+        let vertices = std::array::from_fn::<_, 4, _>(|index| Vertex {
+            pos: quad.xyz[index],
+            color,
+            uv: quad.uv[index],
+            band: 0.0,
+            foil_uv: [0.0; 2],
+        });
+        let target = self.batch.target;
+        let batch = self.batch.batch(target);
+        batch.append_quad(0, draw, vertices);
+    }
+}
+
 impl Sink<'_> {
     #[allow(clippy::type_complexity)]
     fn route(&mut self, quad: &FxQuad) -> Option<(Material, Image, Filter, Stage, u32)> {
@@ -262,6 +299,42 @@ impl Sink<'_> {
             color: colors[index],
             uv: quad.uv[index],
             band: quad.tone.map_or(0.0, |tone| tone.xy[index][0]),
+            foil_uv: [0.0; 2],
+        });
+        let target = self.batch.target;
+        let batch = self.batch.batch(target);
+        batch.append_quad(0, draw, vertices);
+    }
+}
+
+impl ParticleSink for Sink<'_> {
+    fn quad(&mut self, quad: ParticleQuad<'_>) {
+        let image = match quad.texture {
+            ParticleTexture::BuiltIn => {
+                let Some(image) = self.images.sheet(!quad.additive) else {
+                    return;
+                };
+                image
+            }
+            ParticleTexture::Custom(_) => {
+                let Some(image) = self.images.sheet(!quad.additive) else {
+                    return;
+                };
+                image
+            }
+        };
+        let (material, light) = if quad.additive {
+            (Material::Premultiplied, FULL_BRIGHT)
+        } else {
+            (Material::Painted, self.batch.light)
+        };
+        let draw = self.draw(material, image, Filter::Linear, Stage::Particle, light);
+        let color = rgba(quad.color);
+        let vertices = std::array::from_fn::<_, 4, _>(|index| Vertex {
+            pos: quad.xyz[index],
+            color,
+            uv: quad.uv[index],
+            band: 0.0,
             foil_uv: [0.0; 2],
         });
         let target = self.batch.target;

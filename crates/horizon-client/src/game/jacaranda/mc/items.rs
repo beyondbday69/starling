@@ -13,7 +13,11 @@ use horizon_assets::bake::ModelQuad;
 use horizon_items::items::ItemStack;
 
 use super::super::{
-    core::{config::Contexts, fx::Where},
+    core::{
+        config::Contexts,
+        fx::Where,
+        particle::{EmissionFrame, OPAQUE_MASK, ToWorld},
+    },
     geometry::{
         AtlasKind, ItemFoil, QuadCapture, QuadMaterial, QuadSet, QuadSheet, RestyledQuads,
         RgbaImage, Silhouettes, SpriteId, SpritePixels, SpriteSource,
@@ -127,27 +131,27 @@ impl Game<'_> {
         pose: Mat4,
         light: u32,
         place: Placement,
-    ) {
+    ) -> bool {
         if state.is_empty() {
-            return;
+            return false;
         }
         let (Some(batch_cell), Some(images_cell)) = (
             self.jacaranda_batch.as_ref(),
             self.jacaranda_images.as_ref(),
         ) else {
-            return;
+            return false;
         };
         let facts = StackFacts::new(stack, self.res.items());
         let dir = crate::logging::player_dir().join("config");
         Jacaranda::with(&dir, |j| {
             let Some(look) = item_hook::decide(&mut j.resolver, &facts, &j.config.contexts, place)
             else {
-                return;
+                return false;
             };
             let mut source = NamedSprites::new(&self.gui.atlas);
             source.register(state);
             let Some(mut set) = capture(state, &source) else {
-                return;
+                return false;
             };
             // The item's own quads in the pose's space, as vanilla submits them.
             let mut quads = Vec::new();
@@ -319,6 +323,19 @@ impl Game<'_> {
                 });
                 item_hook::light(&mut j.lights, &look, &frame, world, &j.config.lights);
             }
+            if place.where_.in_world() && j.dt > 0.0 && !mesh.is_empty() {
+                let to_world = frame.to_world.as_deref().map(|map| map as &ToWorld<'_>);
+                let emission = EmissionFrame {
+                    instance: frame.instance.as_deref(),
+                    to_world,
+                    dt: j.dt,
+                    particles: contexts.particles
+                        && (place.where_ != Where::FirstPerson || contexts.particles_first_person),
+                    glyphs: contexts.glyphs
+                        && (place.where_ != Where::FirstPerson || contexts.glyphs_first_person),
+                };
+                j.emitters.emit(&look, &mesh, emission, &OPAQUE_MASK, None);
+            }
             if place.gui {
                 let mut sink = Sink {
                     batch: &mut batch,
@@ -336,7 +353,8 @@ impl Game<'_> {
                     pose,
                 );
             }
-        });
+            true
+        })
     }
 }
 
