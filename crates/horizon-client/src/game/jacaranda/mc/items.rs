@@ -401,7 +401,7 @@ fn emit_body(
 }
 
 /// Capture the draw's baked layers as one quad set (`ItemHook.capture`).
-fn capture(state: &ItemRenderState, source: &NamedSprites<'_>) -> Option<QuadSet> {
+fn capture<'a>(state: &'a ItemRenderState, source: &NamedSprites<'a>) -> Option<QuadSet> {
     let mut captures = Vec::new();
     for layer in &state.layers {
         let LayerGeometry::Quads(baked) = &layer.geometry else {
