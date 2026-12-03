@@ -395,7 +395,7 @@ impl Game<'_> {
     /// and after each click.
     pub(in crate::game) fn native_settings(&mut self, mod_id: &str, buttons: &mut Vec<String>) {
         if mod_id == "holdmyitems" {
-            buttons.extend(self.holdmyitems_settings());
+            buttons.push("Open...".to_owned());
             return;
         }
         if mod_id == "entity_model_features" {
@@ -439,7 +439,7 @@ impl Game<'_> {
     /// Button `button` of mod `mod_id`'s settings page was clicked.
     pub(in crate::game) fn native_settings_click(&mut self, mod_id: &str, button: usize) {
         if mod_id == "holdmyitems" {
-            self.holdmyitems_settings_click(button);
+            self.open_holdmyitems(crate::game::Screen::Options);
             return;
         }
         if mod_id == "entity_model_features" {

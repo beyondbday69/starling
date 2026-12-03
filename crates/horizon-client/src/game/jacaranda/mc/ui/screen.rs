@@ -131,10 +131,10 @@ impl JacarandaScreen {
     /// A key, in the app's own codes: false when the screen has no use for it
     /// and the game should hear it.
     pub(in crate::game) fn key(&mut self, key: KeyCode, mods: ModifiersState) -> bool {
-        let Some(code) = ui_key(key) else {
+        let Some(code) = winit_key(key) else {
             return false;
         };
-        self.app.ui.key(code, ui_mods(mods));
+        self.app.ui.key(code, winit_mods(mods));
         true
     }
 
@@ -167,12 +167,17 @@ impl JacarandaScreen {
 
     /// A mouse button as the app numbers them: left, right, middle.
     pub(in crate::game) fn button(button: winit::event::MouseButton) -> i32 {
-        match button {
-            winit::event::MouseButton::Left => 0,
-            winit::event::MouseButton::Right => 1,
-            winit::event::MouseButton::Middle => 2,
-            _ => -1,
-        }
+        winit_button(button)
+    }
+}
+
+/// A mouse button as Jacaranda's `Ui` numbers them: left, right, middle.
+pub(in crate::game) fn winit_button(button: winit::event::MouseButton) -> i32 {
+    match button {
+        winit::event::MouseButton::Left => 0,
+        winit::event::MouseButton::Right => 1,
+        winit::event::MouseButton::Middle => 2,
+        _ => -1,
     }
 }
 
@@ -182,22 +187,22 @@ fn live_config() -> JacarandaConfig {
     crate::game::jacaranda::mc::state::Jacaranda::with(&dir, |state| state.config.clone())
 }
 
-/// [`ui_key`], for the engine half's own tests.
+/// [`winit_key`], for the engine half's own tests.
 #[cfg(test)]
 pub(super) fn ui_key_of(key: KeyCode) -> Option<i32> {
-    ui_key(key)
+    winit_key(key)
 }
 
-/// [`ui_mods`], for the engine half's own tests.
+/// [`winit_mods`], for the engine half's own tests.
 #[cfg(test)]
 pub(super) fn ui_mods_of(mods: ModifiersState) -> i32 {
-    ui_mods(mods)
+    winit_mods(mods)
 }
 
 /// The key codes the app reads. The Fabric screen translates SDL's scancodes
 /// to these; winit's names stand in for the scancodes here, and the codes
 /// themselves are the ones the core names (`ui::keys`).
-fn ui_key(key: KeyCode) -> Option<i32> {
+pub(in crate::game) fn winit_key(key: KeyCode) -> Option<i32> {
     Some(match key {
         KeyCode::KeyA => keys::A,
         KeyCode::KeyC => keys::C,
@@ -223,7 +228,7 @@ fn ui_key(key: KeyCode) -> Option<i32> {
 }
 
 /// The modifier bits the app reads (`GLFW`'s, as the Fabric screen packs them).
-fn ui_mods(mods: ModifiersState) -> i32 {
+pub(in crate::game) fn winit_mods(mods: ModifiersState) -> i32 {
     let mut out = 0;
     if mods.shift_key() {
         out |= keys::MOD_SHIFT;

@@ -68,21 +68,21 @@ fn with_state<T>(run: impl FnOnce(&mut State) -> T) -> T {
     run(&mut guard)
 }
 
-fn read_config(game: &Game<'_>) -> LoadedConfig {
+pub(super) fn read_config(game: &Game<'_>) -> LoadedConfig {
     match game.native_setting(hmi::ID, hmi::CONFIG_FILE) {
         Some(text) => Config::from_json(&text).map_err(|e| format!("{}: {e}", hmi::CONFIG_FILE)),
         None => Ok(Config::default()),
     }
 }
 
-fn apply_config(loaded: LoadedConfig) {
+pub(super) fn apply_config(loaded: LoadedConfig) {
     if let Err(error) = &loaded {
         eprintln!("Hold My Items config error: {error}");
     }
     with_state(|s| s.config = Some(loaded));
 }
 
-fn loaded_config(game: &Game<'_>) -> LoadedConfig {
+pub(super) fn loaded_config(game: &Game<'_>) -> LoadedConfig {
     if let Some(loaded) = with_state(|s| s.config.clone()) {
         return loaded;
     }
@@ -2058,6 +2058,14 @@ impl Game<'_> {
                     if open { "ON" } else { "OFF" }
                 ));
             }
+            "config" | "screen" | "settings" => {
+                let parent = if self.player.is_some() {
+                    Screen::Playing
+                } else {
+                    self.screen
+                };
+                self.open_holdmyitems(parent);
+            }
             "anim" => {
                 let sub2 = parts.next().unwrap_or("stats");
                 let main_hand_right = !self.settings.main_hand_left;
@@ -2249,12 +2257,30 @@ impl Game<'_> {
         }
     }
 
+    /// Opens the in-world Punchy! HUD overlay, closing into `Screen::Playing` if in a world.
+    pub(super) fn open_punchy_overlay(&mut self) {
+        with_state(|s| {
+            ensure_punchy_loaded(self, s);
+            s.punchy.ui_open = true;
+            s.overlay_closed_esc = false;
+        });
+        if self.player.is_some() {
+            self.settings.save(&Self::options_path());
+            self.pause = false;
+            self.dragging = false;
+            self.set_screen(Screen::Playing);
+            self.capture(false);
+        }
+    }
+
     /// `native_settings`: returns button labels for `Options > Mods > Hold My Items`.
+    #[allow(dead_code)]
     pub(crate) fn holdmyitems_settings(&self) -> Vec<String> {
         hmi::settings_labels(&loaded_config(self))
     }
 
     /// `native_settings_click`: toggles settings and writes `config.json`.
+    #[allow(dead_code)]
     pub(crate) fn holdmyitems_settings_click(&mut self, button: usize) {
         match hmi::settings_click(&loaded_config(self), button) {
             Some(SettingsEffect::Save(cfg)) => {
@@ -2263,20 +2289,7 @@ impl Game<'_> {
                 apply_config(Ok(cfg));
             }
             Some(SettingsEffect::Reload) => apply_config(read_config(self)),
-            Some(SettingsEffect::ToggleUi) => {
-                with_state(|s| {
-                    ensure_punchy_loaded(self, s);
-                    s.punchy.ui_open = true;
-                    s.overlay_closed_esc = false;
-                });
-                if self.player.is_some() {
-                    self.settings.save(&Self::options_path());
-                    self.pause = false;
-                    self.dragging = false;
-                    self.set_screen(Screen::Playing);
-                    self.capture(false);
-                }
-            }
+            Some(SettingsEffect::ToggleUi) => self.open_punchy_overlay(),
             None => {}
         }
     }

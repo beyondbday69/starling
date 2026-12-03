@@ -63,7 +63,12 @@ impl Screen {
             // No screen over the world, and Horizon's own screens that
             // draw over it (the emote wheel, a native mod's screen, Studio
             // and Jacaranda's settings) leave it running as they always have.
-            | Self::Playing | Self::EmoteWheel | Self::Mod | Self::Studio | Self::Jacaranda
+            | Self::Playing
+            | Self::EmoteWheel
+            | Self::Mod
+            | Self::Studio
+            | Self::Jacaranda
+            | Self::HoldMyItems
             // WinScreen.isPauseScreen is `!poem`: Game::win_screen_pauses.
             | Self::Win => false,
             // Every other screen, and the game-master block editors
@@ -112,6 +117,7 @@ impl Screen {
             | Self::HudEditor
             | Self::Studio
             | Self::Jacaranda
+            | Self::HoldMyItems
             | Self::EmoteWheel => false,
             // WinScreen.extractBackground: the poem fills the screen with the End portal, the
             // credits alone blur. Game::menu_blur knows which one rolls.

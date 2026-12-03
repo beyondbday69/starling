@@ -286,6 +286,8 @@ enum Screen {
     /// Jacaranda's settings screen (`game/jacaranda/mc/ui`): it draws and takes
     /// its input through the HUD batch, and the world keeps running under it.
     Jacaranda,
+    /// Hold My Items' Jacaranda-styled settings screen (`game/holdmyitems/ui.rs`).
+    HoldMyItems,
 }
 impl Screen {
     /// The id native mods see for this screen (`ScreenView.id`, the
@@ -318,6 +320,7 @@ impl Screen {
             Screen::HudEditor => "hud_editor",
             Screen::Studio => "studio",
             Screen::Jacaranda => "jacaranda",
+            Screen::HoldMyItems => "hold_my_items",
         }
     }
 }
@@ -1359,6 +1362,8 @@ struct Game<'a> {
     /// Jacaranda's screen, while one is open (`JacarandaScreen`): its app, its
     /// clock and the settings it has saved but the game has not taken yet.
     jacaranda_screen: Option<jacaranda::mc::ui::screen::JacarandaScreen>,
+    /// Hold My Items' Jacaranda-styled settings screen, while open.
+    hmi_screen: Option<holdmyitems::ui::HmiScreen>,
     /// `ItemPickupParticle`s: taken items, orbs and arrows flying to their collector.
     pickups: pickups::Pickups,
     /// Sign text being edited (`SignEditScreen`).
@@ -5463,6 +5468,7 @@ impl Game<'_> {
             }
             Screen::Chat => self.draw_chat_screen(&mut batch),
             Screen::Jacaranda => self.draw_jacaranda(&mut batch),
+            Screen::HoldMyItems => self.draw_holdmyitems(&mut batch),
             Screen::Playing | Screen::Options | Screen::Win => {}
         }
         // ScreenEvent.Render.Post: the open screen has drawn itself and its
@@ -9728,6 +9734,9 @@ impl Game<'_> {
                         if self.screen == Screen::Jacaranda {
                             self.jacaranda_cursor_moved();
                         }
+                        if self.screen == Screen::HoldMyItems {
+                            self.holdmyitems_cursor_moved();
+                        }
                         if self.studio_mouse_dragged(b.width) {
                             return Ok(());
                         }
@@ -9921,6 +9930,9 @@ impl Game<'_> {
                     }
                     if self.screen == Screen::Jacaranda && d != 0.0 {
                         self.jacaranda_scroll(f64::from(d));
+                    }
+                    if self.screen == Screen::HoldMyItems && d != 0.0 {
+                        self.holdmyitems_scroll(f64::from(d));
                     }
                     if self.screen == Screen::Advancements {
                         self.advancements_scroll(scaled(raw_x) as f32, d);
@@ -10230,6 +10242,7 @@ impl Game<'_> {
                         }
                         Screen::Stats if button == MouseButton::Left => self.stats_release(),
                         Screen::Jacaranda => self.jacaranda_mouse(pressed, button),
+                        Screen::HoldMyItems => self.holdmyitems_mouse(pressed, button),
                         Screen::GameModeSwitcher if !pressed => self.switcher_release(button),
                         _ => {}
                     }
@@ -11148,6 +11161,7 @@ impl<'a> Game<'a> {
             jacaranda_batch: None,
             jacaranda_images: None,
             jacaranda_screen: None,
+            hmi_screen: None,
             pickups: Default::default(),
             sign_edit: None,
             book: None,

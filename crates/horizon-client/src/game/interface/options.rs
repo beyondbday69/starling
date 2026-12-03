@@ -676,6 +676,7 @@ impl Game<'_> {
                 // A native mod's own screen (Options > Mods > Open), over this
                 // screen, which waits behind it.
                 Event::ModScreen("jacaranda") => self.open_jacaranda(Screen::Options),
+                Event::ModScreen("holdmyitems") => self.open_holdmyitems(Screen::Options),
                 Event::ModScreen(_) => {}
                 // AccessibilityOptionsScreen's link button: ConfirmLinkScreen
                 // back to the options screen.
