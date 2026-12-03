@@ -1,0 +1,77 @@
+[mod]
+id = "easegui"
+version = "0.1.0"
+priority = 100
+
+# EaseGUI by Weyne1 (LGPL-3.0), ported to Rust. The animation maths (easing curves,
+# profiles, cascade, config) is easegui-core, flattened into core.rs by
+# tools/flatten_core.py; runtime.rs applies it to Starling's menu vertices.
+#
+# Not hook points: Starling has no hook that wraps a menu widget's draw, so the bundle
+# injects into ui.rs. A Starling commit that renames button_as or slider_ext fails this
+# build with the compiler's error.
+
+[[module]]
+id = "core"
+file = "crates/horizon-client-render/src/ui.rs"
+name = "easegui_core"
+source = "core.rs"
+
+[[module]]
+id = "runtime"
+file = "crates/horizon-client-render/src/ui.rs"
+name = "easegui"
+source = "runtime.rs"
+
+[[injection]]
+id = "button-begin"
+kind = "HEAD"
+target = "horizon_client_render::ui::button_as"
+helper = "button.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+  { name = "x", ty = "f32", value = "x" },
+  { name = "y", ty = "f32", value = "y" },
+  { name = "w", ty = "f32", value = "w" },
+  { name = "h", ty = "f32", value = "h" },
+]
+
+[[injection]]
+id = "button-end"
+kind = "RETURN"
+target = "horizon_client_render::ui::button_as"
+helper = "end.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+]
+
+[[injection]]
+id = "slider-begin"
+kind = "HEAD"
+target = "horizon_client_render::ui::slider_ext"
+helper = "slider.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+  { name = "x", ty = "f32", value = "x" },
+  { name = "y", ty = "f32", value = "y" },
+  { name = "w", ty = "f32", value = "w" },
+]
+
+[[injection]]
+id = "slider-end"
+kind = "RETURN"
+target = "horizon_client_render::ui::slider_ext"
+helper = "end.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+]
+
+# Hook point: the row in Options > Mods.
+[[injection]]
+id = "list"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_mods"
+helper = "list.rs"
+bindings = [
+  { name = "mods", ty = "&mut Vec<crate::game::native_hooks::NativeMod>", value = "&mut *mods" },
+]

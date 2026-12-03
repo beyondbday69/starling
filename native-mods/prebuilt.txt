@@ -13,6 +13,7 @@ fallingtrees
 distant_horizons
 sodium
 sound_physics_remastered
+easegui
 wrench holdmyitems
 wrench holdmyitems zoom elytratrails livingmotion
 wrench holdmyitems zoom elytratrails livingmotion cinematic_interactions

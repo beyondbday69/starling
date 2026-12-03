@@ -8,6 +8,9 @@ use crate::{
 use horizon_assets::resource_source::ResourceSource;
 use std::{collections::HashMap, sync::RwLock, time::Instant};
 
+pub(crate) mod easegui;
+pub(crate) mod easegui_core;
+
 /// `GuiSpriteScaling.NineSlice`: the sprite's size in GUI pixels, whatever
 /// its texture's resolution, its borders (left, top, right, bottom) in the
 /// same units, and whether the edges and centre stretch rather than tile.
@@ -673,6 +676,12 @@ pub fn button_as(
     hover: bool,
     narration: impl FnOnce([f32; 4]) -> crate::widgets::Narratable,
 ) {
+    easegui::begin(
+        batch.vertices.len(),
+        easegui_core::category::WidgetCategory::ButtonLike,
+        [x, y, w, h],
+        (batch.width / batch.scale, batch.height / batch.scale),
+    );
     button_with_room(
         batch,
         atlas,
@@ -684,6 +693,7 @@ pub fn button_as(
         0.0,
         narration,
     );
+    easegui::end(&mut batch.vertices);
 }
 /// An options button whose focus highlights it without changing the mouse cursor.
 /// `AbstractWidget.handleCursor` tests hover, not `isHoveredOrFocused`.
@@ -805,6 +815,12 @@ pub fn slider_ext(
     active: bool,
     dragging: bool,
 ) {
+    easegui::begin(
+        batch.vertices.len(),
+        easegui_core::category::WidgetCategory::ButtonLike,
+        [x, y, w, 20.0],
+        (batch.width / batch.scale, batch.height / batch.scale),
+    );
     let kind = crate::widgets::Kind::Slider {
         value,
         track: [x + 4.0, w - 8.0],
@@ -846,6 +862,7 @@ pub fn slider_ext(
         y + 6.0,
         color,
     );
+    easegui::end(&mut batch.vertices);
 }
 #[cfg(test)]
 fn slider_sprites(hover: bool, active: bool, dragging: bool) -> (&'static str, &'static str) {

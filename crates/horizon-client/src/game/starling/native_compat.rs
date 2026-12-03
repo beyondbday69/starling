@@ -368,6 +368,14 @@ impl Game<'_> {
         if !mods.iter().any(|m| m.id == "jacaranda") {
             self.jacaranda_listed(mods);
         }
+        if !mods.iter().any(|m| m.id == "easegui") {
+            mods.push(NativeMod {
+                id: crate::ui::easegui::ID.into(),
+                title: format!("EaseGUI {}", crate::ui::easegui::VERSION),
+                description: crate::ui::easegui::DESCRIPTION.into(),
+                keys: Vec::new(),
+            });
+        }
         if !mods.iter().any(|m| m.id == "fallingtrees") {
             mods.push(Self::fallingtrees_mod_entry());
         }
