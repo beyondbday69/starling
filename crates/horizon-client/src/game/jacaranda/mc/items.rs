@@ -5,6 +5,7 @@
 //! layers and the pose — and the hooks read the item through `ItemFacts`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glam::Mat4;
 use horizon_assets::bake::ModelQuad;
@@ -20,7 +21,7 @@ use super::super::{
     },
     geometry::{
         AtlasKind, ItemFoil, QuadCapture, QuadMaterial, QuadSet, QuadSheet, RestyledQuads,
-        RgbaImage, Silhouettes, SpriteId, SpritePixels, SpriteSource,
+        RgbaImage, SpriteId, SpritePixels, SpriteSource,
     },
     stack_facts::StackFacts,
 };

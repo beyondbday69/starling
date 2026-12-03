@@ -158,7 +158,7 @@ impl Sink<'_> {
         }
     }
 
-    fn texture(&mut self, texture: &FxTexture, additive: bool) -> Option<(Image, Filter)> {
+    fn texture(&mut self, texture: &FxTexture, _additive: bool) -> Option<(Image, Filter)> {
         Some(match texture {
             FxTexture::Silhouette => (self.images.atlas(), Filter::Nearest),
             FxTexture::Halo(key) => (
