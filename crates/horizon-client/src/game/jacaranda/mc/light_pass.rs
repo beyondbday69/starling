@@ -226,12 +226,21 @@ impl Blocks for LevelBlocks<'_, '_> {
 impl Game<'_> {
     /// This frame's camera and projection `m11`, as the item draws and the
     /// projected light read them.
-    pub(in crate::game) fn jacaranda_set_camera(&self, at: [f64; 3], yaw: f32, m11: f32) {
+    pub(in crate::game) fn jacaranda_set_camera(
+        &self,
+        at: [f64; 3],
+        yaw: f32,
+        m11: f32,
+        forward: [f32; 3],
+        up: [f32; 3],
+    ) {
         let dir = crate::logging::player_dir().join("config");
         Jacaranda::with(&dir, |state| {
             state.camera = at;
             state.camera_yaw = yaw;
             state.world_m11 = m11;
+            state.camera_forward = forward;
+            state.camera_up = up;
         });
     }
 

@@ -184,14 +184,22 @@ pub(in crate::game) fn item_frame(
     centre: [f32; 3],
     window_height: f32,
     world_m11: f32,
+    camera_forward: [f32; 3],
+    camera_up: [f32; 3],
 ) {
-    // The camera's basis in the model's space: the reference turns the camera's
-    // own forward and up by the inverse pose. The GUI starts from (0, 0, -1) and
-    // (0, -1, 0) because its pose flips y.
+    // The camera's basis in the model's space: world and hand poses are
+    // camera-relative world-space, so both turn the camera's forward and up by
+    // the inverse pose. The GUI starts from (0, 0, -1) and (0, -1, 0) because
+    // its pose flips y.
     let (forward, up) = if place.gui {
         (glam::Vec3::NEG_Z, glam::Vec3::NEG_Y)
-    } else {
+    } else if place.where_ == Where::Preview {
         (glam::Vec3::NEG_Z, glam::Vec3::Y)
+    } else {
+        (
+            glam::Vec3::from_array(camera_forward),
+            glam::Vec3::from_array(camera_up),
+        )
     };
     let inverse = model.inverse();
     frame.view(
@@ -588,6 +596,8 @@ mod tests {
             [0.5, 0.5, 0.5],
             720.0,
             1.5,
+            [0.0, 0.0, -1.0],
+            [0.0, 1.0, 0.0],
         );
         assert!(frame.eye_known);
         assert_eq!(frame.eye, [0.0, 0.0, 2.0]);
@@ -613,6 +623,8 @@ mod tests {
             [0.5; 3],
             720.0,
             1.5,
+            [0.0, 0.0, -1.0],
+            [0.0, 1.0, 0.0],
         );
         assert!(!gui.eye_known);
         assert!(!gui.outline);

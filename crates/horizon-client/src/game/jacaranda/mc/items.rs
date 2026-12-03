@@ -254,6 +254,8 @@ impl Game<'_> {
                     centre,
                     window_height,
                     j.world_m11,
+                    j.camera_forward,
+                    j.camera_up,
                 );
             }
             if place.gui {

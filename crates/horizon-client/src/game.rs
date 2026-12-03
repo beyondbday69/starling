@@ -8711,10 +8711,13 @@ impl Game<'_> {
         // Jacaranda's item draws and its projected light read this frame's
         // camera and projection, not last frame's: its outline width is a count
         // of the pixels a model-space length covers.
+        let orientation = self.camera_orientation();
         self.jacaranda_set_camera(
             camera.to_array(),
             view_yaw,
             1.0 / (fov_degrees.to_radians() * 0.5).tan(),
+            (orientation * glam::Vec3::NEG_Z).to_array(),
+            (orientation * glam::Vec3::Y).to_array(),
         );
         let camera_effects = fov::camera_effects_enabled(title, self.studio.flying());
         let bob = if !camera_effects {

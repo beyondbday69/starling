@@ -8,6 +8,7 @@ use super::super::core::{
     color::Argb,
     fx::{FxQuad, FxSink, FxTexture, HaloKey, Material as FxMaterial, TrailTexture},
     particle::{ParticleQuad, ParticleSink, ParticleTexture},
+    style::GlyphAlphabet,
 };
 use super::images::Images;
 use crate::gfx::jacaranda::{Batch, Draw, Filter, Gui, Image, Material, Stage, Vertex};
@@ -168,7 +169,7 @@ impl Sink<'_> {
                     Filter::Nearest
                 },
             ),
-            FxTexture::Glyph(_) => (self.images.sheet(!additive)?, Filter::Linear),
+            FxTexture::Glyph(_) => (self.images.sga_glyphs()?, Filter::Nearest),
         })
     }
 }
@@ -185,11 +186,20 @@ impl FxSink for Sink<'_> {
             return;
         };
         let draw = self.draw(material, image, filter, stage, light);
+        let uv = match quad.texture {
+            FxTexture::Glyph(key) => {
+                let letter = (GlyphAlphabet::letter_of(key) % 26) as f32;
+                let u0 = letter / 26.0;
+                let u1 = (letter + 1.0) / 26.0;
+                quad.uv.map(|[u, v]| [u0 + u * (u1 - u0), v])
+            }
+            _ => quad.uv,
+        };
         let colors = quad.colors.map(rgba);
         let vertices = std::array::from_fn::<_, 4, _>(|index| Vertex {
             pos: quad.xyz[index],
             color: colors[index],
-            uv: quad.uv[index],
+            uv: uv[index],
             band: quad.tone.map_or(0.0, |tone| tone.xy[index][0]),
             foil_uv: [0.0; 2],
         });
@@ -235,8 +245,10 @@ impl Sink<'_> {
             Stage::Particle
         };
         let (image, filter) = self.texture(&quad.texture, additive)?;
-        // An emissive outline ignores the light it was given (`FxBatch.typeFor`).
-        let light = if quad.material.is_outline() && emissive {
+        // An emissive outline or glyph ignores the light it was given (`FxBatch.typeFor` / `quad`).
+        let light = if (quad.material.is_outline() && emissive)
+            || matches!(quad.material, FxMaterial::Glyph | FxMaterial::GlyphPainted)
+        {
             FULL_BRIGHT
         } else {
             light
@@ -273,25 +285,41 @@ impl Sink<'_> {
 
 impl ParticleSink for Sink<'_> {
     fn quad(&mut self, quad: ParticleQuad<'_>) {
-        let Some(image) = (match quad.texture {
-            ParticleTexture::Shape(_)
-            | ParticleTexture::Glyph(_)
-            | ParticleTexture::Custom(_)
-            | ParticleTexture::AtlasSprite(_) => self.images.sheet(!quad.additive),
-        }) else {
-            return;
+        let (image, filter, uv, material, light) = match quad.texture {
+            ParticleTexture::Shape(_) => {
+                let Some(image) = self.images.sheet(!quad.additive) else {
+                    return;
+                };
+                let (material, light) = if quad.additive {
+                    (Material::Premultiplied, FULL_BRIGHT)
+                } else {
+                    (Material::Painted, self.batch.light)
+                };
+                (image, Filter::Linear, quad.uv, material, light)
+            }
+            ParticleTexture::Glyph(key) => {
+                let Some(image) = self.images.sga_glyphs() else {
+                    return;
+                };
+                let letter = (GlyphAlphabet::letter_of(*key) % 26) as f32;
+                let u0 = letter / 26.0;
+                let u1 = (letter + 1.0) / 26.0;
+                let uv = [[u0, 1.0], [u1, 1.0], [u1, 0.0], [u0, 0.0]];
+                let (material, light) = if quad.additive {
+                    (Material::Add, FULL_BRIGHT)
+                } else {
+                    (Material::Painted, self.batch.light)
+                };
+                (image, Filter::Nearest, uv, material, light)
+            }
+            ParticleTexture::Custom(_) | ParticleTexture::AtlasSprite(_) => return,
         };
-        let (material, light) = if quad.additive {
-            (Material::Premultiplied, FULL_BRIGHT)
-        } else {
-            (Material::Painted, self.batch.light)
-        };
-        let draw = self.draw(material, image, Filter::Linear, Stage::Particle, light);
+        let draw = self.draw(material, image, filter, Stage::Particle, light);
         let color = rgba(quad.color);
         let vertices = std::array::from_fn::<_, 4, _>(|index| Vertex {
             pos: quad.xyz[index],
             color,
-            uv: quad.uv[index],
+            uv: uv[index],
             band: 0.0,
             foil_uv: [0.0; 2],
         });

@@ -40,10 +40,12 @@ pub(in crate::game) struct Jacaranda {
     pub trail_particles: TrailParticles,
     pub hit_particles: TrailParticles,
     pub lights: LightField,
-    /// This frame's camera and its yaw, as the item draws and the projected
-    /// light read them.
+    /// This frame's camera, yaw and basis vectors, as the item draws and the
+    /// projected light read them.
     pub camera: [f64; 3],
     pub camera_yaw: f32,
+    pub camera_forward: [f32; 3],
+    pub camera_up: [f32; 3],
     /// `ItemHook.worldM11`: the projection's `m11`, which turns a model-space
     /// length into the pixels it covers.
     pub world_m11: f32,
@@ -83,6 +85,8 @@ impl Jacaranda {
             lights: LightField::default(),
             camera: [0.0; 3],
             camera_yaw: 0.0,
+            camera_forward: [0.0, 0.0, -1.0],
+            camera_up: [0.0, 1.0, 0.0],
             world_m11: 1.5,
             clock: 0.0,
             time: 0.0,

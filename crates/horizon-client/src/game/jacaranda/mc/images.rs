@@ -46,6 +46,16 @@ impl Owned {
         Self::new([width as u32, height as u32], rgba)
     }
 
+    /// `Textures.haloLight`: premultiplied white-alpha pixels for `ADD_PREMULTIPLIED`.
+    fn from_premultiplied_alpha(width: usize, height: usize, argb: &[Argb]) -> Self {
+        let mut rgba = Vec::with_capacity(argb.len() * 4);
+        for pixel in argb {
+            let a = pixel.a();
+            rgba.extend_from_slice(&[a, a, a, a]);
+        }
+        Self::new([width as u32, height as u32], rgba)
+    }
+
     fn data(&self) -> ImageData<'_> {
         ImageData {
             id: self.id,
@@ -65,6 +75,8 @@ pub(in crate::game) struct Images {
     painted_id: ImageId,
     light: Option<ParticleImage>,
     light_id: ImageId,
+    /// 26-cell horizontal strip of vanilla `sga_a..z` particle glyphs.
+    sga_glyphs: Option<Owned>,
     /// Bumped when `load_sheets` replaces the built-in sheets.
     sheets_revision: u64,
     halos: HashMap<HaloKey, Owned>,
@@ -85,6 +97,7 @@ impl Default for Images {
             painted_id: ImageId::new(),
             light: None,
             light_id: ImageId::new(),
+            sga_glyphs: None,
             sheets_revision: 0,
             halos: HashMap::new(),
             trails: Default::default(),
@@ -101,6 +114,58 @@ impl Images {
         self.sheets_revision = self.sheets_revision.wrapping_add(1);
         self.painted = ParticleImage::load(source, ParticleSheet::Painted).ok();
         self.light = ParticleImage::load(source, ParticleSheet::Light).ok();
+        self.load_sga_glyphs(source);
+    }
+
+    fn load_sga_glyphs(&mut self, source: &ResourceSource) {
+        let mut cells: [Option<(u32, u32, Vec<u8>)>; 26] = std::array::from_fn(|_| None);
+        let mut side = 0u32;
+        for (i, slot) in cells.iter_mut().enumerate() {
+            let letter = char::from(b'a' + i as u8);
+            let path = format!("assets/minecraft/textures/particle/sga_{letter}.png");
+            if let Ok(bytes) = source.read(&path)
+                && let Ok((w, h, rgba)) = crate::hud::decode_bytes(&bytes)
+                && w > 0
+                && h > 0
+            {
+                side = side.max(w).max(h);
+                *slot = Some((w, h, rgba));
+            }
+        }
+        if side == 0 {
+            self.sga_glyphs = None;
+            return;
+        }
+        let strip_w = side * 26;
+        let mut strip = vec![0u8; (strip_w * side * 4) as usize];
+        for (i, slot) in cells.into_iter().enumerate() {
+            let Some((w, h, rgba)) = slot else {
+                continue;
+            };
+            let x_off = i as u32 * side;
+            let copy_w = w.min(side);
+            let copy_h = h.min(side);
+            for y in 0..copy_h {
+                let src_row = (y * w * 4) as usize;
+                let dst_row = ((y * strip_w + x_off) * 4) as usize;
+                let len = (copy_w * 4) as usize;
+                strip[dst_row..dst_row + len].copy_from_slice(&rgba[src_row..src_row + len]);
+            }
+        }
+        let id = self
+            .sga_glyphs
+            .as_ref()
+            .map_or_else(ImageId::new, |old| old.id);
+        self.sga_glyphs = Some(Owned {
+            id,
+            size: [strip_w, side],
+            rgba: strip,
+            revision: self.sheets_revision,
+        });
+    }
+
+    pub fn sga_glyphs(&self) -> Option<Image> {
+        self.sga_glyphs.as_ref().map(|g| Image::Owned(g.id))
     }
 
     /// Whether the built-in sheets were resolved for this run already.
@@ -137,7 +202,7 @@ impl Images {
             return Some(Image::Owned(image.id));
         }
         let image = match key.rasterize(HALO_SIDE) {
-            Some(pixels) => Owned::from_argb(HALO_SIDE, HALO_SIDE, &pixels),
+            Some(pixels) => Owned::from_premultiplied_alpha(HALO_SIDE, HALO_SIDE, &pixels),
             None => {
                 let path = key.custom.as_deref()?;
                 let bytes = source?.read(path).ok()?;
@@ -239,6 +304,7 @@ impl Images {
         out.extend(self.trails.iter().flatten().map(Owned::data));
         out.extend(self.glints.values().map(Owned::data));
         out.extend(self.glint.iter().map(Owned::data));
+        out.extend(self.sga_glyphs.iter().map(Owned::data));
     }
 }
 
