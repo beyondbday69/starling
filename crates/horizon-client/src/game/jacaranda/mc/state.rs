@@ -15,6 +15,7 @@ use super::super::core::{
 };
 use super::super::geometry::Silhouettes;
 use super::images::Images;
+use super::items::QuadSets;
 
 /// `Jacaranda.frameStart`'s frame time cap: a stall doesn't jump the animation.
 const MAX_FRAME: f32 = 0.1;
@@ -27,6 +28,17 @@ pub(in crate::game) struct Jacaranda {
     pub resolver: Resolver,
     pub fx: ItemFx,
     pub cache: FxCache,
+    /// Captured item models, by baked-model identity: a draw replays its
+    /// capture instead of reading the atlas's pixels again (`QuadSet.of`).
+    pub quads: QuadSets,
+    /// The atlas's pixels decompressed again for the CPU readers item effects
+    /// need (quad classification and silhouette cells), with their revision.
+    /// `HudAtlas::pixels` lz4-decompresses the whole atlas per call, so the
+    /// draws share one copy; it is dropped at the next frame start when no
+    /// draw read it, keeping a wide pack's copy out of the steady state.
+    pub atlas_pixels: Option<(u64, Vec<u8>)>,
+    /// Whether this frame read `atlas_pixels`.
+    pub atlas_pixels_used: bool,
     /// The flat GUI outlines' retained records (`GuiOutlines.RECORDS`), apart
     /// from the effects' cache so one item's two captures never replace each
     /// other.
@@ -74,6 +86,9 @@ impl Jacaranda {
             resolver,
             fx: ItemFx::default(),
             cache: FxCache::new(),
+            quads: QuadSets::default(),
+            atlas_pixels: None,
+            atlas_pixels_used: false,
             gui_cache: FxCache::new(),
             mesh: Mesh::default(),
             frame: FxFrame::default(),
@@ -119,6 +134,13 @@ impl Jacaranda {
             .map_or(0.0, |last| (now - last).as_secs_f32())
             .clamp(0.0, MAX_FRAME);
         self.last = Some(now);
+        // The atlas copy the item draws decompress serves one frame past its
+        // last use: most frames capture nothing, and the copy is as large as
+        // the GPU's texture.
+        if !self.atlas_pixels_used {
+            self.atlas_pixels = None;
+        }
+        self.atlas_pixels_used = false;
         self.dt = if paused { 0.0 } else { elapsed };
         self.time = (self.time + elapsed) % CLOCK_WRAP;
         self.clock += f64::from(self.dt);
@@ -142,6 +164,8 @@ impl Jacaranda {
         self.cache.clear();
         self.gui_cache.clear();
         self.silhouettes.clear();
+        self.quads.clear();
+        self.atlas_pixels = None;
         self.io.save(&config);
     }
 

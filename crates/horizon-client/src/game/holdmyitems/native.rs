@@ -1353,7 +1353,8 @@ impl Game<'_> {
                     packed_light,
                     crate::game::jacaranda::mc::item_hook::Placement::from_where(
                         crate::game::jacaranda::core::fx::Where::FirstPerson,
-                    ),
+                    )
+                    .with_seed(seed),
                 );
                 let before_item = out.len();
                 self.submit_item_hmi(&state, world_pose, packed_light, &eval.animator, out);

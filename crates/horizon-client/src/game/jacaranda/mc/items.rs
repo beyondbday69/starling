@@ -4,12 +4,12 @@
 //! The engine supplies what only it knows — the atlas pixels, the resolved
 //! layers and the pose — and the hooks read the item through `ItemFacts`.
 
-use std::borrow::Cow;
-use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use glam::Mat4;
 use horizon_assets::bake::ModelQuad;
+use horizon_assets::item_bake::BakedItemModel;
+use horizon_assets::item_model::FoilType;
 use horizon_items::items::ItemStack;
 
 use super::super::{
@@ -34,21 +34,24 @@ use super::state::Jacaranda;
 use crate::game::Game;
 use crate::gfx::jacaranda::{Draw, Filter, Image, Stage, Vertex};
 use crate::hud::{HudAtlas, Rect};
-use crate::item_render::{Foil, ItemQuad, ItemRenderState, LayerGeometry};
+use crate::item_render::{ItemQuad, ItemRenderState, LayerGeometry};
 
 /// The atlas as a sprite source: identity by sprite name (so it survives a
-/// frame), pixels by that name's rectangle.
+/// frame), pixels by that name's rectangle. `pixels` is the atlas's image,
+/// decoded once per revision by the game (`Jacaranda::atlas_pixels`):
+/// `HudAtlas::pixels` lz4-decompresses the whole atlas, which a draw cannot
+/// afford to do itself.
 pub(in crate::game) struct NamedSprites<'a> {
     atlas: &'a HudAtlas,
-    pixels: OnceCell<Cow<'a, [u8]>>,
+    pixels: &'a [u8],
     ids: HashMap<String, SpriteId>,
 }
 
 impl<'a> NamedSprites<'a> {
-    pub fn new(atlas: &'a HudAtlas) -> Self {
+    pub fn new(atlas: &'a HudAtlas, pixels: &'a [u8]) -> Self {
         Self {
             atlas,
-            pixels: OnceCell::new(),
+            pixels,
             ids: HashMap::new(),
         }
     }
@@ -96,8 +99,7 @@ impl<'a> NamedSprites<'a> {
             (rect.u0 * width as f32).round() as usize,
             (rect.v0 * height as f32).round() as usize,
         ];
-        let pixels = self.pixels.get_or_init(|| self.atlas.pixels());
-        let image = RgbaImage::new([width as usize, height as usize], pixels)
+        let image = RgbaImage::new([width as usize, height as usize], self.pixels)
             .and_then(|atlas| atlas.region(origin, size));
         match image {
             Some(image) => SpritePixels::from_sheet(size, image, 0),
@@ -119,7 +121,150 @@ impl SpriteSource for NamedSprites<'_> {
         let Some(rect) = self.rect(&name) else {
             return SpritePixels::missing([1, 1]);
         };
-        self.pixels_of(rect, [rect.w as usize, rect.h as usize])
+        // The sprite's texels in the atlas, not its GUI size: a 32x pack draws
+        // the same sprite in 16 GUI pixels, while its silhouette is 32 texels
+        // across (the reference reads `sprite.contents().width()`).
+        let (w, h) = rect.texels((self.atlas.width, self.atlas.height));
+        self.pixels_of(rect, [w as usize, h as usize])
+    }
+}
+
+/// The captured model of each baked item model (`QuadSet.of`'s map in the
+/// reference, one per `BakedQuad` list). A capture grows the silhouette and
+/// classifies every quad from the atlas's pixels, which no draw should repeat:
+/// the renderer retains each baked layer's `Arc`, so its identity holds across
+/// frames, and the entry keeps its own clone so a freed model's address cannot
+/// be reused by another model and hit the wrong capture.
+#[derive(Default)]
+pub(in crate::game) struct QuadSets {
+    /// By item id, one entry per baked layer list the item drew with.
+    entries: HashMap<Arc<str>, Vec<Captured>>,
+    total: usize,
+    access: u64,
+}
+
+struct Captured {
+    models: Vec<Arc<BakedItemModel>>,
+    /// The atlas revision the sprites' sizes were read at.
+    revision: u64,
+    set: QuadSet,
+    used: u64,
+}
+
+/// Enough for every model a hotbar, a hand and a frame's entities draw, with
+/// each pack's and each mod's variants; past it the oldest capture goes.
+const MAX_CAPTURES: usize = 128;
+
+impl Captured {
+    /// Whether this capture is of `state`'s baked layers at `revision`.
+    fn matches(&self, state: &ItemRenderState, revision: u64) -> bool {
+        self.revision == revision
+            && self.models.len() == state.layers.len()
+            && self
+                .models
+                .iter()
+                .zip(&state.layers)
+                .all(|(model, layer)| match &layer.geometry {
+                    LayerGeometry::Quads(baked) => Arc::ptr_eq(model, baked),
+                    LayerGeometry::Special { .. } => false,
+                })
+    }
+}
+
+impl QuadSets {
+    /// Whether `state`'s capture at `revision` is already built: only a miss
+    /// reads the atlas's pixels, so the caller can let them go when nothing
+    /// needs them.
+    pub fn contains(&self, item: &Arc<str>, state: &ItemRenderState, revision: u64) -> bool {
+        self.entries
+            .get(item)
+            .is_some_and(|entries| entries.iter().any(|entry| entry.matches(state, revision)))
+    }
+
+    /// The capture of `state` at `revision`, building it (and reading the
+    /// atlas's pixels through `source`) the first time this model draws here.
+    /// `None` when the draw has no baked quads to capture, as `QuadSet.of`.
+    pub fn of<'a>(
+        &'a mut self,
+        item: &Arc<str>,
+        state: &ItemRenderState,
+        revision: u64,
+        source: &NamedSprites<'_>,
+    ) -> Option<&'a mut QuadSet> {
+        self.access += 1;
+        let used = self.access;
+        let hit = self.entries.get(item).and_then(|entries| {
+            entries
+                .iter()
+                .position(|entry| entry.matches(state, revision))
+        });
+        if let Some(index) = hit {
+            let entries = self.entries.get_mut(item)?;
+            let entry = &mut entries[index];
+            entry.used = used;
+            return Some(&mut entry.set);
+        }
+        let models: Vec<Arc<BakedItemModel>> = state
+            .layers
+            .iter()
+            .filter_map(|layer| match &layer.geometry {
+                LayerGeometry::Quads(baked) => Some(Arc::clone(baked)),
+                LayerGeometry::Special { .. } => None,
+            })
+            .collect();
+        if models.is_empty() {
+            return None;
+        }
+        let set = capture(state, source)?;
+        if self.total >= MAX_CAPTURES {
+            self.evict();
+        }
+        let entries = self.entries.entry(Arc::clone(item)).or_default();
+        entries.push(Captured {
+            models,
+            revision,
+            set,
+            used,
+        });
+        self.total += 1;
+        entries.last_mut().map(|entry| &mut entry.set)
+    }
+
+    /// Drop the least recently drawn capture, so an idle model of another item
+    /// gives its place to the draw that needs one now.
+    fn evict(&mut self) {
+        let mut oldest: Option<(Arc<str>, usize, u64)> = None;
+        for (item, entries) in &self.entries {
+            for (index, entry) in entries.iter().enumerate() {
+                if oldest
+                    .as_ref()
+                    .is_none_or(|&(_, _, used)| entry.used < used)
+                {
+                    oldest = Some((Arc::clone(item), index, entry.used));
+                }
+            }
+        }
+        let Some((item, index, _)) = oldest else {
+            return;
+        };
+        let empty = match self.entries.get_mut(&item) {
+            Some(entries) => {
+                entries.swap_remove(index);
+                entries.is_empty()
+            }
+            None => false,
+        };
+        if empty {
+            self.entries.remove(&item);
+        }
+        self.total -= 1;
+    }
+
+    /// A configuration change can restyle every model: let the next draws build
+    /// their captures afresh.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.total = 0;
     }
 }
 
@@ -156,21 +301,41 @@ impl Game<'_> {
             else {
                 return false;
             };
-            let mut source = NamedSprites::new(&self.gui.atlas);
+            let atlas = &self.gui.atlas;
+            // The atlas's pixels, decompressed once per revision rather than
+            // once per draw: `HudAtlas::pixels` runs lz4 over the whole atlas.
+            let stale = j
+                .atlas_pixels
+                .as_ref()
+                .is_none_or(|(revision, _)| *revision != atlas.revision);
+            if stale {
+                j.atlas_pixels = Some((atlas.revision, atlas.pixels().into_owned()));
+            }
+            // Only a capture or a fresh silhouette cell reads the pixels: an
+            // all-cached frame must not keep a wide pack's atlas copy alive.
+            if stale || !j.quads.contains(&stack.item, state, atlas.revision) {
+                j.atlas_pixels_used = true;
+            }
+            let base = j
+                .atlas_pixels
+                .as_ref()
+                .map_or(&[][..], |(_, pixels)| &pixels[..]);
+            let mut source = NamedSprites::new(atlas, base);
             source.register(state);
-            let Some(mut set) = capture(state, &source) else {
+            let Some(mut set) = j.quads.of(&stack.item, state, atlas.revision, &source) else {
                 return false;
             };
-            // The item's own quads in the pose's space, as vanilla submits them.
-            let mut quads = Vec::new();
-            state.submit(
-                &self.pack.item_renderer,
-                &self.gui.atlas.sprites,
-                &self.item_host(),
-                pose,
-                &mut quads,
-            );
-            let foil = foil_of(&quads);
+            // The item's silhouette in the mask atlas and the shape the effects
+            // grow from, as the reference's `set.faces()`.
+            let mut mesh = crate::game::jacaranda::core::fx::Mesh::default();
+            let faces = match set.faces(&mut j.silhouettes, &source) {
+                Some(faces) => {
+                    mesh.copy_from(&faces.prepared);
+                    faces.prepared.count()
+                }
+                None => return false,
+            };
+            let foil = foil_of(state);
             // `LayerRenderState.submit` draws a layer under `pose * itemTransform`,
             // which is the pose the reference hands its effect hooks
             // (`ItemHook.Draw.pose`): the captured model is in the layer's own
@@ -196,7 +361,16 @@ impl Game<'_> {
             frame.context = place.where_;
             frame.time = j.time;
             frame.dt = j.dt;
-            frame.instance = Some(std::sync::Arc::from(&*stack.item));
+            // `ItemHook.instanceKey`: the identity a retained capture is kept
+            // by, scoped by the place the item draws in (a hotbar slot, a hand,
+            // an entity's position) so those copies never replace each other.
+            frame.instance = Some(instance_key(
+                stack,
+                state,
+                place,
+                faces,
+                std::sync::Arc::as_ptr(&look) as usize,
+            ));
             // The item's place in the world, when it is drawn there: the pose
             // is camera-relative, so world = camera + model(point).
             if place.where_.in_world() {
@@ -235,11 +409,6 @@ impl Game<'_> {
                 // Jacaranda only emits its outline, glow, halo, glyph, shimmer,
                 // trail and light passes over it.
                 let _ = (foil, layers);
-            }
-            // The captured model, for the blade and the light it sheds.
-            let mut mesh = crate::game::jacaranda::core::fx::Mesh::default();
-            if let Some(faces) = set.faces(&mut j.silhouettes, &source) {
-                mesh.copy_from(&faces.prepared);
             }
             // This draw's frame: its eye, its silhouette mask and the effects
             // its place allows, as `ItemHook.effects` builds them.
@@ -427,16 +596,50 @@ fn target(place: Placement) -> super::batch::Target {
     }
 }
 
-/// The foil the item's own quads ask for (`ItemFeatureRenderer`'s layer foil).
-fn foil_of(quads: &[ItemQuad]) -> ItemFoil {
-    for quad in quads {
-        match quad.foil {
-            Foil::None => {}
-            Foil::Standard => return ItemFoil::Standard,
-            Foil::Special => return ItemFoil::Special,
+/// The foil the item's own quads ask for (`ItemFeatureRenderer`'s layer foil):
+/// the layer's own, which every quad it submits carries.
+fn foil_of(state: &ItemRenderState) -> ItemFoil {
+    for layer in &state.layers {
+        match layer.foil {
+            FoilType::None => {}
+            FoilType::Standard => return ItemFoil::Standard,
+            FoilType::Special => return ItemFoil::Special,
         }
     }
     ItemFoil::None
+}
+
+/// `ItemHook.instanceKey`: the identity one draw's retained effects join. The
+/// same item in a hotbar slot, in a hand and on the ground draws at different
+/// places with different views, so each place keeps its own capture; keying on
+/// the item alone would have them rebuild each other's every frame. `look` is
+/// the style's address, the reference's `identityHashCode(look)`.
+fn instance_key(
+    stack: &ItemStack,
+    state: &ItemRenderState,
+    place: Placement,
+    faces: usize,
+    look: usize,
+) -> std::sync::Arc<str> {
+    let item = &*stack.item;
+    let context = state.display.name();
+    let key = match place.where_ {
+        Where::Gui => format!("GUI|{item}|{look}|{faces}"),
+        Where::FirstPerson => format!(
+            "hand/{}/{context}",
+            if state.display.left_hand() {
+                "off"
+            } else {
+                "main"
+            }
+        ),
+        Where::ThirdPerson => format!("third_person|{context}|{}|{item}", place.seed),
+        Where::OtherEntity => format!("other_entity|{context}|{}|{item}", place.seed),
+        Where::Ground => format!("s{}|{context}|{item}", place.seed),
+        Where::ItemFrame => format!("item_frame|s{}|{context}|{item}", place.seed),
+        Where::Preview => format!("preview|{item}"),
+    };
+    std::sync::Arc::from(key)
 }
 
 /// The item's own quads through the material of the layer they came from

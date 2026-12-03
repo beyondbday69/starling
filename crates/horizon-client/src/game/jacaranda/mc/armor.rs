@@ -383,9 +383,23 @@ impl Game<'_> {
             if !j.config.enabled || !j.config.contexts.armor {
                 return;
             }
+            let atlas = &self.gui.atlas;
+            // The worn pieces copy their textures out of the atlas every draw,
+            // so share the one decompressed copy the item draws keep
+            // (`HudAtlas::pixels` lz4-decompresses the whole atlas per call).
+            if j.atlas_pixels
+                .as_ref()
+                .is_none_or(|(revision, _)| *revision != atlas.revision)
+            {
+                j.atlas_pixels = Some((atlas.revision, atlas.pixels().into_owned()));
+            }
+            j.atlas_pixels_used = true;
+            let pixels = j
+                .atlas_pixels
+                .as_ref()
+                .map_or(&[][..], |(_, pixels)| &pixels[..]);
             let mut batch = batch_cell.borrow_mut();
             let mut images = images_cell.borrow_mut();
-            let pixels_cell = std::cell::OnceCell::new();
             for (index, layer) in WORN.into_iter().enumerate() {
                 let stack = if local {
                     self.armor[index].as_ref()
@@ -406,10 +420,7 @@ impl Game<'_> {
                 let Some((asset, names)) = self.worn_layer_names(stack, layer) else {
                     continue;
                 };
-                let [width, height] = [
-                    self.gui.atlas.width as usize,
-                    self.gui.atlas.height as usize,
-                ];
+                let [width, height] = [atlas.width as usize, atlas.height as usize];
                 let mut rects = Vec::new();
                 for name in &names {
                     let Some(rect) = horizon_client::cit_armor::worn_layer(
@@ -421,7 +432,7 @@ impl Game<'_> {
                             "humanoid"
                         },
                         name,
-                        |s| self.gui.atlas.sprites.get(s),
+                        |s| atlas.sprites.get(s),
                     ) else {
                         break;
                     };
@@ -430,7 +441,6 @@ impl Game<'_> {
                 if rects.is_empty() {
                     continue;
                 }
-                let pixels = pixels_cell.get_or_init(|| self.gui.atlas.pixels());
                 // One allocation holds every layer's pixels: the piece's
                 // textures borrow slices of it.
                 let mut buffer =

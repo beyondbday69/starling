@@ -35,6 +35,9 @@ pub(in crate::game) struct Placement {
     pub hand: bool,
     /// The pose is the GUI's flat one.
     pub gui: bool,
+    /// The draw's seed (`LayerRenderState.seed`), which tells one entity's or
+    /// one slot's copy of an item from another's in the effect caches.
+    pub seed: i32,
 }
 
 impl Placement {
@@ -44,7 +47,14 @@ impl Placement {
             on_body: where_ == Where::ThirdPerson,
             hand: matches!(where_, Where::FirstPerson | Where::ThirdPerson),
             gui: where_ == Where::Gui,
+            seed: 0,
         }
+    }
+
+    /// The same place, drawn with `seed` (`ItemHook.Draw.seed`).
+    pub fn with_seed(mut self, seed: i32) -> Self {
+        self.seed = seed;
+        self
     }
 }
 
