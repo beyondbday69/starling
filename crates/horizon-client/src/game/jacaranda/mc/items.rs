@@ -21,7 +21,7 @@ use super::super::{
     },
     geometry::{
         AtlasKind, Faces, ItemFoil, PackOutlines, QuadCapture, QuadMaterial, QuadSet, QuadSheet,
-        RgbaImage, Silhouettes, SpriteId, SpritePixels, SpriteSource,
+        RestyledQuads, RgbaImage, Silhouettes, SpriteId, SpritePixels, SpriteSource,
     },
     stack_facts::StackFacts,
 };

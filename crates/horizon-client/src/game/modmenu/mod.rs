@@ -707,8 +707,8 @@ pub fn char_typed<H: Host>(host: &H, id: &str, c: char) -> bool {
 }
 
 /// Options > Mods lists Mod Menu too.
-pub fn listed(mods: &mut Vec<crate::game::starling::native_compat::NativeMod>) {
-    mods.push(crate::game::starling::native_compat::NativeMod {
+pub fn listed(mods: &mut Vec<crate::starling_mod_api::NativeMod>) {
+    mods.push(crate::starling_mod_api::NativeMod {
         id: ID.into(),
         title: format!("Mod Menu {VERSION}"),
         description: DESCRIPTION.into(),

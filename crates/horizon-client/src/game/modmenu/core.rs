@@ -163,7 +163,7 @@ pub mod config {
     use std::collections::BTreeSet;
     use std::path::Path;
 
-    use crate::game::modmenu_core::info::ModInfo;
+    use super::info::ModInfo;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "snake_case")]
@@ -381,8 +381,8 @@ pub mod config {
 #[allow(dead_code, clippy::all)]
 pub mod search {
 
-    use crate::game::modmenu_core::config::ModMenuConfig;
-    use crate::game::modmenu_core::info::{Badge, ModInfo};
+    use super::config::ModMenuConfig;
+    use super::info::{Badge, ModInfo};
 
     /// The words the search also matches a badge or state by (`modmenu.searchTerms.*`), in the
     /// player's language.
@@ -482,9 +482,9 @@ pub mod list {
 
     use std::collections::{BTreeMap, BTreeSet};
 
-    use crate::game::modmenu_core::config::{ModMenuConfig, Sorting};
-    use crate::game::modmenu_core::info::ModInfo;
-    use crate::game::modmenu_core::search::{SearchTerms, search};
+    use super::config::{ModMenuConfig, Sorting};
+    use super::info::ModInfo;
+    use super::search::{SearchTerms, search};
 
     /// One row of the list.
     #[derive(Clone, Debug, PartialEq, Eq)]
