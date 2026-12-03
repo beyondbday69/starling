@@ -5,11 +5,13 @@
 // against a fake in the tests of the port. The game gets a Mods button on the title and
 // the pause screen; it opens a list of the installed mods over them, with search, sorting,
 // the library filter, parents and a details pane.
-use crate::game::modmenu_core::config::{LibraryVisibility, ModMenuConfig, TitleButtonStyle};
-use crate::game::modmenu_core::info::{Badge, ModInfo, Source, split_title, summary_of};
-use crate::game::modmenu_core::layout::{Layout, Rect, reveal};
-use crate::game::modmenu_core::list::{Catalog, Row, rows};
-use crate::game::modmenu_core::search::SearchTerms;
+mod core;
+
+use self::core::config::{LibraryVisibility, ModMenuConfig, TitleButtonStyle};
+use self::core::info::{Badge, ModInfo, Source, split_title, summary_of};
+use self::core::layout::{Layout, Rect, reveal};
+use self::core::list::{Catalog, Row, rows};
+use self::core::search::SearchTerms;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
