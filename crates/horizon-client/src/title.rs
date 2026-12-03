@@ -110,6 +110,9 @@ fn recover_issues(dir: &Path) -> [Option<crate::save::DatIssue>; 2] {
 /// `LogoRenderer.extractRenderState`: the logo's top 44 of 64 rows, then the
 /// edition banner's top 14 of 16 rows overlapping its bottom by 7.
 fn draw_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
+    if crate::ui::easegui::draw_logo(batch, atlas, w) {
+        return;
+    }
     batch.sprite_region(
         atlas,
         "gui/title/minecraft",

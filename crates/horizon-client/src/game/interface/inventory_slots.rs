@@ -424,6 +424,11 @@ impl Game<'_> {
         if self.draw_station(batch) {
             return;
         }
+        crate::ui::easegui::begin_container(
+            batch.vertices.len(),
+            "survival_inventory",
+            (batch.width, batch.height),
+        );
         let (ox, oy) = self.inventory_origin(batch);
         {
             let atlas = &self.gui.atlas;
@@ -608,6 +613,8 @@ impl Game<'_> {
         if let Some(tooltip) = browser_tip {
             self.draw_mod_browser_tooltip(batch, tooltip);
         }
+        let size = (batch.width, batch.height);
+        crate::ui::easegui::end_container(&mut batch.vertices, size);
     }
 }
 

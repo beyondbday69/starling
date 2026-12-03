@@ -66,6 +66,85 @@ bindings = [
   { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
 ]
 
+# The title screen (home): its buttons are drawn in a loop inside draw_with_items, so
+# each one is opened before the loop's `widgets::record` and closed by the next one or
+# by the end of the function. The logo has its own function.
+[[injection]]
+id = "title-button"
+kind = "BEFORE_CALL"
+target = "horizon_client::title::Title::draw_with_items"
+selector = "crate::widgets::record"
+ordinal = 1
+helper = "title_button.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+  { name = "x", ty = "f32", value = "b.x" },
+  { name = "y", ty = "f32", value = "b.y" },
+  { name = "bw", ty = "f32", value = "b.w" },
+  { name = "w", ty = "f32", value = "w" },
+  { name = "h", ty = "f32", value = "h" },
+]
+
+[[injection]]
+id = "title-close"
+kind = "RETURN"
+target = "horizon_client::title::Title::draw_with_items"
+helper = "title_close.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+]
+
+# draw_logo draws the sprite whole, so the injection draws it again in letters (cut from
+# the same sprite) and cancels the original.
+[[injection]]
+id = "logo"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::title::draw_logo"
+helper = "logo.rs"
+bindings = [
+  { name = "atlas", ty = "&crate::hud::HudAtlas", value = "atlas" },
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+  { name = "w", ty = "f32", value = "w" },
+]
+
+# Inventory screens: the panel eases in; the full-screen dim stays put.
+[[injection]]
+id = "inventory-begin"
+kind = "HEAD"
+target = "horizon_client::game::Game<'_>::draw_inventory"
+helper = "container.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+]
+
+[[injection]]
+id = "inventory-end"
+kind = "RETURN"
+target = "horizon_client::game::Game<'_>::draw_inventory"
+helper = "container_end.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+]
+
+[[injection]]
+id = "creative-begin"
+kind = "HEAD"
+target = "horizon_client::game::Game<'_>::draw_creative"
+helper = "creative.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+]
+
+[[injection]]
+id = "creative-end"
+kind = "RETURN"
+target = "horizon_client::game::Game<'_>::draw_creative"
+helper = "container_end.rs"
+bindings = [
+  { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *batch" },
+]
+
 # Hook point: the row in Options > Mods.
 [[injection]]
 id = "list"

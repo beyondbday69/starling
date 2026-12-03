@@ -791,6 +791,7 @@ impl Title {
         // The hovered button's `Tooltip`, drawn once the widgets are.
         let mut button_tooltip = None;
         for b in self.buttons(w, h) {
+            crate::ui::easegui::begin_pending(&mut batch.vertices, [b.x, b.y, b.w, 20.0], (w, h));
             crate::widgets::record(&b.label, [b.x, b.y, b.w, 20.0], b.enabled);
             // Realms' icon buttons have no label to record.
             if b.enabled && b.label.trim().is_empty() {
@@ -852,6 +853,7 @@ impl Title {
                 );
             }
         }
+        crate::ui::easegui::close_pending(&mut batch.vertices);
         // RealmsHeader's notification badges sit on their buttons, so they draw after.
         if let Mode::Realms(screen) = &self.mode {
             screen.draw_header_badges(atlas, batch, w);

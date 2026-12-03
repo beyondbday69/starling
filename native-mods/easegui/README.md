@@ -8,7 +8,8 @@ Rust port of [EaseGUI](https://github.com/Weyne1/EaseGUI) by Weyne1 (LGPL-3.0) f
 - `assets/easegui/` – lang files and title-logo textures from the original.
 
 ## Status
-- Done: engine; bundle animating every button and slider (HEAD/RETURN on `ui::button_as` and `ui::slider_ext`, vertex transform: offset, scale about pivot, alpha); Options > Mods row.
+- Done: engine; bundle animating buttons and sliders (HEAD/RETURN on `ui::button_as`, `ui::slider_ext`), the title screen (home) buttons (BEFORE_CALL on the button loop in `Title::draw_with_items`, ordinal 1), and the title logo drawn letter by letter (M I N E C R A F T cascade, cut from the game's own logo sprite) with the edition banner; Options > Mods row.
+- Inventory and creative screens (`Game::draw_inventory`, `draw_creative`): the panel eases in, the full-screen dim stays. Item icons that Starling draws outside the HUD batch (if any) will not move with it.
 - Compile-checked only against stubs of `HudBatch`. NOT built against Starling or run in game: no mixin tool here. Starling renaming `button_as`/`slider_ext`/`HudBatch` breaks the build.
 - Not yet ported: list/container/background/title-logo/splash application in the bundle (the engine has them), per-screen ids (all screens use global profiles), the in-game config screen, ConfigMigrator.
 - Set `mixins` in `horizon-native.json` to your Starling commit.

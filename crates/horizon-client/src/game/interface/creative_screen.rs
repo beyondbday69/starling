@@ -164,6 +164,11 @@ impl Game<'_> {
     pub(super) fn draw_creative(&mut self, batch: &mut HudBatch) {
         // CreativeModeInventoryScreen: `CommonComponents.EMPTY` for a title.
         screen_info::begin_container("creative");
+        crate::ui::easegui::begin_container(
+            batch.vertices.len(),
+            "creative_inventory",
+            (batch.width, batch.height),
+        );
         if !self.bedrock_held {
             self.bedrock_side(self.cursor.0, batch.width);
         }
@@ -172,6 +177,8 @@ impl Game<'_> {
             self.draw_creative_window(batch, false);
             self.draw_carried(batch);
             self.draw_creative_tooltips(batch);
+            let size = (batch.width, batch.height);
+            crate::ui::easegui::end_container(&mut batch.vertices, size);
             return;
         }
         // Bedrock Inventory: both windows, the one worked with last, so its tooltip is on top.
@@ -183,6 +190,8 @@ impl Game<'_> {
         self.draw_creative_window(batch, on_panel);
         self.draw_carried(batch);
         self.draw_creative_tooltips(batch);
+        let size = (batch.width, batch.height);
+        crate::ui::easegui::end_container(&mut batch.vertices, size);
     }
     /// One creative window: the item tab's or, with `panel`, Bedrock Inventory's inventory, which
     /// has no tabs of its own.
