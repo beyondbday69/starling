@@ -8,8 +8,8 @@ use crate::{
 use horizon_assets::resource_source::ResourceSource;
 use std::{collections::HashMap, sync::RwLock, time::Instant};
 
-pub(crate) mod easegui;
-pub(crate) mod easegui_core;
+pub mod easegui;
+pub mod easegui_core;
 
 /// `GuiSpriteScaling.NineSlice`: the sprite's size in GUI pixels, whatever
 /// its texture's resolution, its borders (left, top, right, bottom) in the
