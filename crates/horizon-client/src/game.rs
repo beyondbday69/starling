@@ -8971,15 +8971,21 @@ impl Game<'_> {
             .jacaranda_batch
             .as_ref()
             .map(std::cell::RefCell::borrow);
-        let jacaranda_image_set = self
+        if let Some(mut images) = self
             .jacaranda_images
             .as_ref()
-            .map(std::cell::RefCell::borrow_mut);
-        if let Some(mut images) = jacaranda_image_set {
+            .map(std::cell::RefCell::borrow_mut)
+        {
             // After this frame's item draws: a silhouette cell a draw captured
             // is in the atlas the renderer uploads before that same frame draws.
             let dir = jacaranda::config_dir();
             jacaranda::mc::state::Jacaranda::with(&dir, |state| state.sync_images(&mut *images));
+        }
+        let jacaranda_image_set = self
+            .jacaranda_images
+            .as_ref()
+            .map(std::cell::RefCell::borrow);
+        if let Some(images) = &jacaranda_image_set {
             images.collect(&mut jacaranda_images);
         }
         let jacaranda = horizon_client::gfx::jacaranda::Frame {
