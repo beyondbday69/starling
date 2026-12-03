@@ -454,7 +454,7 @@ pub fn centered_text(
         batch.vertices.len(),
         easegui_core::category::WidgetCategory::Text,
         [x, y, w, 9.0],
-        (batch.width / batch.scale, batch.height / batch.scale),
+        (batch.width, batch.height),
     );
     let text = text.resolved();
     let width = atlas.font.width_text(&text);
@@ -605,7 +605,7 @@ pub fn menu_tab_label(
         batch.vertices.len(),
         easegui_core::category::WidgetCategory::Text,
         [x, y, width, height],
-        (batch.width / batch.scale, batch.height / batch.scale),
+        (batch.width, batch.height),
     );
     let top = y + if selected { 0.0 } else { 3.0 };
     let bottom = y + height;
@@ -755,7 +755,7 @@ fn button_with_room(
         batch.vertices.len(),
         easegui_core::category::WidgetCategory::ButtonLike,
         [x, y, w, h],
-        (batch.width / batch.scale, batch.height / batch.scale),
+        (batch.width, batch.height),
     );
     let plain = label.plain();
     crate::widgets::record(&plain, [x, y, w, h], active);
@@ -833,7 +833,7 @@ pub fn slider_ext(
         batch.vertices.len(),
         easegui_core::category::WidgetCategory::ButtonLike,
         [x, y, w, 20.0],
-        (batch.width / batch.scale, batch.height / batch.scale),
+        (batch.width, batch.height),
     );
     let kind = crate::widgets::Kind::Slider {
         value,
@@ -991,7 +991,7 @@ pub fn list_background(
     } else {
         "gui/menu_list_background"
     };
-    let screen = (batch.width / batch.scale, batch.height / batch.scale);
+    let screen = (batch.width, batch.height);
     easegui::begin(
         batch.vertices.len(),
         easegui_core::category::WidgetCategory::Scrollable,
@@ -1129,7 +1129,7 @@ pub fn scrollbar_sprites(
         batch.vertices.len(),
         easegui_core::category::WidgetCategory::Scrollable,
         [x, top, 6.0, height],
-        (batch.width / batch.scale, batch.height / batch.scale),
+        (batch.width, batch.height),
     );
     nine_slice(
         batch,
@@ -1939,7 +1939,7 @@ impl EditBox {
             batch.vertices.len(),
             easegui_core::category::WidgetCategory::ButtonLike,
             [self.x, self.y, self.width, self.height],
-            (batch.width / batch.scale, batch.height / batch.scale),
+            (batch.width, batch.height),
         );
         self.draw_skinned_caret(batch, atlas, format, caret, None);
         easegui::end(&mut batch.vertices);
@@ -1957,7 +1957,7 @@ impl EditBox {
             batch.vertices.len(),
             easegui_core::category::WidgetCategory::ButtonLike,
             [self.x, self.y, self.width, self.height],
-            (batch.width / batch.scale, batch.height / batch.scale),
+            (batch.width, batch.height),
         );
         self.draw_skinned_caret(batch, atlas, format, caret, skin);
         easegui::end(&mut batch.vertices);

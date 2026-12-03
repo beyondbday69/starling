@@ -7,11 +7,11 @@
 //
 // Ported from EaseGUI by Weyne1 (LGPL-3.0); the animation maths is in `easegui_core`.
 use crate::ui::easegui_core::{
-    animator::{begin_widget, WidgetContext},
+    animator::{WidgetContext, begin_widget},
     category::WidgetCategory,
     config::EaseGuiConfig,
     state::{ScreenTracker, WidgetKey, WidgetStates},
-    transform::{scale_alpha_abgr, Rect, Transform},
+    transform::{Rect, Transform, scale_alpha_abgr},
 };
 use std::cell::RefCell;
 use std::time::Instant;
@@ -26,6 +26,7 @@ struct Runtime {
     states: WidgetStates,
     epoch: Instant,
     last_frame_ms: i64,
+    last_vertex_count: usize,
     /// Open draws: where the widget's vertices start and the transform to apply.
     stack: Vec<(usize, Option<Transform>)>,
     /// The title screen's button being drawn: its loop has no function to wrap, so
@@ -52,6 +53,7 @@ impl Runtime {
             states: WidgetStates::default(),
             epoch: Instant::now(),
             last_frame_ms: -1,
+            last_vertex_count: 0,
             stack: Vec::new(),
             pending: None,
             last_logo_ms: -1,
@@ -72,16 +74,20 @@ fn with<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
 pub fn begin(vertex_count: usize, kind: WidgetCategory, rect: [f32; 4], screen: (f32, f32)) {
     with(|rt| {
         let now = rt.epoch.elapsed().as_millis() as i64;
-        // A new frame is the first widget more than a millisecond after the last one.
-        if now > rt.last_frame_ms + 1 {
-            rt.tracker
-                .increment_frame(screen.0 as i32, screen.1 as i32);
+        // A new frame starts when the HUD batch resets (smaller vertex count) or
+        // after an idle gap, never mid-frame if drawing widgets takes > 1 ms.
+        if rt.last_frame_ms < 0
+            || vertex_count < rt.last_vertex_count
+            || now > rt.last_frame_ms + 500
+        {
+            rt.tracker.increment_frame(screen.0 as i32, screen.1 as i32);
             if rt.tracker.frame_id() % 600 == 0 {
                 let frame = rt.tracker.frame_id();
                 rt.states.prune(frame, 120);
             }
         }
         rt.last_frame_ms = now;
+        rt.last_vertex_count = vertex_count;
         let key = WidgetKey {
             screen: 0,
             x: rect[0] as i32,
@@ -106,7 +112,10 @@ pub fn begin(vertex_count: usize, kind: WidgetCategory, rect: [f32; 4], screen: 
 
 /// RETURN of a widget draw: apply the transform to what it drew.
 pub fn end(vertices: &mut [crate::hud::HudVertex]) {
-    let Some((start, t)) = with(|rt| rt.stack.pop()) else {
+    let Some((start, t)) = with(|rt| {
+        rt.last_vertex_count = rt.last_vertex_count.max(vertices.len());
+        rt.stack.pop()
+    }) else {
         return;
     };
     let Some(t) = t else { return };
@@ -131,7 +140,10 @@ fn apply(t: Transform, vertices: &mut [crate::hud::HudVertex], start: usize) {
 
 /// Close the title button drawn last, if any.
 pub fn close_pending(vertices: &mut [crate::hud::HudVertex]) {
-    if let Some((start, Some(t))) = with(|rt| rt.pending.take()) {
+    if let Some((start, Some(t))) = with(|rt| {
+        rt.last_vertex_count = rt.last_vertex_count.max(vertices.len());
+        rt.pending.take()
+    }) {
         apply(t, vertices, start);
     }
 }
@@ -147,19 +159,20 @@ pub fn begin_pending(vertices: &mut [crate::hud::HudVertex], rect: [f32; 4], scr
 /// Where each letter of the logo ends in the 256-wide sprite, M I N E C R A F T left to
 /// right. The letters overlap by a few pixels, so the cuts sit in the middle of each
 /// overlap (worked out from the Java mod's per-letter textures).
-const LETTER_CUTS: [f32; 10] = [0.0, 48.0, 61.0, 91.0, 117.0, 144.0, 171.0, 199.0, 225.0, 256.0];
+const LETTER_CUTS: [f32; 10] = [
+    0.0, 48.0, 61.0, 91.0, 117.0, 144.0, 171.0, 199.0, 225.0, 256.0,
+];
 
 const LOGO_SPRITE: &str = "gui/title/minecraft";
 
 /// `LogoAnimator.render`: draws the title logo and edition banner with their animations.
 /// Returns false when the logo is not animated, so the game draws it as it does.
 pub fn draw_logo(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas, w: f32) -> bool {
-    use crate::ui::easegui_core::animator::{
-        edition_elapsed, logo_cascade_delay, logo_settings,
-    };
-    let (Some(logo_rect), Some(edition_rect)) =
-        (atlas.sprites.get(LOGO_SPRITE).copied(), atlas.sprites.get(crate::title_edition::SPRITE).copied())
-    else {
+    use crate::ui::easegui_core::animator::{edition_elapsed, logo_cascade_delay, logo_settings};
+    let (Some(logo_rect), Some(edition_rect)) = (
+        atlas.sprites.get(LOGO_SPRITE).copied(),
+        atlas.sprites.get(crate::title_edition::SPRITE).copied(),
+    ) else {
         return false;
     };
     with(|rt| {
@@ -168,7 +181,7 @@ pub fn draw_logo(batch: &mut crate::hud::HudBatch, atlas: &crate::hud::HudAtlas,
             return false;
         };
         // The title came back after other screens: the animation starts again.
-        if rt.last_logo_ms < 0 || now - rt.last_logo_ms > 250 {
+        if rt.last_logo_ms < 0 || now - rt.last_logo_ms > 500 {
             rt.tracker.on_screen_opened(false, false);
         }
         rt.last_logo_ms = now;
@@ -231,7 +244,7 @@ pub fn begin_container(vertex_count: usize, screen_id: &str, size: (f32, f32)) {
     with(|rt| {
         let now = rt.epoch.elapsed().as_millis() as i64;
         // Not drawn for a moment: the screen was closed, so it opens again.
-        if rt.last_container_ms < 0 || now - rt.last_container_ms > 250 {
+        if rt.last_container_ms < 0 || now - rt.last_container_ms > 500 {
             rt.tracker.on_screen_opened(false, true);
         }
         rt.last_container_ms = now;
@@ -244,7 +257,10 @@ pub fn begin_container(vertex_count: usize, screen_id: &str, size: (f32, f32)) {
 /// RETURN of an inventory screen's draw. The dimming fill over the whole screen that
 /// opens the draw stays where it is.
 pub fn end_container(vertices: &mut [crate::hud::HudVertex], size: (f32, f32)) {
-    let Some((mut start, t)) = with(|rt| rt.stack.pop()) else {
+    let Some((mut start, t)) = with(|rt| {
+        rt.last_vertex_count = rt.last_vertex_count.max(vertices.len());
+        rt.stack.pop()
+    }) else {
         return;
     };
     let Some(t) = t else { return };
