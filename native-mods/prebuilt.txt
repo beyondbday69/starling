@@ -14,6 +14,7 @@ distant_horizons
 sodium
 sound_physics_remastered
 easegui
+modmenu
 wrench holdmyitems
 wrench holdmyitems zoom elytratrails livingmotion
 wrench holdmyitems zoom elytratrails livingmotion cinematic_interactions

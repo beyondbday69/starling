@@ -376,6 +376,9 @@ impl Game<'_> {
                 keys: Vec::new(),
             });
         }
+        if !mods.iter().any(|m| m.id == "modmenu") {
+            crate::game::modmenu::listed(mods);
+        }
         if !mods.iter().any(|m| m.id == "fallingtrees") {
             mods.push(Self::fallingtrees_mod_entry());
         }

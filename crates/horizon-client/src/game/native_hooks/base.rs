@@ -1215,6 +1215,13 @@ impl Game<'_> {
         draw: &mut HudBatch,
         screen: &ScreenView<'_>,
     ) {
+        crate::game::modmenu::render_post(
+            self,
+            draw,
+            screen.id,
+            [screen.rect[2], screen.rect[3]],
+            screen.mouse,
+        );
         self.fire_screen_render_post(draw, screen);
     }
     /// A mouse button went down over the open screen
@@ -1244,6 +1251,16 @@ impl Game<'_> {
         modifiers: u32,
         canceled: &mut bool,
     ) {
+        if crate::game::modmenu::mouse_pressed(
+            self,
+            screen.id,
+            [screen.rect[2], screen.rect[3]],
+            screen.mouse,
+            button,
+        ) {
+            *canceled = true;
+            return;
+        }
         self.fire_screen_mouse_button_pressed_pre(screen, button, modifiers, canceled);
     }
     /// A mouse button went up over the open screen
@@ -1311,6 +1328,15 @@ impl Game<'_> {
         modifiers: u32,
         canceled: &mut bool,
     ) {
+        if crate::game::modmenu::scrolled(
+            self,
+            screen.id,
+            [screen.rect[2], screen.rect[3]],
+            scroll[1],
+        ) {
+            *canceled = true;
+            return;
+        }
         self.fire_screen_mouse_scrolled_pre(screen, scroll, modifiers, canceled);
     }
     /// A key went down over the open screen (`ScreenEvent.KeyPressed.Pre`,
@@ -1343,6 +1369,11 @@ impl Game<'_> {
         modifiers: u32,
         canceled: &mut bool,
     ) {
+        if crate::game::modmenu::key_pressed(self, screen.id, [screen.rect[2], screen.rect[3]], key)
+        {
+            *canceled = true;
+            return;
+        }
         self.fire_screen_key_pressed_pre(screen, key, repeat, modifiers, canceled);
     }
     /// Before an open screen handles a named key's release (same screen gate as key presses).
@@ -1398,6 +1429,10 @@ impl Game<'_> {
         field: &mut Option<mod_api::client::widgets::TextEdit>,
         canceled: &mut bool,
     ) {
+        if crate::game::modmenu::char_typed(self, screen.id, c) {
+            *canceled = true;
+            return;
+        }
         self.fire_screen_char_typed_pre(screen, c, modifiers, field, canceled);
     }
     /// A left or right (`right`) press at `at` (GUI pixels from the screen's

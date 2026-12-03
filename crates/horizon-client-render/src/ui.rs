@@ -450,6 +450,12 @@ pub fn centered_text(
     w: f32,
     color: u32,
 ) {
+    easegui::begin(
+        batch.vertices.len(),
+        easegui_core::category::WidgetCategory::Text,
+        [x, y, w, 9.0],
+        (batch.width / batch.scale, batch.height / batch.scale),
+    );
     let text = text.resolved();
     let width = atlas.font.width_text(&text);
     if width <= w {
@@ -468,6 +474,7 @@ pub fn centered_text(
         }
         batch.text_styled(atlas, &shown, x + 1.0, y, color, true);
     }
+    easegui::end(&mut batch.vertices);
 }
 /// `ActiveTextCollector.defaultScrollingHelper`'s slide: a label `overflow`
 /// pixels too wide moves from its end back to its start and out again, one
@@ -594,6 +601,12 @@ pub fn menu_tab_label(
     active: bool,
     now_ms: i64,
 ) {
+    easegui::begin(
+        batch.vertices.len(),
+        easegui_core::category::WidgetCategory::Text,
+        [x, y, width, height],
+        (batch.width / batch.scale, batch.height / batch.scale),
+    );
     let top = y + if selected { 0.0 } else { 3.0 };
     let bottom = y + height;
     scrolling_text_at(
@@ -609,6 +622,7 @@ pub fn menu_tab_label(
         now_ms,
         if active { u32::MAX } else { 0xFFA0_A0A0 },
     );
+    easegui::end(&mut batch.vertices);
 }
 
 /// Button (AbstractButton): nine-slice sprite plus the centred label.
@@ -676,12 +690,6 @@ pub fn button_as(
     hover: bool,
     narration: impl FnOnce([f32; 4]) -> crate::widgets::Narratable,
 ) {
-    easegui::begin(
-        batch.vertices.len(),
-        easegui_core::category::WidgetCategory::ButtonLike,
-        [x, y, w, h],
-        (batch.width / batch.scale, batch.height / batch.scale),
-    );
     button_with_room(
         batch,
         atlas,
@@ -693,7 +701,6 @@ pub fn button_as(
         0.0,
         narration,
     );
-    easegui::end(&mut batch.vertices);
 }
 /// An options button whose focus highlights it without changing the mouse cursor.
 /// `AbstractWidget.handleCursor` tests hover, not `isHoveredOrFocused`.
@@ -744,6 +751,12 @@ fn button_with_room(
     room: f32,
     narration: impl FnOnce([f32; 4]) -> crate::widgets::Narratable,
 ) {
+    easegui::begin(
+        batch.vertices.len(),
+        easegui_core::category::WidgetCategory::ButtonLike,
+        [x, y, w, h],
+        (batch.width / batch.scale, batch.height / batch.scale),
+    );
     let plain = label.plain();
     crate::widgets::record(&plain, [x, y, w, h], active);
     // An icon button has no label to record, and A presses it all the same.
@@ -780,6 +793,7 @@ fn button_with_room(
         crate::hud_overlays::now_ms(),
         color,
     );
+    easegui::end(&mut batch.vertices);
 }
 /// AbstractSliderButton: track, 8px handle at `value` (0..1) and the label.
 pub fn slider(
@@ -977,6 +991,13 @@ pub fn list_background(
     } else {
         "gui/menu_list_background"
     };
+    let screen = (batch.width / batch.scale, batch.height / batch.scale);
+    easegui::begin(
+        batch.vertices.len(),
+        easegui_core::category::WidgetCategory::Scrollable,
+        [0.0, top, screen.0, bottom - top],
+        screen,
+    );
     tiled(
         batch,
         atlas,
@@ -988,6 +1009,7 @@ pub fn list_background(
         32.0,
         u32::MAX,
     );
+    easegui::end(&mut batch.vertices);
 }
 /// The visible scrollbar thumb, shared by painting and pointer input.
 pub(crate) fn scrollbar_thumb(
@@ -1103,6 +1125,12 @@ pub fn scrollbar_sprites(
         return;
     };
     let height = bottom - top;
+    easegui::begin(
+        batch.vertices.len(),
+        easegui_core::category::WidgetCategory::Scrollable,
+        [x, top, 6.0, height],
+        (batch.width / batch.scale, batch.height / batch.scale),
+    );
     nine_slice(
         batch,
         atlas,
@@ -1123,6 +1151,7 @@ pub fn scrollbar_sprites(
         bar,
         u32::MAX,
     );
+    easegui::end(&mut batch.vertices);
 }
 
 /// Screen tooltip (DefaultTooltipPositioner + TooltipRenderUtil): the
@@ -1906,7 +1935,14 @@ impl EditBox {
         format: Option<&Text>,
         caret: bool,
     ) {
+        easegui::begin(
+            batch.vertices.len(),
+            easegui_core::category::WidgetCategory::ButtonLike,
+            [self.x, self.y, self.width, self.height],
+            (batch.width / batch.scale, batch.height / batch.scale),
+        );
         self.draw_skinned_caret(batch, atlas, format, caret, None);
+        easegui::end(&mut batch.vertices);
     }
     /// Draw with a custom nine-slice background and the field's own caret blink.
     pub fn draw_with_skin(
@@ -1917,7 +1953,14 @@ impl EditBox {
         skin: Option<&str>,
     ) {
         let caret = self.cursor_visible();
+        easegui::begin(
+            batch.vertices.len(),
+            easegui_core::category::WidgetCategory::ButtonLike,
+            [self.x, self.y, self.width, self.height],
+            (batch.width / batch.scale, batch.height / batch.scale),
+        );
         self.draw_skinned_caret(batch, atlas, format, caret, skin);
+        easegui::end(&mut batch.vertices);
     }
     fn draw_skinned_caret(
         &mut self,
