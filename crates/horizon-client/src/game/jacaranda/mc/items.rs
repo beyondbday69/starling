@@ -20,8 +20,8 @@ use super::super::{
         particle::{EmissionFrame, OPAQUE_MASK, ToWorld},
     },
     geometry::{
-        AtlasKind, ItemFoil, QuadCapture, QuadMaterial, QuadSet, QuadSheet, RestyledQuads,
-        RgbaImage, SpriteId, SpritePixels, SpriteSource,
+        AtlasKind, Faces, ItemFoil, PackOutlines, QuadCapture, QuadMaterial, QuadSet, QuadSheet,
+        RgbaImage, Silhouettes, SpriteId, SpritePixels, SpriteSource,
     },
     stack_facts::StackFacts,
 };
@@ -173,13 +173,26 @@ impl Captured {
 }
 
 impl QuadSets {
-    /// Whether `state`'s capture at `revision` is already built: only a miss
-    /// reads the atlas's pixels, so the caller can let them go when nothing
-    /// needs them.
-    pub fn contains(&self, item: &Arc<str>, state: &ItemRenderState, revision: u64) -> bool {
-        self.entries
-            .get(item)
-            .is_some_and(|entries| entries.iter().any(|entry| entry.matches(state, revision)))
+    /// Fast path when `state`'s capture and `Faces` are already valid for
+    /// `silhouettes`'s current generation, avoiding atlas decompression and
+    /// sprite registration altogether.
+    pub fn cached(
+        &mut self,
+        item: &Arc<str>,
+        state: &ItemRenderState,
+        revision: u64,
+        silhouettes: &Silhouettes,
+    ) -> Option<(&Faces, PackOutlines)> {
+        self.access += 1;
+        let used = self.access;
+        let entries = self.entries.get_mut(item)?;
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.matches(state, revision))?;
+        let outlines = entry.set.outlines;
+        let faces = entry.set.cached_faces(silhouettes)?;
+        entry.used = used;
+        Some((faces, outlines))
     }
 
     /// The capture of `state` at `revision`, building it (and reading the
@@ -303,39 +316,41 @@ impl Game<'_> {
                 return false;
             };
             let atlas = &self.gui.atlas;
-            // The atlas's pixels, decompressed once per revision rather than
-            // once per draw: `HudAtlas::pixels` runs lz4 over the whole atlas.
-            let stale = j
-                .atlas_pixels
-                .as_ref()
-                .is_none_or(|(revision, _)| *revision != atlas.revision);
-            if stale {
-                j.atlas_pixels = Some((atlas.revision, atlas.pixels().into_owned()));
-            }
-            // Only a capture or a fresh silhouette cell reads the pixels: an
-            // all-cached frame must not keep a wide pack's atlas copy alive.
-            if stale || !j.quads.contains(&stack.item, state, atlas.revision) {
-                j.atlas_pixels_used = true;
-            }
-            let base = j
-                .atlas_pixels
-                .as_ref()
-                .map_or(&[][..], |(_, pixels)| &pixels[..]);
-            let mut source = NamedSprites::new(atlas, base);
-            source.register(state);
-            let Some(mut set) = j.quads.of(&stack.item, state, atlas.revision, &source) else {
-                return false;
-            };
-            // The item's silhouette in the mask atlas and the shape the effects
-            // grow from, as the reference's `set.faces()`.
-            let mut mesh = crate::game::jacaranda::core::fx::Mesh::default();
-            let faces = match set.faces(&mut j.silhouettes, &source) {
-                Some(faces) => {
-                    mesh.copy_from(&faces.prepared);
-                    faces.prepared.count()
+            let (mut mesh, outlines) = if let Some((faces, outlines)) =
+                j.quads
+                    .cached(&stack.item, state, atlas.revision, &j.silhouettes)
+            {
+                let mut mesh = crate::game::jacaranda::core::fx::Mesh::default();
+                mesh.copy_from(&faces.prepared);
+                (mesh, outlines)
+            } else {
+                // Decompress the atlas only on a capture or silhouette miss:
+                // `HudAtlas::pixels` runs lz4 over the whole atlas.
+                if j.atlas_pixels
+                    .as_ref()
+                    .is_none_or(|(revision, _)| *revision != atlas.revision)
+                {
+                    j.atlas_pixels = Some((atlas.revision, atlas.pixels().into_owned()));
                 }
-                None => return false,
+                j.atlas_pixels_used = true;
+                let base = j
+                    .atlas_pixels
+                    .as_ref()
+                    .map_or(&[][..], |(_, pixels)| &pixels[..]);
+                let mut source = NamedSprites::new(atlas, base);
+                source.register(state);
+                let Some(set) = j.quads.of(&stack.item, state, atlas.revision, &source) else {
+                    return false;
+                };
+                let outlines = set.outlines;
+                let mut mesh = crate::game::jacaranda::core::fx::Mesh::default();
+                match set.faces(&mut j.silhouettes, &source) {
+                    Some(faces) => mesh.copy_from(&faces.prepared),
+                    None => return false,
+                }
+                (mesh, outlines)
             };
+            let faces = mesh.count();
             let foil = foil_of(state);
             // `LayerRenderState.submit` draws a layer under `pose * itemTransform`,
             // which is the pose the reference hands its effect hooks
@@ -355,7 +370,6 @@ impl Game<'_> {
             }
             let mut batch = batch_cell.borrow_mut();
             let mut images = images_cell.borrow_mut();
-            let options = item_hook::options(place, foil, false, true, true);
             let contexts = j.config.contexts.clone();
             let mut frame = j.frame.clone();
             frame.reset();
@@ -405,11 +419,7 @@ impl Game<'_> {
                     glint.as_ref(),
                     glint_image,
                 );
-                let layers = item_hook::layers(&mut set, &look, &contexts, options);
-                // Starling already submits the item's own body and vanilla glint;
-                // Jacaranda only emits its outline, glow, halo, glyph, shimmer,
-                // trail and light passes over it.
-                let _ = (foil, layers);
+                let _ = (foil, place.gui);
             }
             // This draw's frame: its eye, its silhouette mask and the effects
             // its place allows, as `ItemHook.effects` builds them.
@@ -421,7 +431,7 @@ impl Game<'_> {
                     &contexts,
                     &j.config.performance,
                     place,
-                    set.outlines,
+                    outlines,
                     model,
                     mask,
                     centre,
@@ -444,15 +454,13 @@ impl Game<'_> {
                     images: &mut images,
                     source: None,
                 };
-                item_hook::effects(
-                    &mut set,
+                item_hook::effects_on_mesh(
+                    &mut mesh,
                     &look,
                     &frame,
                     &mut j.fx,
                     &mut j.cache,
-                    &mut j.silhouettes,
                     epoch,
-                    &source,
                     &mut sink,
                 );
             }

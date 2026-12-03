@@ -453,6 +453,21 @@ impl QuadSet {
         }
         Some(&self.faces)
     }
+
+    /// The prepared mesh when already valid for `atlas`'s current generation
+    /// and none of the model's shape sprites are animated.
+    pub fn cached_faces(&self, atlas: &Silhouettes) -> Option<&Faces> {
+        if self.faces_token == Some(atlas.token())
+            && !self
+                .shape_sprites
+                .iter()
+                .any(|&index| self.sprites[index].animated)
+        {
+            Some(&self.faces)
+        } else {
+            None
+        }
+    }
 }
 
 fn bounds(mut points: impl Iterator<Item = [f32; 3]>) -> Option<[[f32; 3]; 2]> {

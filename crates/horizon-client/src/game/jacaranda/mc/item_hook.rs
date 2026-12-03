@@ -127,29 +127,8 @@ pub(in crate::game) fn layers<'a>(
     }
 }
 
-/// The style's effects for one draw, riding on the captured model
-/// (`ItemHook.endState`/`drawEffects`), retained by item identity.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::game) fn effects(
-    set: &mut QuadSet,
-    style: &Arc<Style>,
-    frame: &FxFrame,
-    fx: &mut ItemFx,
-    cache: &mut FxCache,
-    silhouettes: &mut Silhouettes,
-    epoch: u32,
-    source: &impl SpriteSource,
-    sink: &mut dyn FxSink,
-) {
-    let mut mesh = Mesh::default();
-    if let Some(faces) = set.faces(silhouettes, source) {
-        mesh.copy_from(&faces.prepared);
-    }
-    effects_on_mesh(&mut mesh, style, frame, fx, cache, epoch, sink);
-}
-
 /// The style's effects over a model that is already captured (`ItemHook`'s
-/// `drawEffects`), as the worn-armour hook draws its own mesh.
+/// `drawEffects`), as the item and worn-armour hooks draw their meshes.
 pub(in crate::game) fn effects_on_mesh(
     mesh: &mut Mesh,
     style: &Arc<Style>,
