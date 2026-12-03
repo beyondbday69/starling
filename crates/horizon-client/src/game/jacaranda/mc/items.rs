@@ -80,9 +80,12 @@ impl<'a> NamedSprites<'a> {
     }
 
     fn rect(&self, name: &str) -> Option<Rect> {
+        // Vanilla sprites in `HudAtlas` are packed without their `minecraft:` prefix.
+        let stripped = name.strip_prefix("minecraft:").unwrap_or(name);
         self.atlas
             .sprites
             .get(name)
+            .or_else(|| self.atlas.sprites.get(stripped))
             .or_else(|| self.atlas.sprites.get("misc/missingno"))
             .copied()
     }
