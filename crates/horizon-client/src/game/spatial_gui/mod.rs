@@ -375,9 +375,8 @@ impl Game<'_> {
             return false;
         }
         if self.screen == Screen::SpatialGuiConfig {
-            if self.spatial_gui.config_screen.key_press(key) {
-                self.spatial_gui_close_config();
-            }
+            let mods = self.modifiers;
+            self.spatial_gui.config_screen.key_press(key, mods);
             return true;
         }
         if self.screen == Screen::SpatialGuiEditor {

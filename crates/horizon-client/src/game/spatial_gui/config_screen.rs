@@ -145,12 +145,12 @@ impl SpatialGuiConfigScreen {
     }
 
     pub fn mouse_scroll(&mut self, x: f64, y: f64, dy: f32) {
-        self.ui.mouse_scrolled(x, y, f64::from(dy));
+        self.ui.scroll(x, y, f64::from(dy));
     }
 
     pub fn key_press(&mut self, key: KeyCode, mods: winit::keyboard::ModifiersState) -> bool {
         if let Some(kc) = winit_key(key) {
-            self.ui.key_pressed(kc, winit_mods(mods));
+            self.ui.key(kc, winit_mods(mods));
         }
         true
     }
@@ -409,6 +409,7 @@ impl SpatialGuiConfigScreen {
             6,
             3,
             None,
+            None,
         );
         toggle(
             f,
@@ -430,6 +431,7 @@ impl SpatialGuiConfigScreen {
             g,
             &sm_label,
             &lang::tr("yacl3.spatial-gui.config.open_editor.button"),
+            false,
             None,
         ) {
             self.pending_action = ConfigAction::OpenScreenManager;
@@ -524,6 +526,7 @@ impl SpatialGuiConfigScreen {
             25,
             100,
             100,
+            Some("%"),
             None,
         );
         self.draft.render_scale_percent = rs.clamp(25, 100) as u32;
@@ -564,12 +567,14 @@ impl SpatialGuiConfigScreen {
             10,
             5,
             None,
+            None,
         );
         if f.button(
             &mut self.ui,
             g,
             &lang::tr("yacl3.config.spatial-gui:config.worldEffect"),
-            &lang::tr(self.draft.world_effect.label_key()),
+            &lang::tr(self.draft.world_effect.translation_key()),
+            false,
             None,
         ) {
             self.draft.world_effect = self.draft.world_effect.cycle();
@@ -930,6 +935,7 @@ impl SpatialGuiConfigScreen {
                 0,
                 2000,
                 250,
+                Some(" ms"),
                 None,
             )
             .max(0) as u64;
@@ -937,7 +943,8 @@ impl SpatialGuiConfigScreen {
             &mut self.ui,
             g,
             &lang::tr("yacl3.config.spatial-gui:config.openAnimationEasing"),
-            &lang::tr(self.draft.open_animation_easing.label_key()),
+            &lang::tr(self.draft.open_animation_easing.translation_key()),
+            false,
             None,
         ) {
             self.draft.open_animation_easing = self.draft.open_animation_easing.cycle();
@@ -958,6 +965,7 @@ impl SpatialGuiConfigScreen {
                 0,
                 2000,
                 200,
+                Some(" ms"),
                 None,
             )
             .max(0) as u64;
@@ -970,6 +978,7 @@ impl SpatialGuiConfigScreen {
                 0,
                 2000,
                 400,
+                Some(" ms"),
                 None,
             )
             .max(0) as u64;
@@ -977,7 +986,8 @@ impl SpatialGuiConfigScreen {
             &mut self.ui,
             g,
             &lang::tr("yacl3.config.spatial-gui:config.transitionEasing"),
-            &lang::tr(self.draft.transition_easing.label_key()),
+            &lang::tr(self.draft.transition_easing.translation_key()),
+            false,
             None,
         ) {
             self.draft.transition_easing = self.draft.transition_easing.cycle();
@@ -1055,6 +1065,7 @@ impl SpatialGuiConfigScreen {
                 0,
                 2000,
                 400,
+                Some(" ms"),
                 None,
             )
             .max(0) as u64;
@@ -1065,15 +1076,15 @@ impl SpatialGuiConfigScreen {
         f: &mut Form,
         g: &mut dyn Gfx,
         presets: &PresetManager,
-        game_dir: &Path,
+        _game_dir: &Path,
     ) {
         f.heading(g, &lang::tr("yacl3.spatial-gui.config.preset"));
         for id in presets.all_ids() {
             let active = self.draft.active_preset.as_deref() == Some(id.as_str());
             let name = PresetManager::display_name(&id);
             let btn = if active { "★ Active" } else { "Apply" };
-            if f.button(&mut self.ui, g, &name, btn, None) {
-                presets.apply_preset(&id, &mut self.draft, game_dir);
+            if f.button(&mut self.ui, g, &name, btn, active, None) {
+                presets.apply(&id, &mut self.draft);
             }
         }
     }
