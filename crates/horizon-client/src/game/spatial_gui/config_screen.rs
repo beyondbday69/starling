@@ -113,7 +113,7 @@ impl SpatialGuiConfigScreen {
         for (i, tab) in ConfigTab::ALL.iter().enumerate() {
             let tx = MARGIN + i as f32 * tab_w;
             let active = *tab == self.tab;
-            ui::draw_button(
+            crate::game::spatial_gui::util::draw_button(
                 batch,
                 atlas,
                 tx + 1.0,
@@ -164,7 +164,7 @@ impl SpatialGuiConfigScreen {
 
                 let val_w = 116.0;
                 let vx = row_x + row_w - val_w - 4.0;
-                ui::draw_button(
+                crate::game::spatial_gui::util::draw_button(
                     batch,
                     atlas,
                     vx,
@@ -224,7 +224,7 @@ impl SpatialGuiConfigScreen {
         // Bottom Done button
         let bot_y = gh - MARGIN - BTN_H;
         let done_x = (gw - 120.0) * 0.5;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             done_x,

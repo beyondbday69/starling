@@ -190,7 +190,7 @@ impl EditorScreen {
         // Top-left toolbar: Done, ViewMode, Grid, Preview, Undo, Redo, Reset, ?
         let mut bx = MARGIN;
         let done_w = 54.0;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -205,7 +205,7 @@ impl EditorScreen {
 
         let mode_label = lang::tr(cfg.view_mode.translation_key());
         let mode_w = 88.0;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -219,7 +219,7 @@ impl EditorScreen {
         bx += mode_w + BTN_GAP;
 
         let grid_w = 52.0;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -237,7 +237,7 @@ impl EditorScreen {
         bx += grid_w + BTN_GAP;
 
         let undo_w = 46.0;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -250,7 +250,7 @@ impl EditorScreen {
         );
         bx += undo_w + BTN_GAP;
 
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -264,7 +264,7 @@ impl EditorScreen {
         bx += undo_w + BTN_GAP;
 
         let help_w = 20.0;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -285,7 +285,7 @@ impl EditorScreen {
             EditorProfiles::label(mgr, self.profiles.selected),
             if self.dropdown_open { "▲" } else { "▼" }
         );
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             dd_x,
@@ -301,7 +301,7 @@ impl EditorScreen {
             for i in 0..count {
                 let ry = MARGIN + (i + 1) as f32 * BTN_H;
                 let lbl = format!("({}) {}", i + 1, EditorProfiles::label(mgr, i));
-                ui::draw_button(
+                crate::game::spatial_gui::util::draw_button(
                     batch,
                     atlas,
                     dd_x,
@@ -315,7 +315,7 @@ impl EditorScreen {
             }
             if EditorProfiles::can_add(mgr) {
                 let ry = MARGIN + (count + 1) as f32 * BTN_H;
-                ui::draw_button(
+                crate::game::spatial_gui::util::draw_button(
                     batch,
                     atlas,
                     dd_x,

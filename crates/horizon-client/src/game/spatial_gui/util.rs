@@ -6,6 +6,31 @@ use glam::{DVec3, Mat4, Vec3};
 
 pub const HOVER_DEADBAND_PX: f64 = 1.5;
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_button(
+    batch: &mut horizon_client::hud::HudBatch,
+    atlas: &horizon_client::hud::HudAtlas,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    label: &str,
+    active: bool,
+    hover: bool,
+) {
+    horizon_client::ui::button(
+        batch,
+        atlas,
+        x,
+        y,
+        w,
+        h,
+        &horizon_client::text::Text::literal(label),
+        active,
+        hover,
+    );
+}
+
 /// Evaluates an easing curve at `t` in `[0.0, 1.0]`.
 pub fn ease(easing: EasingType, t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);

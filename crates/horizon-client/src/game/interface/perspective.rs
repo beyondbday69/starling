@@ -469,8 +469,8 @@ impl Game<'_> {
             if cfg.camera_collision_enabled
                 && let Ok(hit) = clip_world(
                     &mut rays,
-                    Vec3::new(eye.x as f32, eye.y as f32, eye.z as f32),
-                    Vec3::new(pos.x as f32, pos.y as f32, pos.z as f32),
+                    Vec3::new(eye.x, eye.y, eye.z),
+                    Vec3::new(pos.x, pos.y, pos.z),
                     RayBlockMode::Visual,
                     RayFluidMode::None,
                     4096,

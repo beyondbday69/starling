@@ -203,7 +203,7 @@ impl EditorHelp {
         let gap = 4.0f32;
         let bx = x + (panel_w - 2.0 * btn_w - gap) * 0.5;
         let (_, _, next_label) = self.page.next().prefix_and_lines();
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -215,7 +215,7 @@ impl EditorHelp {
             mx >= bx && mx < bx + btn_w && my >= ty && my < ty + 20.0,
         );
         let cx = bx + btn_w + gap;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             cx,

@@ -321,7 +321,6 @@ impl Game<'_> {
                 for ch in text.chars() {
                     self.spatial_gui.screen_manager.char_typed(ch);
                 }
-                true
             }
             Screen::Options => self.ui.options.type_text(&self.gui.atlas, text),
             // The port, or the game rules' search and number boxes.

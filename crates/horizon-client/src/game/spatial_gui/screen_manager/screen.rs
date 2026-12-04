@@ -90,7 +90,7 @@ impl ScreenManagerScreen {
             SortOrder::Alphabetical => "A-Z",
             SortOrder::Reverse => "Z-A",
         };
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             sort_x,
@@ -103,7 +103,7 @@ impl ScreenManagerScreen {
         );
 
         let adv_x = sort_x + 38.0;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             adv_x,
@@ -120,7 +120,7 @@ impl ScreenManagerScreen {
         );
 
         let help_x = gw - MARGIN - 20.0;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             help_x,
@@ -205,7 +205,7 @@ impl ScreenManagerScreen {
 
         // Bottom bar: Done button + Profile Dropdown for selected screen
         let bot_y = gh - MARGIN - BTN_H;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             MARGIN,
@@ -232,7 +232,7 @@ impl ScreenManagerScreen {
                 ),
             ] {
                 let bw = 66.0;
-                ui::draw_button(
+                crate::game::spatial_gui::util::draw_button(
                     batch,
                     atlas,
                     mbx,
@@ -260,7 +260,7 @@ impl ScreenManagerScreen {
                 EditorProfiles::label(mgr, cur_slot),
                 if self.dropdown_open { "▼" } else { "▲" }
             );
-            ui::draw_button(
+            crate::game::spatial_gui::util::draw_button(
                 batch,
                 atlas,
                 dd_x,
@@ -277,7 +277,7 @@ impl ScreenManagerScreen {
                 for i in 0..count {
                     let ry = top_y + i as f32 * BTN_H;
                     let lbl = format!("({}) {}", i + 1, EditorProfiles::label(mgr, i));
-                    ui::draw_button(
+                    crate::game::spatial_gui::util::draw_button(
                         batch,
                         atlas,
                         dd_x,
@@ -359,7 +359,7 @@ impl ScreenManagerScreen {
         ty += pad;
 
         let bx = x + (panel_w - 204.0) * 0.5;
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx,
@@ -370,7 +370,7 @@ impl ScreenManagerScreen {
             true,
             in_rect(mx, my, bx, ty, 100.0, BTN_H),
         );
-        ui::draw_button(
+        crate::game::spatial_gui::util::draw_button(
             batch,
             atlas,
             bx + 104.0,

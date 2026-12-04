@@ -15,8 +15,9 @@ fn en_us_table() -> &'static HashMap<String, String> {
 /// Translates `key`, checking Starling's active language table first and falling back to
 /// Spatial GUI's embedded `en_us.json`, or `key` itself if missing.
 pub(crate) fn tr(key: &str) -> String {
-    if let Some(found) = crate::lang::get(key) {
-        return found.to_owned();
+    let found = crate::lang::get(key);
+    if found != key {
+        return found;
     }
     en_us_table()
         .get(key)

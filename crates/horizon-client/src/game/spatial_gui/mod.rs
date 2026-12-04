@@ -248,8 +248,8 @@ impl Game<'_> {
     fn spatial_gui_gui_cursor(&self, batch: &HudBatch) -> (f32, f32) {
         let scale = batch.scale.max(1.0) as f64;
         (
-            (self.cursor.x / scale) as f32,
-            (self.cursor.y / scale) as f32,
+            (self.cursor.0 as f64 / scale) as f32,
+            (self.cursor.1 as f64 / scale) as f32,
         )
     }
 
@@ -266,8 +266,8 @@ impl Game<'_> {
         )
         .scale
         .max(1.0) as f64;
-        let mx = (self.cursor.x / scale) as f32;
-        let my = (self.cursor.y / scale) as f32;
+        let mx = (self.cursor.0 as f64 / scale) as f32;
+        let my = (self.cursor.1 as f64 / scale) as f32;
         let sg = &mut self.spatial_gui;
         match sg
             .config_screen
@@ -297,10 +297,10 @@ impl Game<'_> {
         )
         .scale
         .max(1.0) as f64;
-        let mx = (self.cursor.x / scale) as f32;
-        let my = (self.cursor.y / scale) as f32;
-        let nx = ((self.cursor.x / w) * 2.0 - 1.0) as f32;
-        let ny = (1.0 - (self.cursor.y / h) * 2.0) as f32;
+        let mx = (self.cursor.0 as f64 / scale) as f32;
+        let my = (self.cursor.1 as f64 / scale) as f32;
+        let nx = ((self.cursor.0 as f64 / w) * 2.0 - 1.0) as f32;
+        let ny = (1.0 - (self.cursor.1 as f64 / h) * 2.0) as f32;
         let sg = &mut self.spatial_gui;
         if sg.editor.mouse_click(
             pressed,
@@ -333,8 +333,8 @@ impl Game<'_> {
         )
         .scale
         .max(1.0) as f64;
-        let mx = (self.cursor.x / scale) as f32;
-        let my = (self.cursor.y / scale) as f32;
+        let mx = (self.cursor.0 as f64 / scale) as f32;
+        let my = (self.cursor.1 as f64 / scale) as f32;
         let sg = &mut self.spatial_gui;
         if sg
             .screen_manager
@@ -359,10 +359,10 @@ impl Game<'_> {
         )
         .scale
         .max(1.0) as f64;
-        let mx = (self.cursor.x / scale) as f32;
-        let my = (self.cursor.y / scale) as f32;
-        let nx = ((self.cursor.x / w) * 2.0 - 1.0) as f32;
-        let ny = (1.0 - (self.cursor.y / h) * 2.0) as f32;
+        let mx = (self.cursor.0 as f64 / scale) as f32;
+        let my = (self.cursor.1 as f64 / scale) as f32;
+        let nx = ((self.cursor.0 as f64 / w) * 2.0 - 1.0) as f32;
+        let ny = (1.0 - (self.cursor.1 as f64 / h) * 2.0) as f32;
         let sg = &mut self.spatial_gui;
         let ivp = sg.renderer.last_inv_view_proj;
         let quad = sg.renderer.world_screen.last_quad;
@@ -543,8 +543,8 @@ impl Game<'_> {
         } else {
             player.pitch
         };
-        let nx = ((self.cursor.x / window_size[0].max(1) as f64) * 2.0 - 1.0) as f32;
-        let ny = (1.0 - (self.cursor.y / window_size[1].max(1) as f64) * 2.0) as f32;
+        let nx = ((self.cursor.0 as f64 / window_size[0].max(1) as f64) * 2.0 - 1.0) as f32;
+        let ny = (1.0 - (self.cursor.1 as f64 / window_size[1].max(1) as f64) * 2.0) as f32;
         let aspect = (window_size[0].max(1) as f32) / (window_size[1].max(1) as f32);
         let anim_scale = sg.renderer.current_open_scale(&cfg);
 
