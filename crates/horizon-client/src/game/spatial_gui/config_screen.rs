@@ -282,7 +282,7 @@ impl SpatialGuiConfigScreen {
                     true,
                 ),
                 (
-                    lang::tr("yacl3.config.spatial-gui:config.customGuiScale"),
+                    lang::tr("yacl3.config.spatial-gui:config.guiScale"),
                     cfg.custom_gui_scale.to_string(),
                     cfg.override_gui_scale,
                 ),
@@ -406,7 +406,7 @@ impl SpatialGuiConfigScreen {
                     true,
                 ),
                 (
-                    lang::tr("yacl3.config.spatial-gui:config.lightingEnabled"),
+                    lang::tr("yacl3.config.spatial-gui:config.enableWorldLightingTint"),
                     on_off(cfg.lighting_enabled),
                     true,
                 ),
@@ -458,7 +458,9 @@ impl SpatialGuiConfigScreen {
                     true,
                 ),
                 (
-                    lang::tr("yacl3.config.spatial-gui:config.cameraCollisionEnabled"),
+                    lang::tr(
+                        "yacl3.config.spatial-gui:config.fallbackToFirstPersonOnBlockCollision",
+                    ),
                     on_off(cfg.camera_collision_enabled),
                     true,
                 ),
@@ -480,7 +482,7 @@ impl SpatialGuiConfigScreen {
                     true,
                 ),
                 (
-                    lang::tr("yacl3.config.spatial-gui:config.firstPersonCurvedScreenEnabled"),
+                    lang::tr("yacl3.config.spatial-gui:config.curvedScreenEnabled"),
                     on_off(cfg.first_person_curved_screen_enabled),
                     true,
                 ),
