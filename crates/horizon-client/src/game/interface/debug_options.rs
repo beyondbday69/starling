@@ -551,6 +551,9 @@ fn debug_options_interrupts(screen: Screen, playing_overlay: bool) -> bool {
         | Screen::HoldMyItems
         | Screen::ModMenu
         | Screen::ModMenuOptions
+        | Screen::SpatialGuiConfig
+        | Screen::SpatialGuiEditor
+        | Screen::SpatialGuiScreenManager
         | Screen::EmoteWheel => false,
     }
 }

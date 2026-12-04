@@ -2371,6 +2371,8 @@ pub struct HudBatch {
     pub jacaranda: crate::gfx::jacaranda::Gui,
     /// Player object profiles encountered while painting text this frame.
     pub inline_profiles: Vec<std::sync::Arc<serde_json::Value>>,
+    /// Spatial GUI 3D world-space screen & offscreen HUD batch.
+    pub spatial_gui: Option<Box<crate::gfx::spatial_gui::Batch>>,
 }
 /// How a run of HUD vertices blends and tests depth.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2453,6 +2455,7 @@ impl HudBatch {
             blur_at: 0,
             jacaranda: Default::default(),
             inline_profiles: Vec::new(),
+            spatial_gui: None,
         }
     }
     /// Draw the vertices added since `start` with the inverting blend.

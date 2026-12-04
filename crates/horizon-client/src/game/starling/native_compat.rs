@@ -77,6 +77,12 @@ impl Game<'_> {
     /// there: the single player server thread, a dedicated server).
     pub(in crate::game) fn native_tick(&mut self) {
         self.holdmyitems_tick();
+        self.spatial_gui.tick(
+            self.screen,
+            self.player.is_some(),
+            self.player.as_ref().map_or(0.0, |p| p.yaw),
+            self.player.as_ref().map_or(0.0, |p| p.pitch),
+        );
         self.elytratrails_tick();
         self.fallingtrees_tick();
         super::mod_loader::tick(self);
@@ -376,8 +382,34 @@ impl Game<'_> {
                 keys: Vec::new(),
             });
         }
-        if !mods.iter().any(|m| m.id == "modmenu") {
+        if crate::game::modmenu::ENABLED && !mods.iter().any(|m| m.id == "modmenu") {
             crate::game::modmenu::listed(mods);
+        }
+        if !mods.iter().any(|m| m.id == "spatial_gui") {
+            mods.push(NativeMod {
+                id: crate::game::spatial_gui::MOD_ID.to_owned(),
+                title: "Spatial GUI".to_owned(),
+                description: crate::game::spatial_gui::lang::tr(
+                    "yacl3.config.spatial-gui:config.title",
+                ),
+                keys: vec![
+                    [
+                        "key.spatial-gui.open_config".to_owned(),
+                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_config"),
+                        "key.keyboard.unknown".to_owned(),
+                    ],
+                    [
+                        "key.spatial-gui.open_editor".to_owned(),
+                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_editor"),
+                        "key.keyboard.unknown".to_owned(),
+                    ],
+                    [
+                        "key.spatial-gui.open_profile_picker".to_owned(),
+                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_profile_picker"),
+                        "key.keyboard.grave.accent".to_owned(),
+                    ],
+                ],
+            });
         }
         if !mods.iter().any(|m| m.id == "fallingtrees") {
             mods.push(Self::fallingtrees_mod_entry());
@@ -438,6 +470,10 @@ impl Game<'_> {
             buttons.push("Open...".to_owned());
             return;
         }
+        if mod_id == "spatial_gui" {
+            buttons.push("Open...".to_owned());
+            return;
+        }
         super::mod_loader::settings(self, mod_id, buttons);
     }
     /// Button `button` of mod `mod_id`'s settings page was clicked.
@@ -484,6 +520,10 @@ impl Game<'_> {
         }
         if mod_id == "modmenu" {
             self.open_modmenu_options(crate::game::Screen::Options);
+            return;
+        }
+        if mod_id == "spatial_gui" {
+            self.open_spatial_gui_config(crate::game::Screen::Options);
             return;
         }
         super::mod_loader::settings_click(self, mod_id, button);

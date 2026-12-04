@@ -473,6 +473,7 @@ mod screenshot;
 pub use screenshot::{PendingScreenshot, ScreenshotSave};
 mod screenshot_readback;
 mod solid_paths;
+pub mod spatial_gui;
 mod stars;
 mod surface_setup;
 use surface_setup::{AdapterChoice, AdapterFailure, open_adapter, pick_adapter, set_up_surface};
@@ -1423,6 +1424,7 @@ pub struct Renderer {
     see_through_pipeline: wgpu::RenderPipeline,
     /// Native mods' world primitives (`Frame::world_primitives`).
     world_primitives: world_primitives::WorldPrimitives,
+    spatial_gui: spatial_gui::SpatialGuiGpu,
     text_polygon_offset_pipeline: wgpu::RenderPipeline,
     world_text_pipeline: wgpu::RenderPipeline,
     fluid_pipeline: wgpu::RenderPipeline,
@@ -5358,6 +5360,8 @@ impl Renderer {
         }
         let mut world_primitives =
             world_primitives::WorldPrimitives::new(&device, (frame_format, linear_light));
+        let spatial_gui =
+            spatial_gui::SpatialGuiGpu::new(&device, &queue, overlay_format, linear_light);
         world_primitives.reserve(
             &device,
             &mut |buffer, bytes| queue.write_buffer(buffer, 0, bytes),
@@ -5473,6 +5477,7 @@ impl Renderer {
             lightning: lightning::Renderer::new(),
             see_through_pipeline,
             world_primitives,
+            spatial_gui,
             text_polygon_offset_pipeline,
             world_text_pipeline,
             fluid_pipeline,
@@ -13173,6 +13178,19 @@ impl Renderer {
         let menu_blur = frame
             .menu_blur
             .filter(|_| self.config.usage.contains(wgpu::TextureUsages::COPY_SRC));
+        if let Some(sg) = frame.hud.spatial_gui.as_deref() {
+            self.spatial_gui.prepare(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &mut self.hud,
+                &self.jacaranda,
+                sg,
+                [self.config.width, self.config.height],
+                self.output.frame.overlay_format,
+                view_proj,
+            );
+        }
         let blur_at = menu_blur.map_or(0, |_| frame.hud.blur_at);
         self.hud.draw_range(
             encoder,
@@ -13232,6 +13250,11 @@ impl Renderer {
             }
         } else if let Some(blur) = &mut self.menu_blur {
             blur.release();
+        }
+        if let Some(sg) = frame.hud.spatial_gui.as_deref() {
+            let sg_depth = (menu_blur.is_none() && scaled.is_none()).then_some(&self.depth);
+            self.spatial_gui
+                .draw(&mut encoder, hud_target, sg_depth, sg);
         }
         self.hud.draw_range(
             encoder,

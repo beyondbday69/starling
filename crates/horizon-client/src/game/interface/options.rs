@@ -678,6 +678,7 @@ impl Game<'_> {
                 Event::ModScreen("jacaranda") => self.open_jacaranda(Screen::Options),
                 Event::ModScreen("holdmyitems") => self.open_holdmyitems(Screen::Options),
                 Event::ModScreen("modmenu") => self.open_modmenu_options(Screen::Options),
+                Event::ModScreen("spatial_gui") => self.open_spatial_gui_config(Screen::Options),
                 Event::ModScreen(_) => {}
                 // AccessibilityOptionsScreen's link button: ConfirmLinkScreen
                 // back to the options screen.

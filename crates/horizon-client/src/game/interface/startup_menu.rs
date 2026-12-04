@@ -1207,6 +1207,10 @@ impl Loading {
             }
             Action::Options => self.open_menu_options(Page::Main),
             Action::Mods => {
+                if !crate::game::modmenu::ENABLED {
+                    self.open_menu_options(Page::Mods);
+                    return;
+                }
                 list_menu_mods(&mut self.settings.mods);
                 let dir = Game::game_dir();
                 let cfg = crate::game::modmenu::config::current(&dir);

@@ -439,6 +439,64 @@ impl Game<'_> {
                 }
             }
         }
+        if self.spatial_gui.renderer.is_active()
+            && self.spatial_gui.renderer.active_view_mode()
+                == super::spatial_gui::config::ViewMode::ThirdPerson
+            && let Some(p) = self.player.as_ref()
+        {
+            let id = self
+                .spatial_gui
+                .renderer
+                .current_screen_id()
+                .map(str::to_owned);
+            let cfg = self
+                .spatial_gui
+                .manager
+                .config_for_screen(&self.spatial_gui.config, id.as_deref())
+                .clone();
+            let eye = glam::DVec3::new(
+                p.position.x as f64,
+                p.position.y as f64 + 1.62,
+                p.position.z as f64,
+            );
+            let (mut pos, yaw, pitch) = self.spatial_gui.renderer.third_person_camera(
+                &cfg,
+                eye,
+                p.yaw,
+                p.pitch,
+                self.settings.fov as f32,
+            );
+            if cfg.camera_collision_enabled
+                && let Ok(hit) = clip_world(
+                    &mut rays,
+                    Vec3::new(eye.x as f32, eye.y as f32, eye.z as f32),
+                    Vec3::new(pos.x as f32, pos.y as f32, pos.z as f32),
+                    RayBlockMode::Visual,
+                    RayFluidMode::None,
+                    4096,
+                )
+                && !hit.miss
+            {
+                let h = glam::DVec3::new(
+                    hit.hit.location.x as f64,
+                    hit.hit.location.y as f64,
+                    hit.hit.location.z as f64,
+                );
+                let d = pos - eye;
+                let len = d.length();
+                if len > 1e-4 {
+                    let frac = ((h - eye).length() / len - 0.1).clamp(0.0, 1.0);
+                    if cfg.blocked_camera_fallback && frac < 0.25 {
+                        pos = eye;
+                    } else {
+                        pos = eye + d * frac;
+                    }
+                }
+            }
+            view.position = [pos.x, pos.y, pos.z];
+            view.y_rot = yaw;
+            view.x_rot = pitch;
+        }
         self.view = view;
         Some((
             glam::DVec3::from_array(view.position),

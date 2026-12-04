@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "id": "spatial_gui",
+  "name": "Spatial GUI",
+  "version": "1.2.4",
+  "authors": ["tastytrash"],
+  "description": "Projects GUI screens into 3D world space with curved/flat rendering, smooth animations, world effects, and an in-world visual editor."
+}

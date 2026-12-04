@@ -340,7 +340,7 @@ const VERTEX: [(&str, &str, &str); 2] = [
 // The stand-ins are the fallback for a pass whose GLSL is missing or does not translate.
 /// A stand-in for a vanilla fragment shader: entry point, uniform block and the
 /// samplers it reads (`In`, then `Blur`).
-const FRAGMENT: [(&str, &str, &str, usize); 6] = [
+const FRAGMENT: [(&str, &str, &str, usize); 11] = [
     ("minecraft:post/invert", "fs_invert", "InvertConfig", 1),
     ("minecraft:post/blit", "fs_blit", "BlitConfig", 1),
     ("minecraft:post/bits", "fs_bits", "BitsConfig", 1),
@@ -356,6 +356,36 @@ const FRAGMENT: [(&str, &str, &str, usize); 6] = [
         "fs_spiderclip",
         "SpiderConfig",
         2,
+    ),
+    (
+        "minecraft:program/spatial_gui_dark",
+        "fs_spatial_gui_dark",
+        "",
+        1,
+    ),
+    (
+        "minecraft:program/spatial_gui_dim",
+        "fs_spatial_gui_dim",
+        "",
+        1,
+    ),
+    (
+        "minecraft:program/spatial_gui_grayscale",
+        "fs_spatial_gui_grayscale",
+        "",
+        1,
+    ),
+    (
+        "minecraft:program/spatial_gui_desaturate",
+        "fs_spatial_gui_desaturate",
+        "",
+        1,
+    ),
+    (
+        "minecraft:program/spatial_gui_pixelate",
+        "fs_spatial_gui_pixelate",
+        "",
+        1,
     ),
 ];
 const SAMPLERS: [&str; 2] = ["In", "Blur"];
@@ -616,6 +646,37 @@ fn resource_path(id: &str) -> String {
     format!("assets/{ns}/post_effect/{path}.json")
 }
 
+fn builtin_spatial_gui_chain(id: &str) -> Option<String> {
+    let fragment = match id {
+        "spatial_gui:dark" => "minecraft:program/spatial_gui_dark",
+        "spatial_gui:dim" => "minecraft:program/spatial_gui_dim",
+        "spatial_gui:grayscale" => "minecraft:program/spatial_gui_grayscale",
+        "spatial_gui:desaturate" => "minecraft:program/spatial_gui_desaturate",
+        "spatial_gui:pixelate" => "minecraft:program/spatial_gui_pixelate",
+        _ => return None,
+    };
+    Some(format!(
+        r#"{{
+  "targets": {{ "swap": {{}} }},
+  "passes": [
+    {{
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "{fragment}",
+      "inputs": [{{ "sampler_name": "In", "target": "minecraft:main" }}],
+      "output": "swap"
+    }},
+    {{
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "minecraft:post/blit",
+      "inputs": [{{ "sampler_name": "In", "target": "swap" }}],
+      "uniforms": {{ "BlitConfig": [{{ "name": "ColorModulate", "type": "vec4", "values": [1.0, 1.0, 1.0, 1.0] }}] }},
+      "output": "minecraft:main"
+    }}
+  ]
+}}"#
+    ))
+}
+
 fn read_chain(
     root: &ResourceSource,
     id: &str,
@@ -625,6 +686,9 @@ fn read_chain(
     match root.read_to_string(&resource) {
         Ok(text) => Ok(Some(text)),
         Err(error) => {
+            if let Some(builtin) = builtin_spatial_gui_chain(id) {
+                return Ok(Some(builtin));
+            }
             let entities = shaders.entities_for_chain(id);
             if entities.is_empty() {
                 return Ok(None);

@@ -132,3 +132,31 @@ fn corner(i: u32) -> vec2<f32> {
     if s.y > vignette.w { o = mix(blur_texel, o, (scissor.w - s.y) / (scissor.w - vignette.w)); }
     return vec4(o.rgb, 1.0);
 }
+
+@fragment fn fs_spatial_gui_dark(in: Out) -> @location(0) vec4<f32> {
+    let c = read_in(in.uv);
+    return vec4(c.rgb * 0.25, c.a);
+}
+
+@fragment fn fs_spatial_gui_dim(in: Out) -> @location(0) vec4<f32> {
+    let c = read_in(in.uv);
+    return vec4(c.rgb * 0.5, c.a);
+}
+
+@fragment fn fs_spatial_gui_grayscale(in: Out) -> @location(0) vec4<f32> {
+    let c = read_in(in.uv);
+    let gray = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+    return vec4(vec3(gray), c.a);
+}
+
+@fragment fn fs_spatial_gui_desaturate(in: Out) -> @location(0) vec4<f32> {
+    let c = read_in(in.uv);
+    let gray = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+    return vec4(mix(c.rgb, vec3(gray), 0.6), c.a);
+}
+
+@fragment fn fs_spatial_gui_pixelate(in: Out) -> @location(0) vec4<f32> {
+    let size = max(info[0].zw, vec2(1.0));
+    let pixelated_uv = (floor(in.uv * size / 20.0) + 0.5) * 20.0 / size;
+    return read_in(pixelated_uv);
+}

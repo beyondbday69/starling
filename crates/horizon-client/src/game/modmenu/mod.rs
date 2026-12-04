@@ -29,6 +29,9 @@ use self::mods_screen::{ModsAction, ModsScreenState};
 use self::options_screen::ModMenuOptionsState;
 
 pub const ID: &str = "modmenu";
+
+/// Master switch for Mod Menu (disabled in favor of Horizon's built-in Mods screen).
+pub const ENABLED: bool = false;
 pub const VERSION: &str = "0.1.0";
 pub const KEY_OPEN: &str = "key.modmenu.open_menu";
 
@@ -60,7 +63,10 @@ pub fn build_catalog(
                 .native
                 .as_ref()
                 .is_some_and(|n| !n.mappings.is_empty() || !n.settings.is_empty())
-                || matches!(i.id.as_str(), "jacaranda" | "holdmyitems" | "modmenu");
+                || matches!(
+                    i.id.as_str(),
+                    "jacaranda" | "holdmyitems" | "modmenu" | "spatial_gui"
+                );
             (
                 i.id.clone(),
                 i.title.clone(),
@@ -180,6 +186,10 @@ pub fn sync_title_modmenu(
     game_dir: &Path,
     installed: &[Installed],
 ) {
+    if !ENABLED {
+        title.modmenu = None;
+        return;
+    }
     let cfg = current(game_dir);
     if !cfg.modify_title_screen {
         title.modmenu = None;
@@ -238,7 +248,7 @@ impl Game<'_> {
     }
 
     pub(in crate::game) fn modmenu_key_press(&mut self, key: KeyCode) -> bool {
-        if self.screen != Screen::Playing {
+        if !ENABLED || self.screen != Screen::Playing {
             return false;
         }
         let bound = self.settings.keys.get(KEY_OPEN);
@@ -403,6 +413,7 @@ impl Game<'_> {
                 "jacaranda" => self.open_jacaranda(Screen::ModMenu),
                 "holdmyitems" => self.open_holdmyitems(Screen::ModMenu),
                 "modmenu" => self.open_modmenu_options(Screen::ModMenu),
+                "spatial_gui" => self.open_spatial_gui_config(Screen::ModMenu),
                 _ => self.open_options_at(true, horizon_client::options_ui::Page::Mods),
             },
             ModsAction::OpenLink(url) => {

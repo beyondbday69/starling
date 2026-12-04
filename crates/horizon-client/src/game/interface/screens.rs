@@ -357,6 +357,9 @@ impl Game<'_> {
     /// is open: the connection, a server's links, the custom-additions dialog
     /// and the rows the registered pages add.
     fn modmenu_pause_mode() -> Option<bool> {
+        if !crate::game::modmenu::ENABLED {
+            return None;
+        }
         let cfg = crate::game::modmenu::config::current(&Self::game_dir());
         if !cfg.modify_game_menu {
             None
