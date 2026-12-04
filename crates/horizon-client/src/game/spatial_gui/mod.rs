@@ -180,7 +180,8 @@ impl Game<'_> {
     pub(in crate::game) fn open_spatial_gui_config(&mut self, parent: Screen) {
         self.spatial_gui.config_parent = parent;
         let in_world = self.player.is_some();
-        self.spatial_gui.config_screen.open(in_world);
+        let cfg = self.spatial_gui.config.clone();
+        self.spatial_gui.config_screen.open(in_world, &cfg);
         self.set_screen(Screen::SpatialGuiConfig);
     }
 
@@ -227,10 +228,24 @@ impl Game<'_> {
     }
 
     pub(in crate::game) fn draw_spatial_gui_config(&mut self, batch: &mut HudBatch) {
-        let (mx, my) = self.spatial_gui_gui_cursor(batch);
-        let sg = &mut self.spatial_gui;
-        sg.config_screen
-            .draw(batch, &self.gui.atlas, &sg.config, &sg.presets, mx, my);
+        let mut screen = std::mem::take(&mut self.spatial_gui.config_screen);
+        let action = screen.frame(
+            self,
+            batch,
+            &self.spatial_gui.presets,
+            &self.spatial_gui.game_dir,
+        );
+        self.spatial_gui.config = screen.draft.clone();
+        self.spatial_gui.manager.invalidate_cache();
+        self.spatial_gui.config_screen = screen;
+        match action {
+            ConfigAction::None => {}
+            ConfigAction::Close => self.spatial_gui_close_config(),
+            ConfigAction::OpenEditor => self.open_spatial_gui_editor(Screen::SpatialGuiConfig),
+            ConfigAction::OpenScreenManager => {
+                self.open_spatial_gui_screen_manager(Screen::SpatialGuiConfig);
+            }
+        }
     }
 
     pub(in crate::game) fn draw_spatial_gui_editor(&mut self, batch: &mut HudBatch) {
@@ -251,23 +266,29 @@ impl Game<'_> {
         self.cursor
     }
 
+    /// Cursor position in GUI coordinates for open 2D/3D screens: uses the raycasted
+    /// point on the 3D spatial quad when Spatial GUI is active, or `self.cursor` otherwise.
+    pub(in crate::game) fn gui_cursor(&self) -> (f32, f32) {
+        if self.spatial_gui.renderer.is_active() {
+            self.spatial_gui
+                .renderer
+                .mapped_cursor
+                .map_or((-1000.0, -1000.0), |(x, y)| (x as f32, y as f32))
+        } else {
+            self.cursor
+        }
+    }
+
     pub(in crate::game) fn spatial_gui_config_mouse(&mut self, pressed: bool, button: MouseButton) {
-        if !pressed || button != MouseButton::Left {
-            return;
-        }
-        let (mx, my) = self.cursor;
-        let sg = &mut self.spatial_gui;
-        match sg
+        let (x, y) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
+        self.spatial_gui
             .config_screen
-            .mouse_click(mx, my, &mut sg.config, &sg.presets, &sg.game_dir)
-        {
-            ConfigAction::None => {}
-            ConfigAction::Close => self.spatial_gui_close_config(),
-            ConfigAction::OpenEditor => self.open_spatial_gui_editor(Screen::SpatialGuiConfig),
-            ConfigAction::OpenScreenManager => {
-                self.open_spatial_gui_screen_manager(Screen::SpatialGuiConfig);
-            }
-        }
+            .mouse_button(pressed, button, x, y);
+    }
+
+    pub(in crate::game) fn spatial_gui_config_cursor_moved(&mut self) {
+        let (x, y) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
+        self.spatial_gui.config_screen.mouse_moved(x, y);
     }
 
     fn spatial_gui_ndc(&self, r: &horizon_client::gfx::Renderer) -> (f32, f32) {
@@ -537,6 +558,27 @@ impl Game<'_> {
             aspect,
             anim_scale,
         );
+
+        let crosshair_mode = sg.renderer.is_crosshair_mode_active();
+        if let Some((cx, cy)) = sg.renderer.raycast_cursor(
+            nx,
+            ny,
+            f64::from(offscreen_hud.width),
+            f64::from(offscreen_hud.height),
+            crosshair_mode,
+        ) && !in_editor
+        {
+            let cx = cx as f32;
+            let cy = cy as f32;
+            offscreen_hud.fill(
+                &self.gui.atlas,
+                cx - 2.0,
+                cy - 2.0,
+                4.0,
+                4.0,
+                horizon_client::hud::rgba(255, 255, 255, 220),
+            );
+        }
 
         let alpha = sg.renderer.world_screen.get_fade_alpha(&cfg);
         let packed_light = self.world.light(

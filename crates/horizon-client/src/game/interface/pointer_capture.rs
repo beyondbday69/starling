@@ -37,7 +37,9 @@ impl Game<'_> {
         // The touch controls turn the view as a grabbed pointer does (game/touch.rs).
         let pointer = self.captured || self.agent_pointer || self.touch_turns();
         let grabbed = pointer
-            && self.screen == Screen::Playing
+            && (self.screen == Screen::Playing
+                || (self.spatial_gui.renderer.is_crosshair_mode_active()
+                    && self.screen != Screen::Chat))
             && (self.player.is_some() || self.studio.flying());
         let active = self.focused || self.agent_pointer || self.touch_turns();
         if active
@@ -172,7 +174,13 @@ impl Game<'_> {
     /// already released does nothing, so moving from screen to screen keeps
     /// the cursor where it is. Like GLFW's `glfwSetCursorPos`, nothing warps
     /// while the window is unfocused (losing focus releases the pointer).
-    pub(super) fn capture(&mut self, capture: bool) {
+    pub(super) fn capture(&mut self, mut capture: bool) {
+        if !capture
+            && self.spatial_gui.renderer.is_crosshair_mode_active()
+            && self.screen != Screen::Chat
+        {
+            capture = true;
+        }
         // A guest's action (`as_guest`) opens and closes screens on the
         // guest's own client: the window's pointer stays the host's (#687).
         if self.lan_acting.is_some() {

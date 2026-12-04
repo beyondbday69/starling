@@ -32,11 +32,12 @@ impl Game<'_> {
                 | Screen::SpatialGuiScreenManager
         ) && !matches!(key, KeyCode::F11 | KeyCode::F2)
         {
-            if matches!(
+            if self.screen == Screen::SpatialGuiConfig {
+                let mods = self.modifiers;
+                self.spatial_gui.config_screen.key_press(key, mods);
+            } else if matches!(
                 self.screen,
-                Screen::SpatialGuiConfig
-                    | Screen::SpatialGuiEditor
-                    | Screen::SpatialGuiScreenManager
+                Screen::SpatialGuiEditor | Screen::SpatialGuiScreenManager
             ) {
                 self.spatial_gui_key_press(key, true);
             }

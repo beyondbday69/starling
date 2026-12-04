@@ -1,16 +1,33 @@
-//! Full Spatial GUI configuration screen (`SpatialGUIConfig.java` YACL categories),
-//! accessible via ModMenu "Configure" or the `open_config` keybind.
+//! Jacaranda-style configuration screen for Spatial GUI (`SpatialGUIConfig.java`).
+//!
+//! Uses `jacaranda::core::ui` (`Ui`, `Form`, `Theme`, `paint`) and
+//! `jacaranda::mc::ui::gfx::GfxImpl` for smooth sliders, toggles, segmented
+//! controls, scrolling cards, and tabs.
 
-use super::config::SpatialGuiConfig;
-use super::config_preview;
+use std::path::Path;
+use std::time::Instant;
+
+use horizon_client::hud::HudBatch;
+use winit::{event::MouseButton, keyboard::KeyCode};
+
+use super::config::{EasingType, FovOverrideMode, SpatialGuiConfig, ViewMode, WorldEffect};
 use super::lang;
 use super::presets::PresetManager;
-use horizon_client::{
-    hud::{HudAtlas, HudBatch, rgba},
-    ui,
+use crate::game::{
+    Game,
+    jacaranda::{
+        core::ui::{
+            Form, Gfx, Ui, keys, paint,
+            theme::{self, theme},
+        },
+        mc::ui::{
+            gfx::GfxImpl,
+            screen::{winit_button, winit_key, winit_mods},
+        },
+    },
 };
-use std::path::Path;
-use winit::keyboard::KeyCode;
+
+const MAX_STEP: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ConfigTab {
@@ -37,6 +54,10 @@ impl ConfigTab {
         Self::Presets,
     ];
 
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|t| *t == self).unwrap_or(0)
+    }
+
     pub fn label_key(self) -> &'static str {
         match self {
             Self::General => "yacl3.config.spatial-gui:config.category.general",
@@ -51,6 +72,7 @@ impl ConfigTab {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigAction {
     None,
     Close,
@@ -58,751 +80,1021 @@ pub enum ConfigAction {
     OpenScreenManager,
 }
 
-#[derive(Clone, Debug, Default)]
 pub struct SpatialGuiConfigScreen {
     pub tab: ConfigTab,
-    pub scroll: f32,
     pub in_world: bool,
-    pub gui_width: f32,
-    pub gui_height: f32,
-    pub last_preset_changes: Vec<String>,
+    pub ui: Ui,
+    pub draft: SpatialGuiConfig,
+    pub saved: SpatialGuiConfig,
+    pub start: Instant,
+    pub last: Option<Instant>,
+    pending_action: ConfigAction,
 }
 
-const MARGIN: f32 = 8.0;
-const BTN_H: f32 = 20.0;
-const ROW_H: f32 = 22.0;
+impl Default for SpatialGuiConfigScreen {
+    fn default() -> Self {
+        theme::set_dark(true);
+        Self {
+            tab: ConfigTab::General,
+            in_world: false,
+            ui: Ui::new(),
+            draft: SpatialGuiConfig::default(),
+            saved: SpatialGuiConfig::default(),
+            start: Instant::now(),
+            last: None,
+            pending_action: ConfigAction::None,
+        }
+    }
+}
 
 impl SpatialGuiConfigScreen {
-    pub fn open(&mut self, in_world: bool) {
+    pub fn open(&mut self, in_world: bool, current: &SpatialGuiConfig) {
+        theme::set_dark(true);
         self.in_world = in_world;
-        self.scroll = 0.0;
-        self.last_preset_changes.clear();
+        self.draft = current.clone();
+        self.saved = current.clone();
+        self.pending_action = ConfigAction::None;
+        self.last = None;
+        self.start = Instant::now();
     }
 
-    pub fn draw(
+    fn step(&mut self) -> f32 {
+        let now = Instant::now();
+        let dt = self
+            .last
+            .map_or(1.0 / 60.0, |prev| now.duration_since(prev).as_secs_f32())
+            .clamp(0.0, MAX_STEP);
+        self.last = Some(now);
+        dt
+    }
+
+    pub fn mouse_moved(&mut self, x: f64, y: f64) {
+        self.ui.mouse_moved(x, y);
+    }
+
+    pub fn mouse_button(&mut self, pressed: bool, button: MouseButton, x: f64, y: f64) {
+        let idx = winit_button(button);
+        if idx < 0 {
+            return;
+        }
+        if pressed {
+            self.ui.mouse_down(x, y, idx);
+        } else {
+            self.ui.mouse_up(x, y, idx);
+        }
+    }
+
+    pub fn mouse_scroll(&mut self, x: f64, y: f64, dy: f32) {
+        self.ui.mouse_scrolled(x, y, f64::from(dy));
+    }
+
+    pub fn key_press(&mut self, key: KeyCode, mods: winit::keyboard::ModifiersState) -> bool {
+        if let Some(kc) = winit_key(key) {
+            self.ui.key_pressed(kc, winit_mods(mods));
+        }
+        true
+    }
+
+    pub(in crate::game) fn frame(
         &mut self,
+        game: &Game<'_>,
         batch: &mut HudBatch,
-        atlas: &HudAtlas,
-        cfg: &SpatialGuiConfig,
-        presets: &PresetManager,
-        mx: f32,
-        my: f32,
-    ) {
-        self.gui_width = batch.width;
-        self.gui_height = batch.height;
-        let gw = batch.width;
-        let gh = batch.height;
-
-        batch.fill(atlas, 0.0, 0.0, gw, gh, rgba(14, 16, 22, 224));
-
-        // Title
-        let title = lang::tr("yacl3.config.spatial-gui:config.title");
-        let tw = HudBatch::text_width(atlas, &title);
-        batch.text(
-            atlas,
-            &title,
-            (gw - tw) * 0.5,
-            MARGIN + 4.0,
-            0xFFFF_FFFF,
-            true,
-        );
-
-        // Category tabs
-        let tab_y = MARGIN + 18.0;
-        let tab_w = ((gw - MARGIN * 2.0) / ConfigTab::ALL.len() as f32).max(40.0);
-        for (i, tab) in ConfigTab::ALL.iter().enumerate() {
-            let tx = MARGIN + i as f32 * tab_w;
-            let active = *tab == self.tab;
-            crate::game::spatial_gui::util::draw_button(
-                batch,
-                atlas,
-                tx + 1.0,
-                tab_y,
-                tab_w - 2.0,
-                18.0,
-                &lang::tr(tab.label_key()),
-                !active,
-                in_rect(mx, my, tx + 1.0, tab_y, tab_w - 2.0, 18.0),
-            );
-        }
-
-        // Content rows + optional live preview pane
-        let list_top = tab_y + 24.0;
-        let list_bot = gh - MARGIN - BTN_H - 6.0;
-        let show_preview = matches!(
-            self.tab,
-            ConfigTab::Appearance
-                | ConfigTab::ThirdPerson
-                | ConfigTab::FirstPerson
-                | ConfigTab::Animations
-        ) && gw >= 440.0;
-        let preview_w = if show_preview { 148.0 } else { 0.0 };
-        let row_w = if show_preview {
-            (gw - preview_w - MARGIN * 3.0).min(380.0)
-        } else {
-            (gw - MARGIN * 2.0).min(460.0)
-        };
-        let row_x = if show_preview {
-            (gw - (row_w + preview_w + MARGIN)) * 0.5
-        } else {
-            (gw - row_w) * 0.5
-        };
-        let rows = self.rows_for_tab(cfg, presets);
-
-        let mut ry = list_top - self.scroll;
-        for (idx, (label, value, enabled)) in rows.iter().enumerate() {
-            if ry + ROW_H > list_top && ry < list_bot {
-                let hovered = *enabled && in_rect(mx, my, row_x, ry, row_w, ROW_H - 2.0);
-                let bg = if idx % 2 == 0 {
-                    rgba(24, 28, 36, 195)
-                } else {
-                    rgba(20, 23, 30, 195)
-                };
-                batch.fill(atlas, row_x, ry, row_w, ROW_H - 2.0, bg);
-                let text_col = if *enabled { 0xFFE8_ECF2 } else { 0xFF70_7884 };
-                batch.text(atlas, label, row_x + 8.0, ry + 6.0, text_col, true);
-
-                let val_w = 116.0;
-                let vx = row_x + row_w - val_w - 4.0;
-                crate::game::spatial_gui::util::draw_button(
-                    batch,
-                    atlas,
-                    vx,
-                    ry + 1.0,
-                    val_w,
-                    ROW_H - 4.0,
-                    value,
-                    *enabled,
-                    hovered && mx >= vx,
-                );
-            }
-            ry += ROW_H;
-        }
-
-        if show_preview {
-            let px = row_x + row_w + MARGIN;
-            let mut py = list_top;
-            batch.fill(
-                atlas,
-                px - 4.0,
-                list_top - 2.0,
-                preview_w + 8.0,
-                (list_bot - list_top).max(40.0),
-                rgba(18, 21, 28, 190),
-            );
-            match self.tab {
-                ConfigTab::Appearance => {
-                    py += config_preview::render_screen_alpha_preview(
-                        batch, atlas, cfg, px, py, preview_w,
-                    ) + 8.0;
-                    py += config_preview::render_drop_shadow_preview(
-                        batch, atlas, cfg, px, py, preview_w,
-                    ) + 8.0;
-                    let _ = config_preview::render_world_effect_preview(
-                        batch, atlas, cfg, px, py, preview_w,
-                    );
-                }
-                ConfigTab::ThirdPerson => {
-                    let _ = config_preview::render_curve_preview(
-                        batch, atlas, cfg, true, px, py, preview_w,
-                    );
-                }
-                ConfigTab::FirstPerson => {
-                    let _ = config_preview::render_curve_preview(
-                        batch, atlas, cfg, false, px, py, preview_w,
-                    );
-                }
-                ConfigTab::Animations => {
-                    let _ = config_preview::render_animation_preview(
-                        batch, atlas, cfg, px, py, preview_w,
-                    );
-                }
-                _ => {}
-            }
-        }
-
-        // Bottom Done button
-        let bot_y = gh - MARGIN - BTN_H;
-        let done_x = (gw - 120.0) * 0.5;
-        crate::game::spatial_gui::util::draw_button(
-            batch,
-            atlas,
-            done_x,
-            bot_y,
-            120.0,
-            BTN_H,
-            &lang::tr("gui.done"),
-            true,
-            in_rect(mx, my, done_x, bot_y, 120.0, BTN_H),
-        );
-    }
-
-    fn rows_for_tab(
-        &self,
-        cfg: &SpatialGuiConfig,
-        presets: &PresetManager,
-    ) -> Vec<(String, String, bool)> {
-        let on_off = |b: bool| {
-            if b {
-                lang::tr("options.on")
-            } else {
-                lang::tr("options.off")
-            }
-        };
-        match self.tab {
-            ConfigTab::General => vec![
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enabled"),
-                    on_off(cfg.enabled),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.viewMode"),
-                    lang::tr(cfg.view_mode.translation_key()),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.pauseGameInSingleplayer"),
-                    on_off(cfg.pause_game_in_singleplayer),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.hideHud"),
-                    on_off(cfg.hide_hud),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.hideHotbar"),
-                    on_off(cfg.hide_hotbar),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.overrideGuiScale"),
-                    on_off(cfg.override_gui_scale),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.guiScale"),
-                    cfg.custom_gui_scale.to_string(),
-                    cfg.override_gui_scale,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.ignoreWorldInChat"),
-                    on_off(cfg.ignore_world_in_chat),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.spatial-gui.config.open_editor"),
-                    lang::tr("yacl3.spatial-gui.config.open_editor.button"),
-                    self.in_world,
-                ),
-            ],
-            ConfigTab::Screens => vec![
-                (
-                    lang::tr("spatial-gui.screen_manager.title"),
-                    lang::tr("yacl3.spatial-gui.config.screen_manager.button"),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.defaultEnableScreens"),
-                    on_off(cfg.default_enable_screens),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableForPauseScreen"),
-                    on_off(cfg.enable_for_pause_screen),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableForChatScreen"),
-                    on_off(cfg.enable_for_chat_screen),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableForInventoryScreen"),
-                    on_off(cfg.enable_for_inventory_screen),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableForCreativeScreen"),
-                    on_off(cfg.enable_for_creative_screen),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableForContainerScreens"),
-                    on_off(cfg.enable_for_container_screens),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableForModdedScreens"),
-                    on_off(cfg.enable_for_modded_screens),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableForConfigScreens"),
-                    on_off(cfg.enable_for_config_screens),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.forceEnableAllScreens"),
-                    on_off(cfg.force_enable_all_screens),
-                    true,
-                ),
-            ],
-            ConfigTab::Appearance => vec![
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.screenAlpha"),
-                    format!("{:.2}", cfg.screen_alpha),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.renderScalePercent"),
-                    format!("{}%", cfg.render_scale_percent),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.useLinearFiltering"),
-                    on_off(cfg.use_linear_filtering),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.useAnisotropicFiltering"),
-                    on_off(cfg.use_anisotropic_filtering),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.disableBackgroundBlur"),
-                    on_off(cfg.disable_background_blur),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.blurWorldBackground"),
-                    on_off(cfg.blur_world_background),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.worldBlurStrength"),
-                    cfg.world_blur_strength.to_string(),
-                    cfg.blur_world_background,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.worldEffect"),
-                    lang::tr(cfg.world_effect.translation_key()),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.disableScreenDimming"),
-                    on_off(cfg.disable_screen_dimming),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.depthTest"),
-                    on_off(cfg.depth_test),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.dropShadowEnabled"),
-                    on_off(cfg.drop_shadow_enabled),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.enableWorldLightingTint"),
-                    on_off(cfg.lighting_enabled),
-                    true,
-                ),
-            ],
-            ConfigTab::ThirdPerson => vec![
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.screenDistance"),
-                    format!("{:.2}", cfg.screen_distance),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.screenScale"),
-                    format!("{:.2}", cfg.screen_scale),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.screenSideOffset"),
-                    format!("{:.2}", cfg.screen_side_offset),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.screenHeightOffset"),
-                    format!("{:.2}", cfg.screen_height_offset),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.screenYawOffset"),
-                    format!("{:.1}°", cfg.screen_yaw_offset),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.screenPitchOffset"),
-                    format!("{:.1}°", cfg.screen_pitch_offset),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.thirdPersonCurvedScreenEnabled"),
-                    on_off(cfg.third_person_curved_screen_enabled),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.thirdPersonCurvedScreenArcDegrees"),
-                    format!("{:.0}°", cfg.third_person_curved_screen_arc_degrees),
-                    cfg.third_person_curved_screen_enabled,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.mirrorThirdPerson"),
-                    on_off(cfg.mirror_third_person),
-                    true,
-                ),
-                (
-                    lang::tr(
-                        "yacl3.config.spatial-gui:config.fallbackToFirstPersonOnBlockCollision",
-                    ),
-                    on_off(cfg.camera_collision_enabled),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.renderPlayerInFront"),
-                    on_off(cfg.render_player_in_front),
-                    true,
-                ),
-            ],
-            ConfigTab::FirstPerson => vec![
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenDistance"),
-                    format!("{:.2}", cfg.first_person_screen_distance),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenScale"),
-                    format!("{:.2}", cfg.first_person_screen_scale),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.curvedScreenEnabled"),
-                    on_off(cfg.first_person_curved_screen_enabled),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.anchorRotationInFirstPerson"),
-                    on_off(cfg.anchor_rotation_in_first_person),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.handPokeAnimation"),
-                    on_off(cfg.hand_poke_animation),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.useCrosshairForFirstPerson"),
-                    on_off(cfg.use_crosshair_for_first_person),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenFollowPitch"),
-                    on_off(cfg.first_person_screen_follow_pitch),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenFollowYaw"),
-                    on_off(cfg.first_person_screen_follow_yaw),
-                    true,
-                ),
-            ],
-            ConfigTab::Animations => vec![
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.openAnimationDurationMs"),
-                    format!("{} ms", cfg.open_animation_duration_ms),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.openAnimationEasing"),
-                    lang::tr(cfg.open_animation_easing.translation_key()),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.animateClose"),
-                    on_off(cfg.animate_close),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.closeAnimationDurationMs"),
-                    format!("{} ms", cfg.close_animation_duration_ms),
-                    cfg.animate_close,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.transitionDurationMs"),
-                    format!("{} ms", cfg.transition_duration_ms),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.transitionEasing"),
-                    lang::tr(cfg.transition_easing.translation_key()),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.transitionSkipPercentage"),
-                    format!("{}%", cfg.transition_skip_percentage),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.animateBodyRotation"),
-                    on_off(cfg.animate_body_rotation),
-                    true,
-                ),
-            ],
-            ConfigTab::Fov => vec![
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.overrideFov"),
-                    on_off(cfg.override_fov),
-                    true,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.fovOverrideMode"),
-                    lang::tr(cfg.fov_override_mode.translation_key()),
-                    cfg.override_fov,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.targetFov"),
-                    format!("{:.0}°", cfg.target_fov),
-                    cfg.override_fov,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.targetFovPercent"),
-                    format!("{:.0}%", cfg.target_fov_percent),
-                    cfg.override_fov,
-                ),
-                (
-                    lang::tr("yacl3.config.spatial-gui:config.fovTransitionDurationMs"),
-                    format!("{} ms", cfg.fov_transition_duration_ms),
-                    cfg.override_fov,
-                ),
-            ],
-            ConfigTab::Presets => presets
-                .all_ids()
-                .into_iter()
-                .map(|id| {
-                    let active = cfg.active_preset.as_deref() == Some(id.as_str());
-                    let name = PresetManager::display_name(&id);
-                    let btn = if active {
-                        format!("★ {}", lang::tr("yacl3.spatial-gui.config.preset"))
-                    } else {
-                        lang::tr("yacl3.spatial-gui.config.open_editor.button")
-                    };
-                    (name, btn, true)
-                })
-                .collect(),
-        }
-    }
-
-    pub fn mouse_scroll(&mut self, dy: f32) {
-        self.scroll = (self.scroll - dy * 16.0).max(0.0);
-    }
-
-    pub fn mouse_click(
-        &mut self,
-        mx: f32,
-        my: f32,
-        cfg: &mut SpatialGuiConfig,
         presets: &PresetManager,
         game_dir: &Path,
     ) -> ConfigAction {
-        let gw = self.gui_width;
-        let gh = self.gui_height;
+        let step = self.step();
+        let mut gfx = GfxImpl::new(game, batch, self.start);
+        self.ui.begin(&mut gfx, step, 0);
+        let escape_pressed = !self.ui.take_escapes().is_empty();
 
-        // Done button
-        let bot_y = gh - MARGIN - BTN_H;
-        let done_x = (gw - 120.0) * 0.5;
-        if in_rect(mx, my, done_x, bot_y, 120.0, BTN_H) {
-            cfg.save(game_dir);
-            return ConfigAction::Close;
-        }
+        let t = theme();
+        let (sw, sh) = (gfx.screen_width(), gfx.screen_height());
+        gfx.fill(0, 0, sw, sh, t.backdrop);
 
-        // Tabs
-        let tab_y = MARGIN + 18.0;
-        let tab_w = ((gw - MARGIN * 2.0) / ConfigTab::ALL.len() as f32).max(40.0);
-        if my >= tab_y && my < tab_y + 18.0 {
-            for (i, tab) in ConfigTab::ALL.iter().enumerate() {
-                let tx = MARGIN + i as f32 * tab_w;
-                if mx >= tx && mx < tx + tab_w {
-                    self.tab = *tab;
-                    self.scroll = 0.0;
-                    return ConfigAction::None;
-                }
-            }
-        }
+        let w = (sw - 24).clamp(260.min(sw), 680);
+        let h = (sh - 24).clamp(210.min(sh), 460);
+        let x0 = (sw - w) / 2;
+        let y0 = (sh - h) / 2;
+        let x1 = x0 + w;
+        let y1 = y0 + h;
 
-        // Rows
-        let list_top = tab_y + 24.0;
-        let list_bot = gh - MARGIN - BTN_H - 6.0;
-        let show_preview = matches!(
-            self.tab,
-            ConfigTab::Appearance
-                | ConfigTab::ThirdPerson
-                | ConfigTab::FirstPerson
-                | ConfigTab::Animations
-        ) && gw >= 440.0;
-        let preview_w = if show_preview { 148.0 } else { 0.0 };
-        let row_w = if show_preview {
-            (gw - preview_w - MARGIN * 3.0).min(380.0)
-        } else {
-            (gw - MARGIN * 2.0).min(460.0)
-        };
-        let row_x = if show_preview {
-            (gw - (row_w + preview_w + MARGIN)) * 0.5
-        } else {
-            (gw - row_w) * 0.5
-        };
-        if my < list_top || my >= list_bot || mx < row_x || mx >= row_x + row_w {
-            return ConfigAction::None;
+        paint::window(&mut gfx, x0, y0, x1, y1, theme::Theme::TITLE_H);
+        self.draw_title(&mut gfx, x0, y0, x1);
+
+        let body_top = y0 + theme::Theme::TITLE_H;
+        let footer_h = 30;
+        let body_bottom = y1 - footer_h;
+
+        gfx.fill(x0 + 1, body_top, x1 - 1, body_bottom, t.pane);
+        self.draw_tabs(
+            &mut gfx,
+            x0 + 1,
+            body_top,
+            x1 - 1,
+            body_bottom,
+            presets,
+            game_dir,
+        );
+
+        gfx.fill(x0 + 1, body_bottom, x1 - 1, body_bottom + 1, t.sep);
+        gfx.fill(x0 + 1, body_bottom + 1, x1 - 1, y1 - 1, t.rail);
+        self.draw_footer(&mut gfx, x0, body_bottom + 1, x1, game_dir);
+
+        self.ui.end(&mut gfx, 0);
+        if escape_pressed
+            || self
+                .ui
+                .unhandled_keys()
+                .iter()
+                .any(|(key, _)| *key == keys::ESCAPE)
+        {
+            self.draft = self.saved.clone();
+            self.pending_action = ConfigAction::Close;
         }
-        let idx = ((my - list_top + self.scroll) / ROW_H).floor() as isize;
-        if idx < 0 {
-            return ConfigAction::None;
+        let action = self.pending_action;
+        self.pending_action = ConfigAction::None;
+        action
+    }
+
+    fn draw_title(&mut self, g: &mut dyn Gfx, x0: i32, y0: i32, x1: i32) {
+        let t = theme();
+        let title = lang::tr("yacl3.config.spatial-gui:config.title");
+        paint::heading(g, &title, x0 + 10, y0 + 9, t.ink_1);
+
+        let close_w = 20;
+        let close_x = x1 - close_w - 6;
+        if self
+            .ui
+            .button(g, "sg/close", close_x, y0 + 5, close_w, 18, "X", false)
+        {
+            self.draft = self.saved.clone();
+            self.pending_action = ConfigAction::Close;
         }
-        let idx = idx as usize;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_tabs(
+        &mut self,
+        g: &mut dyn Gfx,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        presets: &PresetManager,
+        game_dir: &Path,
+    ) {
+        let labels: Vec<String> = ConfigTab::ALL
+            .iter()
+            .map(|tab| lang::tr(tab.label_key()))
+            .collect();
+        let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let chosen = self.ui.strip(
+            g,
+            "sg/tabs",
+            x0 + 8,
+            y0 + 6,
+            x1 - x0 - 16,
+            &label_refs,
+            None,
+            self.tab.index() as i32,
+        );
+        let next = ConfigTab::ALL
+            .get(chosen.clamp(0, (ConfigTab::ALL.len() - 1) as i32) as usize)
+            .copied()
+            .unwrap_or_default();
+        self.tab = next;
+
+        let scroll_top = y0 + 6 + self.ui.strip_height() + 6;
+        let sid = format!("sg/scroll/{}", self.tab.index());
+        self.ui.begin_scroll(g, &sid, x0, scroll_top, x1, y1);
+
+        let form_id = format!("sg/form/{}", self.tab.index());
+        let mut form = Form::new(&mut self.ui, g, &form_id, 8, (x1 - x0) - 10);
 
         match self.tab {
-            ConfigTab::General => match idx {
-                0 => cfg.enabled = !cfg.enabled,
-                1 => cfg.view_mode = cfg.view_mode.cycle(),
-                2 => cfg.pause_game_in_singleplayer = !cfg.pause_game_in_singleplayer,
-                3 => cfg.hide_hud = !cfg.hide_hud,
-                4 => cfg.hide_hotbar = !cfg.hide_hotbar,
-                5 => cfg.override_gui_scale = !cfg.override_gui_scale,
-                6 => cfg.custom_gui_scale = (cfg.custom_gui_scale % 6) + 1,
-                7 => cfg.ignore_world_in_chat = !cfg.ignore_world_in_chat,
-                8 if self.in_world => return ConfigAction::OpenEditor,
-                _ => {}
-            },
-            ConfigTab::Screens => match idx {
-                0 => return ConfigAction::OpenScreenManager,
-                1 => cfg.default_enable_screens = !cfg.default_enable_screens,
-                2 => cfg.enable_for_pause_screen = !cfg.enable_for_pause_screen,
-                3 => cfg.enable_for_chat_screen = !cfg.enable_for_chat_screen,
-                4 => cfg.enable_for_inventory_screen = !cfg.enable_for_inventory_screen,
-                5 => cfg.enable_for_creative_screen = !cfg.enable_for_creative_screen,
-                6 => cfg.enable_for_container_screens = !cfg.enable_for_container_screens,
-                7 => cfg.enable_for_modded_screens = !cfg.enable_for_modded_screens,
-                8 => cfg.enable_for_config_screens = !cfg.enable_for_config_screens,
-                9 => cfg.force_enable_all_screens = !cfg.force_enable_all_screens,
-                _ => {}
-            },
-            ConfigTab::Appearance => match idx {
-                0 => cfg.screen_alpha = step_cycle(cfg.screen_alpha, 0.1, 0.2, 1.0),
-                1 => {
-                    cfg.render_scale_percent = match cfg.render_scale_percent {
-                        25 => 50,
-                        50 => 75,
-                        75 => 100,
-                        _ => 25,
-                    }
-                }
-                2 => cfg.use_linear_filtering = !cfg.use_linear_filtering,
-                3 => cfg.use_anisotropic_filtering = !cfg.use_anisotropic_filtering,
-                4 => cfg.disable_background_blur = !cfg.disable_background_blur,
-                5 => cfg.blur_world_background = !cfg.blur_world_background,
-                6 => cfg.world_blur_strength = (cfg.world_blur_strength % 10) + 1,
-                7 => cfg.world_effect = cfg.world_effect.cycle(),
-                8 => cfg.disable_screen_dimming = !cfg.disable_screen_dimming,
-                9 => cfg.depth_test = !cfg.depth_test,
-                10 => cfg.drop_shadow_enabled = !cfg.drop_shadow_enabled,
-                11 => cfg.lighting_enabled = !cfg.lighting_enabled,
-                _ => {}
-            },
-            ConfigTab::ThirdPerson => match idx {
-                0 => cfg.screen_distance = step_cycle(cfg.screen_distance, 0.25, 1.0, 4.0),
-                1 => cfg.screen_scale = step_cycle(cfg.screen_scale, 0.1, 0.5, 2.0),
-                2 => cfg.screen_side_offset = step_cycle(cfg.screen_side_offset, 0.25, -2.0, 2.0),
-                3 => {
-                    cfg.screen_height_offset = step_cycle(cfg.screen_height_offset, 0.25, -2.0, 2.0)
-                }
-                4 => cfg.screen_yaw_offset = step_cycle(cfg.screen_yaw_offset, 15.0, -45.0, 45.0),
-                5 => {
-                    cfg.screen_pitch_offset = step_cycle(cfg.screen_pitch_offset, 10.0, -30.0, 30.0)
-                }
-                6 => {
-                    cfg.third_person_curved_screen_enabled = !cfg.third_person_curved_screen_enabled
-                }
-                7 => {
-                    cfg.third_person_curved_screen_arc_degrees = step_cycle(
-                        cfg.third_person_curved_screen_arc_degrees,
-                        15.0,
-                        15.0,
-                        150.0,
-                    )
-                }
-                8 => cfg.mirror_third_person = !cfg.mirror_third_person,
-                9 => cfg.camera_collision_enabled = !cfg.camera_collision_enabled,
-                10 => cfg.render_player_in_front = !cfg.render_player_in_front,
-                _ => {}
-            },
-            ConfigTab::FirstPerson => match idx {
-                0 => {
-                    cfg.first_person_screen_distance =
-                        step_cycle(cfg.first_person_screen_distance, 0.25, 1.0, 4.0)
-                }
-                1 => {
-                    cfg.first_person_screen_scale =
-                        step_cycle(cfg.first_person_screen_scale, 0.1, 0.5, 2.0)
-                }
-                2 => {
-                    cfg.first_person_curved_screen_enabled = !cfg.first_person_curved_screen_enabled
-                }
-                3 => cfg.anchor_rotation_in_first_person = !cfg.anchor_rotation_in_first_person,
-                4 => cfg.hand_poke_animation = !cfg.hand_poke_animation,
-                5 => cfg.use_crosshair_for_first_person = !cfg.use_crosshair_for_first_person,
-                6 => cfg.first_person_screen_follow_pitch = !cfg.first_person_screen_follow_pitch,
-                7 => cfg.first_person_screen_follow_yaw = !cfg.first_person_screen_follow_yaw,
-                _ => {}
-            },
-            ConfigTab::Animations => match idx {
-                0 => cfg.open_animation_duration_ms = (cfg.open_animation_duration_ms + 50) % 600,
-                1 => cfg.open_animation_easing = cfg.open_animation_easing.cycle(),
-                2 => cfg.animate_close = !cfg.animate_close,
-                3 => cfg.close_animation_duration_ms = (cfg.close_animation_duration_ms + 50) % 600,
-                4 => cfg.transition_duration_ms = (cfg.transition_duration_ms + 100) % 1000,
-                5 => cfg.transition_easing = cfg.transition_easing.cycle(),
-                6 => cfg.transition_skip_percentage = (cfg.transition_skip_percentage + 10) % 90,
-                7 => cfg.animate_body_rotation = !cfg.animate_body_rotation,
-                _ => {}
-            },
-            ConfigTab::Fov => match idx {
-                0 => cfg.override_fov = !cfg.override_fov,
-                1 => cfg.fov_override_mode = cfg.fov_override_mode.cycle(),
-                2 => cfg.target_fov = step_cycle(cfg.target_fov, 5.0, 50.0, 110.0),
-                3 => cfg.target_fov_percent = step_cycle(cfg.target_fov_percent, 10.0, 60.0, 140.0),
-                4 => cfg.fov_transition_duration_ms = (cfg.fov_transition_duration_ms + 100) % 1000,
-                _ => {}
-            },
-            ConfigTab::Presets => {
-                if let Some(id) = presets.all_ids().get(idx) {
-                    self.last_preset_changes = presets.apply(id, cfg);
-                }
+            ConfigTab::General => self.draw_general_tab(&mut form, g),
+            ConfigTab::Screens => self.draw_screens_tab(&mut form, g),
+            ConfigTab::Appearance => self.draw_appearance_tab(&mut form, g),
+            ConfigTab::ThirdPerson => self.draw_third_person_tab(&mut form, g),
+            ConfigTab::FirstPerson => self.draw_first_person_tab(&mut form, g),
+            ConfigTab::Animations => self.draw_animations_tab(&mut form, g),
+            ConfigTab::Fov => self.draw_fov_tab(&mut form, g),
+            ConfigTab::Presets => self.draw_presets_tab(&mut form, g, presets, game_dir),
+        }
+
+        form.end(&mut self.ui);
+        let content_h = form.height();
+        self.ui
+            .end_scroll(g, &sid, x0, scroll_top, x1, y1, content_h);
+    }
+
+    fn draw_footer(&mut self, g: &mut dyn Gfx, x0: i32, y0: i32, x1: i32, game_dir: &Path) {
+        let btn_y = y0 + 4;
+        let save_label = lang::tr("gui.done");
+        let save_w = (g.text_width(&save_label) + 22).max(76);
+        if self.ui.button(
+            g,
+            "sg/done",
+            x1 - save_w - 8,
+            btn_y,
+            save_w,
+            20,
+            &save_label,
+            true,
+        ) {
+            self.draft.clamp();
+            self.draft.save(game_dir);
+            self.saved = self.draft.clone();
+            self.pending_action = ConfigAction::Close;
+        }
+
+        let cancel_label = lang::tr("gui.cancel");
+        let cancel_w = (g.text_width(&cancel_label) + 20).max(66);
+        if self.ui.button(
+            g,
+            "sg/cancel",
+            x1 - save_w - cancel_w - 14,
+            btn_y,
+            cancel_w,
+            20,
+            &cancel_label,
+            false,
+        ) {
+            self.draft = self.saved.clone();
+            self.pending_action = ConfigAction::Close;
+        }
+
+        if self.in_world {
+            let ed_label = lang::tr("yacl3.spatial-gui.config.open_editor");
+            let ed_w = (g.text_width(&ed_label) + 20).max(86);
+            if self
+                .ui
+                .button(g, "sg/editor", x0 + 8, btn_y, ed_w, 20, &ed_label, false)
+            {
+                self.draft.clamp();
+                self.draft.save(game_dir);
+                self.pending_action = ConfigAction::OpenEditor;
             }
         }
-        cfg.clamp();
-        cfg.save(game_dir);
-        ConfigAction::None
     }
 
-    pub fn key_press(&self, key: KeyCode) -> bool {
-        key == KeyCode::Escape
+    fn draw_general_tab(&mut self, f: &mut Form, g: &mut dyn Gfx) {
+        f.heading(
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.category.general"),
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enabled"),
+            &mut self.draft.enabled,
+        );
+        let vm_labels = [
+            lang::tr("spatial-gui.view_mode.third_person"),
+            lang::tr("spatial-gui.view_mode.first_person"),
+        ];
+        let vm_refs = [vm_labels[0].as_str(), vm_labels[1].as_str()];
+        let vm_idx = match self.draft.view_mode {
+            ViewMode::ThirdPerson => 0,
+            ViewMode::FirstPerson => 1,
+        };
+        let next_vm = f.segmented(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.viewMode"),
+            &vm_refs,
+            vm_idx,
+            None,
+        );
+        self.draft.view_mode = if next_vm == 1 {
+            ViewMode::FirstPerson
+        } else {
+            ViewMode::ThirdPerson
+        };
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.pauseGameInSingleplayer"),
+            &mut self.draft.pause_game_in_singleplayer,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.hideHud"),
+            &mut self.draft.hide_hud,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.hideHotbar"),
+            &mut self.draft.hide_hotbar,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.overrideGuiScale"),
+            &mut self.draft.override_gui_scale,
+        );
+        self.draft.custom_gui_scale = f.int_slider(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.guiScale"),
+            self.draft.custom_gui_scale,
+            1,
+            6,
+            3,
+            None,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.ignoreWorldInChat"),
+            &mut self.draft.ignore_world_in_chat,
+        );
+    }
+
+    fn draw_screens_tab(&mut self, f: &mut Form, g: &mut dyn Gfx) {
+        f.heading(
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.category.screens"),
+        );
+        let sm_label = lang::tr("yacl3.spatial-gui.config.screen_manager");
+        if f.button(
+            &mut self.ui,
+            g,
+            &sm_label,
+            &lang::tr("yacl3.spatial-gui.config.open_editor.button"),
+            None,
+        ) {
+            self.pending_action = ConfigAction::OpenScreenManager;
+        }
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.forceEnableAllScreens"),
+            &mut self.draft.force_enable_all_screens,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.defaultEnableScreens"),
+            &mut self.draft.default_enable_screens,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableForPauseScreen"),
+            &mut self.draft.enable_for_pause_screen,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableForChatScreen"),
+            &mut self.draft.enable_for_chat_screen,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableForInventoryScreen"),
+            &mut self.draft.enable_for_inventory_screen,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableForCreativeScreen"),
+            &mut self.draft.enable_for_creative_screen,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableForContainerScreens"),
+            &mut self.draft.enable_for_container_screens,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableForModdedScreens"),
+            &mut self.draft.enable_for_modded_screens,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableForConfigScreens"),
+            &mut self.draft.enable_for_config_screens,
+        );
+    }
+
+    fn draw_appearance_tab(&mut self, f: &mut Form, g: &mut dyn Gfx) {
+        f.heading(
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.category.appearance"),
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.screenAlpha"),
+            0.05,
+            1.0,
+            1.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.screen_alpha,
+        );
+        let rs = f.int_slider(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.renderScalePercent"),
+            self.draft.render_scale_percent as i32,
+            25,
+            100,
+            100,
+            None,
+        );
+        self.draft.render_scale_percent = rs.clamp(25, 100) as u32;
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.useLinearFiltering"),
+            &mut self.draft.use_linear_filtering,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.useAnisotropicFiltering"),
+            &mut self.draft.use_anisotropic_filtering,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.disableBackgroundBlur"),
+            &mut self.draft.disable_background_blur,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.blurWorldBackground"),
+            &mut self.draft.blur_world_background,
+        );
+        self.draft.world_blur_strength = f.int_slider(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.worldBlurStrength"),
+            self.draft.world_blur_strength,
+            1,
+            10,
+            5,
+            None,
+        );
+        if f.button(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.worldEffect"),
+            &lang::tr(self.draft.world_effect.label_key()),
+            None,
+        ) {
+            self.draft.world_effect = self.draft.world_effect.cycle();
+        }
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.disableScreenDimming"),
+            &mut self.draft.disable_screen_dimming,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.depthTest"),
+            &mut self.draft.depth_test,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.dropShadowEnabled"),
+            &mut self.draft.drop_shadow_enabled,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.dropShadowOpacity"),
+            0.0,
+            1.0,
+            0.65,
+            0.05,
+            "%.2f",
+            &mut self.draft.drop_shadow_opacity,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.enableWorldLightingTint"),
+            &mut self.draft.lighting_enabled,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.lightingTintStrength"),
+            0.0,
+            1.0,
+            0.5,
+            0.05,
+            "%.2f",
+            &mut self.draft.lighting_strength,
+        );
+    }
+
+    fn draw_third_person_tab(&mut self, f: &mut Form, g: &mut dyn Gfx) {
+        f.heading(
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.category.thirdPerson"),
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.screenDistance"),
+            0.5,
+            6.0,
+            2.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.screen_distance,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.screenScale"),
+            0.2,
+            3.0,
+            0.9,
+            0.05,
+            "%.2f",
+            &mut self.draft.screen_scale,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.screenSideOffset"),
+            -3.0,
+            3.0,
+            0.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.screen_side_offset,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.screenHeightOffset"),
+            -2.0,
+            2.0,
+            0.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.screen_height_offset,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.screenYawOffset"),
+            -90.0,
+            90.0,
+            0.0,
+            1.0,
+            "%.0f",
+            &mut self.draft.screen_yaw_offset,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.screenPitchOffset"),
+            -60.0,
+            60.0,
+            0.0,
+            1.0,
+            "%.0f",
+            &mut self.draft.screen_pitch_offset,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.thirdPersonCurvedScreenEnabled"),
+            &mut self.draft.third_person_curved_screen_enabled,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.thirdPersonCurvedScreenArcDegrees"),
+            -180.0,
+            180.0,
+            50.0,
+            5.0,
+            "%.0f",
+            &mut self.draft.third_person_curved_screen_arc_degrees,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.cameraDistance"),
+            0.5,
+            6.0,
+            1.6,
+            0.05,
+            "%.2f",
+            &mut self.draft.camera_distance,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.cameraOrbitYaw"),
+            -180.0,
+            180.0,
+            0.0,
+            1.0,
+            "%.0f",
+            &mut self.draft.camera_yaw_offset,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.cameraTargetPitch"),
+            -90.0,
+            90.0,
+            10.0,
+            1.0,
+            "%.0f",
+            &mut self.draft.camera_pitch_offset,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.cameraSideOffset"),
+            -3.0,
+            3.0,
+            -1.2,
+            0.05,
+            "%.2f",
+            &mut self.draft.camera_side_offset,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.cameraHeightOffset"),
+            -1.0,
+            4.0,
+            1.5,
+            0.05,
+            "%.2f",
+            &mut self.draft.camera_height_offset,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.mirrorThirdPerson"),
+            &mut self.draft.mirror_third_person,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.fallbackToFirstPersonOnBlockCollision"),
+            &mut self.draft.camera_collision_enabled,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.renderPlayerInFront"),
+            &mut self.draft.render_player_in_front,
+        );
+    }
+
+    fn draw_first_person_tab(&mut self, f: &mut Form, g: &mut dyn Gfx) {
+        f.heading(
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.category.firstPerson"),
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenDistance"),
+            0.5,
+            6.0,
+            2.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.first_person_screen_distance,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenScale"),
+            0.2,
+            3.0,
+            1.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.first_person_screen_scale,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenSideOffset"),
+            -3.0,
+            3.0,
+            0.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.first_person_screen_side_offset,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenHeightOffset"),
+            -2.0,
+            2.0,
+            0.0,
+            0.05,
+            "%.2f",
+            &mut self.draft.first_person_screen_height_offset,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.curvedScreenEnabled"),
+            &mut self.draft.first_person_curved_screen_enabled,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.curvedScreenArcDegrees"),
+            -180.0,
+            180.0,
+            30.0,
+            5.0,
+            "%.0f",
+            &mut self.draft.first_person_curved_screen_arc_degrees,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.useCrosshairForFirstPerson"),
+            &mut self.draft.use_crosshair_for_first_person,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.anchorRotationInFirstPerson"),
+            &mut self.draft.anchor_rotation_in_first_person,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.handPokeAnimation"),
+            &mut self.draft.hand_poke_animation,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenFollowPitch"),
+            &mut self.draft.first_person_screen_follow_pitch,
+        );
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.firstPersonScreenFollowYaw"),
+            &mut self.draft.first_person_screen_follow_yaw,
+        );
+    }
+
+    fn draw_animations_tab(&mut self, f: &mut Form, g: &mut dyn Gfx) {
+        f.heading(
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.category.animations"),
+        );
+        self.draft.open_animation_duration_ms = f
+            .int_slider(
+                &mut self.ui,
+                g,
+                &lang::tr("yacl3.config.spatial-gui:config.openAnimationDurationMs"),
+                self.draft.open_animation_duration_ms as i32,
+                0,
+                2000,
+                250,
+                None,
+            )
+            .max(0) as u64;
+        if f.button(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.openAnimationEasing"),
+            &lang::tr(self.draft.open_animation_easing.label_key()),
+            None,
+        ) {
+            self.draft.open_animation_easing = self.draft.open_animation_easing.cycle();
+        }
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.animateClose"),
+            &mut self.draft.animate_close,
+        );
+        self.draft.close_animation_duration_ms = f
+            .int_slider(
+                &mut self.ui,
+                g,
+                &lang::tr("yacl3.config.spatial-gui:config.closeAnimationDurationMs"),
+                self.draft.close_animation_duration_ms as i32,
+                0,
+                2000,
+                200,
+                None,
+            )
+            .max(0) as u64;
+        self.draft.transition_duration_ms = f
+            .int_slider(
+                &mut self.ui,
+                g,
+                &lang::tr("yacl3.config.spatial-gui:config.transitionDurationMs"),
+                self.draft.transition_duration_ms as i32,
+                0,
+                2000,
+                400,
+                None,
+            )
+            .max(0) as u64;
+        if f.button(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.transitionEasing"),
+            &lang::tr(self.draft.transition_easing.label_key()),
+            None,
+        ) {
+            self.draft.transition_easing = self.draft.transition_easing.cycle();
+        }
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.animateBodyRotation"),
+            &mut self.draft.animate_body_rotation,
+        );
+    }
+
+    fn draw_fov_tab(&mut self, f: &mut Form, g: &mut dyn Gfx) {
+        f.heading(g, &lang::tr("yacl3.config.spatial-gui:config.category.fov"));
+        toggle(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.overrideFov"),
+            &mut self.draft.override_fov,
+        );
+        let fov_labels = [
+            lang::tr("spatial-gui.fov_override_mode.fixed"),
+            lang::tr("spatial-gui.fov_override_mode.percentage"),
+        ];
+        let fov_refs = [fov_labels[0].as_str(), fov_labels[1].as_str()];
+        let idx = match self.draft.fov_override_mode {
+            FovOverrideMode::Fixed => 0,
+            FovOverrideMode::Percentage => 1,
+        };
+        let next = f.segmented(
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.fovOverrideMode"),
+            &fov_refs,
+            idx,
+            None,
+        );
+        self.draft.fov_override_mode = if next == 0 {
+            FovOverrideMode::Fixed
+        } else {
+            FovOverrideMode::Percentage
+        };
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.targetFov"),
+            30.0,
+            120.0,
+            70.0,
+            1.0,
+            "%.0f",
+            &mut self.draft.target_fov,
+        );
+        slider(
+            f,
+            &mut self.ui,
+            g,
+            &lang::tr("yacl3.config.spatial-gui:config.targetFovPercent"),
+            30.0,
+            200.0,
+            100.0,
+            5.0,
+            "%.0f",
+            &mut self.draft.target_fov_percent,
+        );
+        self.draft.fov_transition_duration_ms = f
+            .int_slider(
+                &mut self.ui,
+                g,
+                &lang::tr("yacl3.config.spatial-gui:config.fovTransitionDurationMs"),
+                self.draft.fov_transition_duration_ms as i32,
+                0,
+                2000,
+                400,
+                None,
+            )
+            .max(0) as u64;
+    }
+
+    fn draw_presets_tab(
+        &mut self,
+        f: &mut Form,
+        g: &mut dyn Gfx,
+        presets: &PresetManager,
+        game_dir: &Path,
+    ) {
+        f.heading(g, &lang::tr("yacl3.spatial-gui.config.preset"));
+        for id in presets.all_ids() {
+            let active = self.draft.active_preset.as_deref() == Some(id.as_str());
+            let name = PresetManager::display_name(&id);
+            let btn = if active { "★ Active" } else { "Apply" };
+            if f.button(&mut self.ui, g, &name, btn, None) {
+                presets.apply_preset(&id, &mut self.draft, game_dir);
+            }
+        }
     }
 }
 
-fn step_cycle(val: f32, step: f32, min: f32, max: f32) -> f32 {
-    let next = val + step;
-    if next > max + 1e-4 {
-        min
-    } else {
-        next.clamp(min, max)
-    }
+fn toggle(f: &mut Form, ui: &mut Ui, g: &mut dyn Gfx, label: &str, value: &mut bool) {
+    *value = f.toggle(ui, g, label, *value, None);
 }
 
-fn in_rect(mx: f32, my: f32, x: f32, y: f32, w: f32, h: f32) -> bool {
-    mx >= x && mx < x + w && my >= y && my < y + h
+#[allow(clippy::too_many_arguments)]
+fn slider(
+    f: &mut Form,
+    ui: &mut Ui,
+    g: &mut dyn Gfx,
+    label: &str,
+    min: f32,
+    max: f32,
+    default: f32,
+    step: f32,
+    fmt: &str,
+    value: &mut f32,
+) {
+    *value = f.slider(ui, g, label, *value, min, max, default, step, fmt, None);
 }

@@ -450,7 +450,7 @@ impl Game<'_> {
         let mut tooltip = None;
         for &(x, y, bw, key, id, active) in &layout.buttons {
             let is_focused = self.pause_focus == Some(id);
-            let hover = active && (ui::hovered(self.cursor, x, y, bw, 20.0) || is_focused);
+            let hover = active && (ui::hovered(self.gui_cursor(), x, y, bw, 20.0) || is_focused);
             let label = match (id, &additions) {
                 (14, Some((label, _))) => label.clone(),
                 (16, _) => Text::literal(crate::game::modmenu::mods_button_text_for(
@@ -491,7 +491,7 @@ impl Game<'_> {
             let active = icon_active(i, friends);
             let is_focused = (self.pause_focus == Some(10) && i == FRIENDS_ICON)
                 || (self.pause_focus == Some(12 + i as u8));
-            let hover = active && (ui::hovered(self.cursor, x, y, 20.0, 20.0) || is_focused);
+            let hover = active && (ui::hovered(self.gui_cursor(), x, y, 20.0, 20.0) || is_focused);
             // The icon has no label: name it for controller focus and the
             // control socket's widget tree.
             if i == FRIENDS_ICON {
@@ -540,7 +540,7 @@ impl Game<'_> {
         }
         if let Some((mx, my)) = layout.modmenu_icon {
             let hover =
-                ui::hovered(self.cursor, mx, my, 20.0, 20.0) || self.pause_focus == Some(16);
+                ui::hovered(self.gui_cursor(), mx, my, 20.0, 20.0) || self.pause_focus == Some(16);
             ui::button(
                 batch,
                 atlas,
@@ -584,7 +584,7 @@ impl Game<'_> {
                 .into_iter()
                 .map(|(line, _)| line)
                 .collect();
-            ui::tooltip(batch, atlas, &lines, self.cursor);
+            ui::tooltip(batch, atlas, &lines, self.gui_cursor());
         }
     }
     pub(super) fn execute_pause_action(&mut self, hit: u8) -> Result<()> {
@@ -679,19 +679,19 @@ impl Game<'_> {
             .buttons
             .iter()
             .copied()
-            .find(|b| b.5 && ui::hovered(self.cursor, b.0, b.1, b.2, 20.0))
+            .find(|b| b.5 && ui::hovered(self.gui_cursor(), b.0, b.1, b.2, 20.0))
             .map(|b| b.4)
             .or_else(|| {
                 // The report bugs, feedback and player reporting icons (ids 12, 13 and 15).
                 [0, 1, 3]
                     .into_iter()
-                    .find(|&i| ui::hovered(self.cursor, icons[i].0, icons[i].1, 20.0, 20.0))
+                    .find(|&i| ui::hovered(self.gui_cursor(), icons[i].0, icons[i].1, 20.0, 20.0))
                     .map(|i| 12 + i as u8)
             })
             .or_else(|| {
                 (self.friends_shown()
                     && ui::hovered(
-                        self.cursor,
+                        self.gui_cursor(),
                         icons[FRIENDS_ICON].0,
                         icons[FRIENDS_ICON].1,
                         20.0,
@@ -702,7 +702,7 @@ impl Game<'_> {
             .or_else(|| {
                 layout
                     .modmenu_icon
-                    .filter(|&(mx, my)| ui::hovered(self.cursor, mx, my, 20.0, 20.0))
+                    .filter(|&(mx, my)| ui::hovered(self.gui_cursor(), mx, my, 20.0, 20.0))
                     .map(|_| 16)
             });
         if let Some(id) = hit {
@@ -882,7 +882,7 @@ impl Game<'_> {
             confirm.draw_active(
                 batch,
                 atlas,
-                self.cursor,
+                self.gui_cursor(),
                 [&labels[0], &labels[1]],
                 opened.elapsed().as_millis() >= 1000,
             );
@@ -932,7 +932,7 @@ impl Game<'_> {
             .is_none_or(|t| t.elapsed().as_millis() >= 1000);
         for (x, y, key, id) in death_buttons(w, h, self.level.hardcore) {
             let is_focused = self.death_focus == Some(id);
-            let hover = active && (ui::hovered(self.cursor, x, y, 200.0, 20.0) || is_focused);
+            let hover = active && (ui::hovered(self.gui_cursor(), x, y, 200.0, 20.0) || is_focused);
             ui::button(
                 batch,
                 atlas,
@@ -954,11 +954,11 @@ impl Game<'_> {
                 &|c, style| atlas.font.advance(c, style),
                 cause,
                 w,
-                self.cursor,
+                self.gui_cursor(),
             )
         {
             if let Some(hover) = &style.hover {
-                ui::tooltip(batch, atlas, &[(**hover).clone()], self.cursor);
+                ui::tooltip(batch, atlas, &[(**hover).clone()], self.gui_cursor());
             }
             if style.click.is_some() {
                 widgets::request_cursor(widgets::Cursor::PointingHand);
@@ -995,7 +995,7 @@ impl Game<'_> {
                 &title,
                 &Text::literal(""),
             );
-            if let Some(yes) = confirm.answer_at(self.cursor) {
+            if let Some(yes) = confirm.answer_at(self.gui_cursor()) {
                 self.death_focus = Some(if yes { 0 } else { 1 });
                 self.death_confirm_answer(yes)?;
             }
@@ -1013,7 +1013,7 @@ impl Game<'_> {
                 &|c, style| atlas.font.advance(c, style),
                 cause,
                 mid,
-                self.cursor,
+                self.gui_cursor(),
             ) {
                 self.click_url(url);
                 return Ok(());
@@ -1026,7 +1026,7 @@ impl Game<'_> {
         let b = self.interface_batch(size);
         let hit = death_buttons(b.width, b.height, self.level.hardcore)
             .into_iter()
-            .find(|d| ui::hovered(self.cursor, d.0, d.1, 200.0, 20.0))
+            .find(|d| ui::hovered(self.gui_cursor(), d.0, d.1, 200.0, 20.0))
             .map(|d| d.3);
         if let Some(id) = hit {
             self.death_focus = Some(id);

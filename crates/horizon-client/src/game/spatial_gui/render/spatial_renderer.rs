@@ -15,6 +15,8 @@ pub struct SpatialGuiRenderer {
     pub open_start: Option<Instant>,
     pub transition_start: Option<Instant>,
     pub rotation_anchored: bool,
+    pub crosshair_mode_enabled: bool,
+    pub mouse_free: bool,
     pub anchored_yaw: f32,
     pub anchored_pitch: f32,
     pub camera_override_pos: Option<[f64; 3]>,
@@ -65,7 +67,9 @@ impl SpatialGuiRenderer {
     pub fn is_crosshair_mode_active(&self) -> bool {
         self.is_active()
             && self.active_view_mode == ViewMode::FirstPerson
+            && self.crosshair_mode_enabled
             && !self.rotation_anchored
+            && !self.mouse_free
     }
 
     /// Hooks a newly opened GUI screen into Spatial GUI.
@@ -79,14 +83,17 @@ impl SpatialGuiRenderer {
         let same_screen = self.active_screen_id.as_deref() == Some(screen_id);
         self.active_screen_id = Some(screen_id.to_owned());
         self.active_view_mode = cfg.view_mode;
+        self.crosshair_mode_enabled = cfg.use_crosshair_for_first_person;
         self.world_screen.cancel_closing();
         if !same_screen {
             self.open_start = Some(Instant::now());
             self.transition_start = Some(Instant::now());
             self.anchored_yaw = player_yaw;
             self.anchored_pitch = player_pitch;
-            self.rotation_anchored =
-                cfg.view_mode == ViewMode::FirstPerson && cfg.anchor_rotation_in_first_person;
+            self.mouse_free = false;
+            self.rotation_anchored = cfg.view_mode == ViewMode::FirstPerson
+                && cfg.anchor_rotation_in_first_person
+                && !cfg.use_crosshair_for_first_person;
         }
     }
 

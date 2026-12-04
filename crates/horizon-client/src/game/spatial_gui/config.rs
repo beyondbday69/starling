@@ -261,6 +261,7 @@ pub struct SpatialGuiConfig {
     pub fov_transition_duration_ms: u64,
 
     // Persistent UI state
+    pub config_version: u32,
     pub active_preset: Option<String>,
     pub editor_intro_seen: bool,
     pub profile_picker_tip_seen: bool,
@@ -323,11 +324,11 @@ impl Default for SpatialGuiConfig {
             screen_pitch_offset: 0.0,
             third_person_curved_screen_enabled: true,
             third_person_curved_screen_arc_degrees: 50.0,
-            camera_yaw_offset: 135.0,
-            camera_pitch_offset: 5.0,
+            camera_yaw_offset: 0.0,
+            camera_pitch_offset: 10.0,
             camera_distance: 1.6,
-            camera_side_offset: -0.7,
-            camera_height_offset: 0.1,
+            camera_side_offset: -1.2,
+            camera_height_offset: 1.5,
             mirror_third_person: false,
             third_person_mouse_sensitivity_yaw: 5.0,
             third_person_mouse_sensitivity_pitch: 5.0,
@@ -355,7 +356,7 @@ impl Default for SpatialGuiConfig {
             first_person_mouse_sensitivity_pitch: 5.0,
             anchor_rotation_in_first_person: false,
             hand_poke_animation: true,
-            use_crosshair_for_first_person: false,
+            use_crosshair_for_first_person: true,
             first_person_screen_follow_pitch: true,
             first_person_screen_follow_yaw: true,
 
@@ -377,6 +378,7 @@ impl Default for SpatialGuiConfig {
             fov_transition_duration_ms: 400,
 
             // State
+            config_version: 1,
             active_preset: None,
             editor_intro_seen: false,
             profile_picker_tip_seen: false,
@@ -472,6 +474,17 @@ impl SpatialGuiConfig {
             .ok()
             .and_then(|raw| serde_json::from_str::<Self>(&raw).ok())
             .unwrap_or_default();
+        if cfg.config_version == 0 {
+            if (cfg.camera_yaw_offset - 135.0).abs() < 0.01 {
+                cfg.camera_yaw_offset = 0.0;
+                cfg.camera_pitch_offset = 10.0;
+                cfg.camera_side_offset = -1.2;
+                cfg.camera_height_offset = 1.5;
+            }
+            cfg.use_crosshair_for_first_person = true;
+            cfg.config_version = 1;
+            cfg.save(game_dir);
+        }
         cfg.clamp();
         cfg
     }

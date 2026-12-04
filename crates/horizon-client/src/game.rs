@@ -9781,6 +9781,9 @@ impl Game<'_> {
                         if self.screen == Screen::ModMenu {
                             self.modmenu_cursor_moved();
                         }
+                        if self.screen == Screen::SpatialGuiConfig {
+                            self.spatial_gui_config_cursor_moved();
+                        }
                         if self.screen == Screen::SpatialGuiEditor {
                             self.spatial_gui_cursor_moved();
                         }
@@ -9988,7 +9991,8 @@ impl Game<'_> {
                         self.modmenu_options_scroll(f64::from(d));
                     }
                     if self.screen == Screen::SpatialGuiConfig && d != 0.0 {
-                        self.spatial_gui.config_screen.mouse_scroll(d);
+                        let (cx, cy) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
+                        self.spatial_gui.config_screen.mouse_scroll(cx, cy, d);
                     }
                     if self.screen == Screen::Advancements {
                         self.advancements_scroll(scaled(raw_x) as f32, d);

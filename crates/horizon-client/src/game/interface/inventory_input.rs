@@ -28,7 +28,7 @@ impl Game<'_> {
             return false;
         };
         let batch = self.interface_batch(size);
-        let hover = match self.slot_at(&batch, self.cursor.0, self.cursor.1) {
+        let hover = match self.slot_at(&batch, self.gui_cursor().0, self.gui_cursor().1) {
             None => Hover::Nothing,
             Some(slot) if slot >= Creative::DISPLAY => {
                 let first = self.creative_screen.first_row(&self.pack.names);
@@ -56,7 +56,7 @@ impl Game<'_> {
             return false;
         };
         let batch = self.interface_batch(size);
-        let Some(slot) = self.slot_at(&batch, self.cursor.0, self.cursor.1) else {
+        let Some(slot) = self.slot_at(&batch, self.gui_cursor().0, self.gui_cursor().1) else {
             return false;
         };
         let hotbar = HOTBAR_DIGITS
@@ -96,7 +96,7 @@ impl Game<'_> {
         };
         let batch = self.interface_batch(size);
         let Some(slot) = self
-            .slot_at(&batch, self.cursor.0, self.cursor.1)
+            .slot_at(&batch, self.gui_cursor().0, self.gui_cursor().1)
             .filter(|_| menu)
         else {
             return;
@@ -273,7 +273,7 @@ impl Game<'_> {
             return;
         };
         let batch = self.interface_batch([r.config.width, r.config.height]);
-        if let Some(slot) = self.slot_at(&batch, self.cursor.0, self.cursor.1)
+        if let Some(slot) = self.slot_at(&batch, self.gui_cursor().0, self.gui_cursor().1)
             && slot != 200
             && slot < Creative::DISPLAY
             && !slots.contains(&slot)
@@ -302,7 +302,7 @@ impl Game<'_> {
         };
         let batch = self.interface_batch([r.config.width, r.config.height]);
         (
-            self.slot_at(&batch, self.cursor.0, self.cursor.1),
+            self.slot_at(&batch, self.gui_cursor().0, self.gui_cursor().1),
             self.clicked_outside(&batch),
         )
     }
@@ -358,8 +358,8 @@ impl Game<'_> {
                 selected_tab_hovered: tab_hovered,
             });
         clicked_outside(
-            f64::from(self.cursor.0),
-            f64::from(self.cursor.1),
+            f64::from(self.gui_cursor().0),
+            f64::from(self.gui_cursor().1),
             image,
             book,
         )
