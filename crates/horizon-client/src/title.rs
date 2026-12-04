@@ -418,6 +418,22 @@ pub enum Action {
     /// instance that opens directly is chosen.
     Launcher,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleModsStyle {
+    Classic,
+    ReplaceRealms,
+    Shrink,
+    Icon,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleModMenu {
+    pub style: TitleModsStyle,
+    pub button_label: String,
+    pub count_suffix: String,
+    pub update_badge: bool,
+}
+
 pub struct Title {
     rule_registry: std::sync::Arc<crate::gamerules::RuleRegistry>,
     /// The screen shown. Code here changes it through `set_mode`.
@@ -495,6 +511,7 @@ pub struct Title {
     pub onboarding_finished: bool,
     /// Focused button id, for keyboard navigation.
     pub focused_button: Option<u8>,
+    pub modmenu: Option<TitleModMenu>,
     /// CreateWorldScreen's Experiments screen, over Create New World.
     experiments: RefCell<Option<experiments::ExperimentsScreen>>,
     /// ConfirmExperimentalFeaturesScreen, over Create New World.
@@ -901,6 +918,7 @@ impl Title {
             rules: RefCell::new(None),
             onboarding_finished: false,
             focused_button: None,
+            modmenu: None,
             experiments: RefCell::new(None),
             confirm_experiments: RefCell::new(None),
             preparing: false,

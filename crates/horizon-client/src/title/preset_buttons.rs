@@ -20,7 +20,12 @@ impl Title {
         match &self.mode {
             Mode::Main => {
                 let cx = (w / 2.0).floor();
-                let y = (h / 4.0).floor() + 48.0;
+                let mut y = (h / 4.0).floor() + 48.0;
+                let mm = self.modmenu.as_ref();
+                let classic = mm.is_some_and(|m| m.style == TitleModsStyle::Classic);
+                if classic {
+                    y -= 12.0;
+                }
                 let mut buttons = vec![
                     b(
                         cx - 100.0,
@@ -38,38 +43,72 @@ impl Title {
                         self.allows_multiplayer,
                         4,
                     ),
+                ];
+                match mm.map(|m| m.style) {
+                    Some(TitleModsStyle::ReplaceRealms) => {
+                        let label = mm.map(|m| m.button_label.as_str()).unwrap_or("Mods");
+                        buttons.push(b(cx - 100.0, y + 48.0, 200.0, label, true, 9));
+                    }
+                    Some(TitleModsStyle::Shrink) => {
+                        let label = mm.map(|m| m.button_label.as_str()).unwrap_or("Mods");
+                        buttons.push(b(
+                            cx - 100.0,
+                            y + 48.0,
+                            98.0,
+                            &lang::get_or("menu.online", "Minecraft Realms"),
+                            self.allows_multiplayer,
+                            8,
+                        ));
+                        buttons.push(b(cx + 2.0, y + 48.0, 98.0, label, true, 9));
+                    }
+                    Some(TitleModsStyle::Classic) => {
+                        let label = mm.map(|m| m.button_label.as_str()).unwrap_or("Mods");
+                        buttons.push(b(
+                            cx - 100.0,
+                            y + 48.0,
+                            200.0,
+                            &lang::get_or("menu.online", "Minecraft Realms"),
+                            self.allows_multiplayer,
+                            8,
+                        ));
+                        buttons.push(b(cx - 100.0, y + 72.0, 200.0, label, true, 9));
+                    }
+                    _ => {
+                        buttons.push(b(
+                            cx - 100.0,
+                            y + 48.0,
+                            200.0,
+                            &lang::get_or("menu.online", "Minecraft Realms"),
+                            self.allows_multiplayer,
+                            8,
+                        ));
+                    }
+                }
+                let lower_y = if classic { y + 24.0 } else { y };
+                buttons.push(
                     b(
                         cx - 100.0,
-                        y + 48.0,
-                        200.0,
-                        &lang::get_or("menu.online", "Minecraft Realms"),
-                        // TitleScreen.createNormalMenuOptions: Realms is off when
-                        // multiplayer is.
-                        self.allows_multiplayer,
-                        8,
-                    ),
-                    b(
-                        cx - 100.0,
-                        y + 96.0,
+                        lower_y + 96.0,
                         98.0,
                         &lang::get_or("menu.options", "Options..."),
                         true,
                         3,
                     )
                     .does(crate::widgets::Action::Options),
+                );
+                buttons.push(
                     b(
                         cx + 2.0,
-                        y + 96.0,
+                        lower_y + 96.0,
                         98.0,
                         &lang::get_or("menu.quit", "Quit Game"),
                         true,
                         2,
                     )
                     .does(crate::widgets::Action::Exit),
-                ];
-                // CommonButtons' icon buttons; Horizon's Join a Friend (an
-                // invite code) sits behind vanilla's Friends button. Starling keeps its Mods in
-                // Options > Mods (the switches and Compile), as in 0.8.0: three icons, centred.
+                );
+                let icon_mode = mm.is_some_and(|m| m.style == TitleModsStyle::Icon);
+                let icon_start_x = if icon_mode { cx - 46.0 } else { cx - 34.0 };
                 for (i, (key, plain, id, icon)) in [
                     ("gui.friends.open", "Friends", 5, "friends/friends"),
                     ("options.language", "Language...", 6, "icon/language"),
@@ -84,8 +123,8 @@ impl Title {
                 .enumerate()
                 {
                     let mut button = b(
-                        cx - 34.0 + i as f32 * 24.0,
-                        y + 72.0,
+                        icon_start_x + i as f32 * 24.0,
+                        lower_y + 72.0,
                         20.0,
                         &lang::get_or(key, plain),
                         id != 5 || crate::net::joins_friends(),
@@ -94,13 +133,22 @@ impl Title {
                     button.icon = Some((icon, 15.0));
                     buttons.push(button);
                 }
-                // Starling's account, where the game signs in itself: in the top left corner,
-                // clear of the logo, so vanilla's buttons stay as they are.
+                if icon_mode {
+                    let label = mm.map(|m| m.button_label.as_str()).unwrap_or("Mods");
+                    let mut mods_btn = b(
+                        icon_start_x + 3.0 * 24.0,
+                        lower_y + 72.0,
+                        20.0,
+                        label,
+                        true,
+                        9,
+                    );
+                    mods_btn.icon = Some(("icon/info", 15.0));
+                    buttons.push(mods_btn);
+                }
                 if crate::accounts::in_game() {
                     buttons.push(b(4.0, 4.0, 120.0, &account::main_label(), true, 80));
                 }
-                // Starling on Android: the way back to the launcher is the control hub's "H"
-                // (android_control_ui's Launcher), from any screen.
                 buttons
             }
             Mode::Select { worlds, selected } => {

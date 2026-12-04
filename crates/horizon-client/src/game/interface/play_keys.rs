@@ -12,18 +12,24 @@ impl Game<'_> {
         self.direct_craft_stop();
         // Jacaranda's screen reads its own keys while it is open: Escape closes
         // it through the app, which asks about unsaved changes first.
-        if self.jacaranda_key(key) || self.holdmyitems_screen_key(key) {
+        if self.jacaranda_key(key)
+            || self.holdmyitems_screen_key(key)
+            || self.modmenu_key(key)
+            || self.modmenu_options_key(key)
+        {
             return Ok(());
         }
         // A screen swallows the keys it does not use, as vanilla's do: only
         // the window's own shortcut reaches past an open one.
-        if matches!(self.screen, Screen::Jacaranda | Screen::HoldMyItems)
-            && !matches!(key, KeyCode::F11 | KeyCode::F2)
+        if matches!(
+            self.screen,
+            Screen::Jacaranda | Screen::HoldMyItems | Screen::ModMenu | Screen::ModMenuOptions
+        ) && !matches!(key, KeyCode::F11 | KeyCode::F2)
         {
             return Ok(());
         }
-        // key.jacaranda.open, from the world: the screen's own key.
-        if self.jacaranda_key_press(key) {
+        // key.jacaranda.open / key.modmenu.open_menu, from the world: the screen's own key.
+        if self.jacaranda_key_press(key) || self.modmenu_key_press(key) {
             return Ok(());
         }
         if self.screen == Screen::Playing && self.replay.playing() {
@@ -118,6 +124,8 @@ impl Game<'_> {
                 Screen::HudEditor => self.close_hud_editor(),
                 Screen::Jacaranda => self.jacaranda_close(),
                 Screen::HoldMyItems => self.holdmyitems_screen_close(),
+                Screen::ModMenu => self.modmenu_close(),
+                Screen::ModMenuOptions => self.modmenu_options_close(),
             },
             // `checkHotbarKeyPressed`: the keys the controls bind to the off
             // hand and the hotbar slots, so a rebound key swaps instead of

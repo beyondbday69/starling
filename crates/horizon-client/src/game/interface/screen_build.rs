@@ -134,6 +134,8 @@ pub(super) struct PauseLayout {
     /// `(x, y, sprite)`: the report bugs, feedback, friends and player reporting
     /// icons, in that order.
     pub(super) icons: [(f32, f32, &'static str); 4],
+    /// Optional Mod Menu 20x20 icon button when `GameMenuButtonStyle::Icon` is active.
+    pub(super) modmenu_icon: Option<(f32, f32)>,
 }
 
 /// What `PauseScreen.init` reads and the paused screen can see change while it
@@ -145,6 +147,7 @@ pub(super) struct PauseInputs {
     pub(super) links: bool,
     pub(super) additions: bool,
     pub(super) rows: Vec<(&'static str, u8)>,
+    pub(super) modmenu: Option<bool>,
 }
 
 /// `InBedChatScreen`'s widget beside the chat box: the Leave Bed button

@@ -549,6 +549,8 @@ fn debug_options_interrupts(screen: Screen, playing_overlay: bool) -> bool {
         | Screen::Studio
         | Screen::Jacaranda
         | Screen::HoldMyItems
+        | Screen::ModMenu
+        | Screen::ModMenuOptions
         | Screen::EmoteWheel => false,
     }
 }

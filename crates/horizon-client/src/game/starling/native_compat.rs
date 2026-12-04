@@ -434,6 +434,10 @@ impl Game<'_> {
             buttons.push("Open...".to_owned());
             return;
         }
+        if mod_id == "modmenu" {
+            buttons.push("Open...".to_owned());
+            return;
+        }
         super::mod_loader::settings(self, mod_id, buttons);
     }
     /// Button `button` of mod `mod_id`'s settings page was clicked.
@@ -476,6 +480,10 @@ impl Game<'_> {
         }
         if mod_id == "jacaranda" {
             self.open_jacaranda(crate::game::Screen::Options);
+            return;
+        }
+        if mod_id == "modmenu" {
+            self.open_modmenu_options(crate::game::Screen::Options);
             return;
         }
         super::mod_loader::settings_click(self, mod_id, button);

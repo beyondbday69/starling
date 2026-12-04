@@ -86,7 +86,9 @@ impl Screen {
             | Self::CommandBlock
             | Self::BlockEditor
             | Self::DebugOptions
-            | Self::HudEditor => true,
+            | Self::HudEditor
+            | Self::ModMenu
+            | Self::ModMenuOptions => true,
         }
     }
     /// Screen.extractBackground for non-isInGameUi screens, and
@@ -103,7 +105,9 @@ impl Screen {
             | Self::ServerLinks
             | Self::ConfirmLink
             | Self::DialogWarning
-            | Self::DebugOptions => true,
+            | Self::DebugOptions
+            | Self::ModMenu
+            | Self::ModMenuOptions => true,
             Self::Playing
             | Self::GameModeSwitcher
             | Self::Chat
@@ -352,18 +356,32 @@ impl Game<'_> {
     /// What `PauseScreen.init` reads and this screen can see change while it
     /// is open: the connection, a server's links, the custom-additions dialog
     /// and the rows the registered pages add.
+    fn modmenu_pause_mode() -> Option<bool> {
+        let cfg = crate::game::modmenu::config::current(&Self::game_dir());
+        if !cfg.modify_game_menu {
+            None
+        } else {
+            Some(
+                cfg.game_menu_button_style
+                    == crate::game::modmenu::config::GameMenuButtonStyle::Icon,
+            )
+        }
+    }
+
     pub(super) fn pause_inputs(&self) -> PauseInputs {
         PauseInputs {
             remote: self.external_server(),
             links: !self.server_links().is_empty(),
             additions: self.pause_screen_additions().is_some(),
             rows: self.pause_rows().collect(),
+            modmenu: Self::modmenu_pause_mode(),
         }
     }
     pub(super) fn pause_inputs_match(&self, old: &PauseInputs) -> bool {
         old.remote == self.external_server()
             && old.links == !self.server_links().is_empty()
             && old.additions == self.pause_screen_additions().is_some()
+            && old.modmenu == Self::modmenu_pause_mode()
             && self.pause_rows().eq(old.rows.iter().copied())
     }
     /// The pause menu's widgets for a `ScreenBuild` at `(w, h)`: the buttons
@@ -374,17 +392,24 @@ impl Game<'_> {
     }
     /// `pause_layout` from inputs already read, as the build compares them.
     pub(super) fn pause_layout_for(&self, inputs: &PauseInputs, w: f32, h: f32) -> PauseLayout {
+        let mut rows = inputs.rows.clone();
+        if inputs.modmenu == Some(false) {
+            rows.push(("modmenu.title", 16));
+        }
+        let mut icons = pause_icons(w, h, inputs.links, inputs.additions, &rows);
+        let modmenu_icon = if inputs.modmenu == Some(true) {
+            for icon in &mut icons {
+                icon.0 -= 12.0;
+            }
+            Some((icons[3].0 + 24.0, icons[3].1))
+        } else {
+            None
+        };
         PauseLayout {
             inputs: inputs.clone(),
-            buttons: pause_buttons(
-                w,
-                h,
-                inputs.remote,
-                inputs.links,
-                inputs.additions,
-                &inputs.rows,
-            ),
-            icons: pause_icons(w, h, inputs.links, inputs.additions, &inputs.rows),
+            buttons: pause_buttons(w, h, inputs.remote, inputs.links, inputs.additions, &rows),
+            icons,
+            modmenu_icon,
         }
     }
     pub(super) fn draw_pause_menu(&mut self, batch: &mut HudBatch) {
@@ -419,6 +444,11 @@ impl Game<'_> {
             let hover = active && (ui::hovered(self.cursor, x, y, bw, 20.0) || is_focused);
             let label = match (id, &additions) {
                 (14, Some((label, _))) => label.clone(),
+                (16, _) => Text::literal(crate::game::modmenu::mods_button_text_for(
+                    &Self::game_dir(),
+                    &self.settings.mods.installed,
+                    false,
+                )),
                 _ if self.options.split_guest && key == "menu.disconnect" => {
                     Text::translate("horizon.split.leave", &[])
                 }
@@ -434,6 +464,14 @@ impl Game<'_> {
                 ui::action_button(batch, atlas, action, x, y, bw, 20.0, &label, active, hover);
             } else {
                 ui::button(batch, atlas, x, y, bw, 20.0, &label, active, hover);
+            }
+            if id == 16
+                && crate::game::modmenu::updates_badge_for(
+                    &Self::game_dir(),
+                    &self.settings.mods.installed,
+                )
+            {
+                crate::game::modmenu::draw::draw_update_badge(batch, atlas, x + bw - 13.0, y + 5.0);
             }
             // PauseScreen's customAdditions button: CUSTOM_OPTIONS_TOOLTIP.
             if (id == 11 || id == 14) && hover {
@@ -491,6 +529,43 @@ impl Game<'_> {
                 });
             }
         }
+        if let Some((mx, my)) = layout.modmenu_icon {
+            let hover =
+                ui::hovered(self.cursor, mx, my, 20.0, 20.0) || self.pause_focus == Some(16);
+            ui::button(
+                batch,
+                atlas,
+                mx,
+                my,
+                20.0,
+                20.0,
+                &Text::empty(),
+                true,
+                hover,
+            );
+            batch.sprite_scaled(
+                atlas,
+                "gui/sprites/icon/info",
+                mx + 3.0,
+                my + 3.0,
+                15.0,
+                15.0,
+                u32::MAX,
+            );
+            if crate::game::modmenu::updates_badge_for(
+                &Self::game_dir(),
+                &self.settings.mods.installed,
+            ) {
+                crate::game::modmenu::draw::draw_update_badge(batch, atlas, mx + 15.0, my - 3.0);
+            }
+            if hover {
+                tooltip = Some(Text::literal(crate::game::modmenu::mods_button_text_for(
+                    &Self::game_dir(),
+                    &self.settings.mods.installed,
+                    false,
+                )));
+            }
+        }
         self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
         // SpriteIconButton.withTootip: the label as a tooltip.
         if let Some(tip) = tooltip {
@@ -525,6 +600,7 @@ impl Game<'_> {
             13 => self.confirm_trusted_link(feedback_link(), Screen::Paused),
             // PauseScreen: `new SocialInteractionsScreen(this)`.
             15 => self.open_social(true),
+            16 => self.open_modmenu(Screen::Paused),
             30 => self.open_split_settings(),
             // The world saves and the game ends as Quit does; the app starts again in the
             // launcher (android::finish_and_exit).
@@ -613,6 +689,12 @@ impl Game<'_> {
                         20.0,
                     ))
                 .then_some(10)
+            })
+            .or_else(|| {
+                layout
+                    .modmenu_icon
+                    .filter(|&(mx, my)| ui::hovered(self.cursor, mx, my, 20.0, 20.0))
+                    .map(|_| 16)
             });
         if let Some(id) = hit {
             self.pause_focus = Some(id);
@@ -650,6 +732,9 @@ impl Game<'_> {
             .collect();
         let friends = self.friends_shown();
         active_ids.extend(pause_icon_focus_ids(friends));
+        if layout.modmenu_icon.is_some() {
+            active_ids.push(16);
+        }
         if active_ids.is_empty() {
             return Ok(());
         }

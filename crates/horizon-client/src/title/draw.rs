@@ -128,7 +128,12 @@ impl Title {
                         ];
                     }
                 }
-                let version = format!("Horizon {} (Rust)", horizon_core::VANILLA_VERSION);
+                let suffix = self
+                    .modmenu
+                    .as_ref()
+                    .map(|m| m.count_suffix.as_str())
+                    .unwrap_or("");
+                let version = format!("Horizon {} (Rust){suffix}", horizon_core::VANILLA_VERSION);
                 batch.text(atlas, &version, 2.0, h - 10.0, u32::MAX, true);
                 // A nightly names its build in the top-left corner, the one spot no button reaches at any GUI
                 // scale, so screenshots and reports say which build they come from.
@@ -837,9 +842,31 @@ impl Title {
                     size,
                     u32::MAX,
                 );
+                if b.id == 9 && self.modmenu.as_ref().is_some_and(|m| m.update_badge) {
+                    batch.sprite_scaled(
+                        atlas,
+                        "gui/sprites/icon/trial_available",
+                        b.x + b.w - 5.0,
+                        b.y - 3.0,
+                        8.0,
+                        8.0,
+                        u32::MAX,
+                    );
+                }
                 continue;
             }
             b.draw_label(batch, atlas, color);
+            if b.id == 9 && self.modmenu.as_ref().is_some_and(|m| m.update_badge) {
+                batch.sprite_scaled(
+                    atlas,
+                    "gui/sprites/icon/trial_available",
+                    b.x + b.w - 13.0,
+                    b.y + 5.0,
+                    8.0,
+                    8.0,
+                    u32::MAX,
+                );
+            }
             if let Some((icon, size)) = b.trailing {
                 // TextAndIcon: `x + width - spriteWidth - 2`, centred in the height.
                 batch.sprite_scaled(

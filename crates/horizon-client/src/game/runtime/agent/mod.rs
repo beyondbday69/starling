@@ -477,6 +477,8 @@ impl Game<'_> {
             Screen::Studio => "studio",
             Screen::Jacaranda => "jacaranda",
             Screen::HoldMyItems => "hold-my-items",
+            Screen::ModMenu => "mod-menu",
+            Screen::ModMenuOptions => "mod-menu-options",
             Screen::EmoteWheel => "emote-wheel",
         }
     }

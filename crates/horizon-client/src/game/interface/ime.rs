@@ -40,6 +40,7 @@ impl Game<'_> {
             // Jacaranda's own boxes ask for the input method where they are.
             Screen::Jacaranda => self.jacaranda_typing(),
             Screen::HoldMyItems => self.holdmyitems_screen_typing(),
+            Screen::ModMenu => self.modmenu_typing(),
             Screen::Inventory => {
                 self.mod_browser_typing() || self.recipe_search_focused() || self.station_typing()
             }

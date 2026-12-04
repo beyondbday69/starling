@@ -288,6 +288,10 @@ enum Screen {
     Jacaranda,
     /// Hold My Items' Jacaranda-styled settings screen (`game/holdmyitems/ui.rs`).
     HoldMyItems,
+    /// Mod Menu's mods list screen (`game/modmenu/mods_screen.rs`).
+    ModMenu,
+    /// Mod Menu's options screen (`game/modmenu/options_screen.rs`).
+    ModMenuOptions,
 }
 impl Screen {
     /// The id native mods see for this screen (`ScreenView.id`, the
@@ -321,6 +325,8 @@ impl Screen {
             Screen::Studio => "studio",
             Screen::Jacaranda => "jacaranda",
             Screen::HoldMyItems => "hold_my_items",
+            Screen::ModMenu => "mod_menu",
+            Screen::ModMenuOptions => "mod_menu_options",
         }
     }
 }
@@ -1364,6 +1370,10 @@ struct Game<'a> {
     jacaranda_screen: Option<jacaranda::mc::ui::screen::JacarandaScreen>,
     /// Hold My Items' Jacaranda-styled settings screen, while open.
     hmi_screen: Option<holdmyitems::ui::HmiScreen>,
+    /// Mod Menu's mods list screen, while open.
+    modmenu_screen: Option<modmenu::ModMenuScreen>,
+    /// Mod Menu's options screen, while open.
+    modmenu_options_screen: Option<modmenu::ModMenuOptionsScreen>,
     /// `ItemPickupParticle`s: taken items, orbs and arrows flying to their collector.
     pickups: pickups::Pickups,
     /// Sign text being edited (`SignEditScreen`).
@@ -5469,6 +5479,8 @@ impl Game<'_> {
             Screen::Chat => self.draw_chat_screen(&mut batch),
             Screen::Jacaranda => self.draw_jacaranda(&mut batch),
             Screen::HoldMyItems => self.draw_holdmyitems(&mut batch),
+            Screen::ModMenu => self.draw_modmenu(&mut batch),
+            Screen::ModMenuOptions => self.draw_modmenu_options(&mut batch),
             Screen::Playing | Screen::Options | Screen::Win => {}
         }
         // ScreenEvent.Render.Post: the open screen has drawn itself and its
@@ -9737,6 +9749,9 @@ impl Game<'_> {
                         if self.screen == Screen::HoldMyItems {
                             self.holdmyitems_cursor_moved();
                         }
+                        if self.screen == Screen::ModMenu {
+                            self.modmenu_cursor_moved();
+                        }
                         if self.studio_mouse_dragged(b.width) {
                             return Ok(());
                         }
@@ -9933,6 +9948,12 @@ impl Game<'_> {
                     }
                     if self.screen == Screen::HoldMyItems && d != 0.0 {
                         self.holdmyitems_scroll(f64::from(d));
+                    }
+                    if self.screen == Screen::ModMenu && d != 0.0 {
+                        self.modmenu_scroll(f64::from(d));
+                    }
+                    if self.screen == Screen::ModMenuOptions && d != 0.0 {
+                        self.modmenu_options_scroll(f64::from(d));
                     }
                     if self.screen == Screen::Advancements {
                         self.advancements_scroll(scaled(raw_x) as f32, d);
@@ -10243,6 +10264,8 @@ impl Game<'_> {
                         Screen::Stats if button == MouseButton::Left => self.stats_release(),
                         Screen::Jacaranda => self.jacaranda_mouse(pressed, button),
                         Screen::HoldMyItems => self.holdmyitems_mouse(pressed, button),
+                        Screen::ModMenu => self.modmenu_mouse(pressed, button),
+                        Screen::ModMenuOptions => self.modmenu_options_mouse(pressed, button),
                         Screen::GameModeSwitcher if !pressed => self.switcher_release(button),
                         _ => {}
                     }
@@ -11162,6 +11185,8 @@ impl<'a> Game<'a> {
             jacaranda_images: None,
             jacaranda_screen: None,
             hmi_screen: None,
+            modmenu_screen: None,
+            modmenu_options_screen: None,
             pickups: Default::default(),
             sign_edit: None,
             book: None,

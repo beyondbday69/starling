@@ -16,6 +16,10 @@ pub(super) struct StartupMenu {
     options: OptionsUi,
     /// The options screen is up (also the setup's Settings, game/setup.rs).
     pub(super) options_open: bool,
+    /// Mod Menu's mods list screen while open from the startup title screen.
+    modmenu: Option<crate::game::modmenu::mods_screen::ModsScreenState>,
+    /// Mod Menu's options screen while open from the startup title screen.
+    modmenu_options: Option<crate::game::modmenu::options_screen::ModMenuOptionsState>,
     /// The credits from Credits & Attribution, and their last frame.
     win: Option<(horizon_client::win_screen::WinScreen, Instant)>,
     /// The touch layout editor from Controls' Touch Controls, and the layout it edits (saved in
@@ -1159,6 +1163,40 @@ impl Loading {
         }
     }
 
+    fn handle_menu_modmenu_action(
+        &mut self,
+        action: crate::game::modmenu::mods_screen::ModsAction,
+    ) {
+        use crate::game::modmenu::mods_screen::ModsAction;
+        match action {
+            ModsAction::Close => self.menu.modmenu = None,
+            ModsAction::OpenOptions => {
+                let dir = Game::game_dir();
+                let cfg = crate::game::modmenu::config::current(&dir);
+                self.menu.modmenu_options =
+                    Some(crate::game::modmenu::options_screen::ModMenuOptionsState::new(dir, cfg));
+            }
+            ModsAction::Configure(id) => {
+                self.menu.modmenu = None;
+                if id == "modmenu" {
+                    let dir = Game::game_dir();
+                    let cfg = crate::game::modmenu::config::current(&dir);
+                    self.menu.modmenu_options = Some(
+                        crate::game::modmenu::options_screen::ModMenuOptionsState::new(dir, cfg),
+                    );
+                } else {
+                    self.open_menu_options(Page::Mods);
+                }
+            }
+            ModsAction::OpenLink(url) => super::packs::open_uri(&url),
+            ModsAction::OpenFolder(dir) => {
+                let _ = std::fs::create_dir_all(&dir);
+                super::packs::open_folder(&dir);
+            }
+            ModsAction::OpenCredits => self.open_menu_options(Page::Credits),
+        }
+    }
+
     fn menu_action(&mut self, event_loop: &dyn EventLoopCtl, action: Action) {
         match action {
             Action::Quit => event_loop.exit(),
@@ -1168,15 +1206,24 @@ impl Loading {
                 event_loop.exit();
             }
             Action::Options => self.open_menu_options(Page::Main),
-            Action::Mods => self.open_menu_options(Page::Mods),
+            Action::Mods => {
+                list_menu_mods(&mut self.settings.mods);
+                let dir = Game::game_dir();
+                let cfg = crate::game::modmenu::config::current(&dir);
+                let cat = crate::game::modmenu::build_catalog(
+                    &dir,
+                    &self.settings.mods.installed,
+                    horizon_core::version::VERSION_ID,
+                    &cfg,
+                );
+                self.menu.modmenu = Some(crate::game::modmenu::mods_screen::ModsScreenState::new(
+                    dir, cfg, cat,
+                ));
+            }
             Action::Accessibility => self.open_menu_options(Page::Accessibility),
             Action::Language => self.open_menu_options(Page::Language),
             Action::Sounds => self.open_menu_options(Page::Sound),
             Action::Credits => self.open_menu_options(Page::Credits),
-            Action::Mods => {
-                list_menu_mods(&mut self.settings.mods);
-                self.open_menu_options(Page::Mods);
-            }
             Action::OpenUri(uri) => super::packs::open_uri(&uri),
             Action::CopyText(text) => {
                 use horizon_client::clipboard::Clipboard;
@@ -1537,9 +1584,16 @@ impl Loading {
             WindowEvent::CursorMoved { position, .. } => {
                 self.menu.pointer = (position.x, position.y);
                 self.update_menu_cursor();
-                if self.menu.options_open && self.menu.dragging {
+                if self.menu.modmenu.is_some() {
+                    let b = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
+                    if let Some(mm) = &mut self.menu.modmenu {
+                        mm.mouse_moved(b.width, b.height, self.menu.cursor);
+                    }
+                } else if self.menu.options_open && self.menu.dragging {
                     self.menu_options_click(true, false);
-                } else if let Some(title) = &mut self.menu.title {
+                } else if self.menu.modmenu_options.is_none()
+                    && let Some(title) = &mut self.menu.title
+                {
                     let size = self
                         .renderer
                         .as_ref()
@@ -1547,6 +1601,58 @@ impl Loading {
                     let b = HudBatch::new(size, self.settings.gui_scale_inputs());
                     title.drag(self.menu.cursor, (b.width, b.height));
                     title.drag_field(&self.gui.as_ref().unwrap().atlas, self.menu.cursor.0);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. }
+                if self.menu.modmenu_options.is_some() =>
+            {
+                if state == ElementState::Pressed && button == MouseButton::Left {
+                    let b = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
+                    let close = self.menu.modmenu_options.as_mut().is_some_and(|o| {
+                        o.mouse_down(
+                            b.width,
+                            b.height,
+                            self.menu.cursor,
+                            0,
+                            self.menu.modifiers.shift_key(),
+                        )
+                    });
+                    if close {
+                        self.menu.modmenu_options = None;
+                        if let Some(mm) = &mut self.menu.modmenu {
+                            let dir = Game::game_dir();
+                            let cfg = crate::game::modmenu::config::current(&dir);
+                            let cat = crate::game::modmenu::build_catalog(
+                                &dir,
+                                &self.settings.mods.installed,
+                                horizon_core::version::VERSION_ID,
+                                &cfg,
+                            );
+                            mm.reload(cfg, cat);
+                        }
+                    }
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } if self.menu.modmenu.is_some() => {
+                let idx = match button {
+                    MouseButton::Left => 0,
+                    MouseButton::Right => 1,
+                    MouseButton::Middle => 2,
+                    _ => return,
+                };
+                if state == ElementState::Released {
+                    if let Some(mm) = &mut self.menu.modmenu {
+                        mm.mouse_up();
+                    }
+                } else if let Some(gui) = &self.gui {
+                    let b = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
+                    let shift = self.menu.modifiers.shift_key();
+                    let act = self.menu.modmenu.as_mut().and_then(|mm| {
+                        mm.mouse_down(b.width, b.height, &gui.atlas, self.menu.cursor, idx, shift)
+                    });
+                    if let Some(act) = act {
+                        self.handle_menu_modmenu_action(act);
+                    }
                 }
             }
             WindowEvent::MouseInput { state, button, .. } if self.menu.options_open => {
@@ -1630,13 +1736,66 @@ impl Loading {
                 } * self.settings.mouse_wheel_sensitivity;
                 let size = self.menu_size();
                 let batch = HudBatch::new(size, self.settings.gui_scale_inputs());
-                if self.menu.options_open && finger {
+                if let Some(opt) = &mut self.menu.modmenu_options {
+                    opt.scroll(batch.height, f64::from(amount));
+                } else if let Some(mm) = &mut self.menu.modmenu {
+                    mm.scroll(
+                        batch.width,
+                        batch.height,
+                        self.menu.cursor,
+                        f64::from(amount),
+                    );
+                } else if self.menu.options_open && finger {
                     self.menu.options.scroll_at(
                         &self.settings,
                         (batch.width, batch.height),
                         self.menu.cursor,
                         amount,
                     );
+                } else if self.menu.modmenu_options.is_some() {
+                    if let PhysicalKey::Code(key) = event.physical_key
+                        && self
+                            .menu
+                            .modmenu_options
+                            .as_mut()
+                            .is_some_and(|o| o.key_pressed(key))
+                    {
+                        self.menu.modmenu_options = None;
+                        if let Some(mm) = &mut self.menu.modmenu {
+                            let dir = Game::game_dir();
+                            let cfg = crate::game::modmenu::config::current(&dir);
+                            let cat = crate::game::modmenu::build_catalog(
+                                &dir,
+                                &self.settings.mods.installed,
+                                horizon_core::version::VERSION_ID,
+                                &cfg,
+                            );
+                            mm.reload(cfg, cat);
+                        }
+                    }
+                } else if self.menu.modmenu.is_some() {
+                    let b = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
+                    let act = if let PhysicalKey::Code(key) = event.physical_key {
+                        self.menu
+                            .modmenu
+                            .as_mut()
+                            .and_then(|mm| mm.key_pressed(b.width, b.height, key))
+                    } else {
+                        None
+                    };
+                    if let Some(act) = act {
+                        self.handle_menu_modmenu_action(act);
+                    } else if let Some(text) = &event.text
+                        && let Some(mm) = &mut self.menu.modmenu
+                    {
+                        for c in text.chars() {
+                            mm.char_typed(c);
+                        }
+                    }
+                } else if let Some(opt) = &mut self.menu.modmenu_options {
+                    opt.draw(batch, &gui.atlas, self.menu.cursor);
+                } else if let Some(mm) = &mut self.menu.modmenu {
+                    mm.draw(batch, &gui.atlas, self.menu.cursor);
                 } else if self.menu.options_open {
                     let events = self.menu.options.wheel(
                         &mut self.settings,
@@ -1669,6 +1828,50 @@ impl Loading {
                     self.settings.fullscreen = !self.settings.fullscreen;
                     self.apply_menu_settings();
                     self.save_menu_settings();
+                } else if self.menu.modmenu_options.is_some() {
+                    if let PhysicalKey::Code(key) = event.physical_key
+                        && self
+                            .menu
+                            .modmenu_options
+                            .as_mut()
+                            .is_some_and(|o| o.key_pressed(key))
+                    {
+                        self.menu.modmenu_options = None;
+                        if let Some(mm) = &mut self.menu.modmenu {
+                            let dir = Game::game_dir();
+                            let cfg = crate::game::modmenu::config::current(&dir);
+                            let cat = crate::game::modmenu::build_catalog(
+                                &dir,
+                                &self.settings.mods.installed,
+                                horizon_core::version::VERSION_ID,
+                                &cfg,
+                            );
+                            mm.reload(cfg, cat);
+                        }
+                    }
+                } else if self.menu.modmenu.is_some() {
+                    let b = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
+                    let act = if let PhysicalKey::Code(key) = event.physical_key {
+                        self.menu
+                            .modmenu
+                            .as_mut()
+                            .and_then(|mm| mm.key_pressed(b.width, b.height, key))
+                    } else {
+                        None
+                    };
+                    if let Some(act) = act {
+                        self.handle_menu_modmenu_action(act);
+                    } else if let Some(text) = &event.text
+                        && let Some(mm) = &mut self.menu.modmenu
+                    {
+                        for c in text.chars() {
+                            mm.char_typed(c);
+                        }
+                    }
+                } else if let Some(opt) = &mut self.menu.modmenu_options {
+                    opt.draw(batch, &gui.atlas, self.menu.cursor);
+                } else if let Some(mm) = &mut self.menu.modmenu {
+                    mm.draw(batch, &gui.atlas, self.menu.cursor);
                 } else if self.menu.options_open {
                     let shortcut = self.menu.shortcut(&event);
                     let atlas = &self.gui.as_ref().unwrap().atlas;
@@ -1751,6 +1954,10 @@ impl Loading {
             if win.finished(batch.height) {
                 self.menu.win = None;
             }
+        } else if let Some(opt) = &mut self.menu.modmenu_options {
+            opt.draw(batch, &gui.atlas, self.menu.cursor);
+        } else if let Some(mm) = &mut self.menu.modmenu {
+            mm.draw(batch, &gui.atlas, self.menu.cursor);
         } else if self.menu.options_open {
             let output = self
                 .renderer
@@ -1782,6 +1989,11 @@ impl Loading {
                 Some(Ok(loaded)) => Some(&*loaded.pack.item_renderer),
                 _ => None,
             };
+            crate::game::modmenu::sync_title_modmenu(
+                title,
+                &Game::game_dir(),
+                &self.settings.mods.installed,
+            );
             title.draw_with_items(
                 &gui.atlas,
                 items,
