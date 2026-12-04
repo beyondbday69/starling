@@ -12465,6 +12465,7 @@ impl Renderer {
                     real: false,
                     hand_drawn: !pack_draws_hand,
                     hand_view_proj,
+                    view_proj,
                 };
                 self.draw_overlay(&mut encoder, frame, &generated_view, generated, &overlay);
             }
@@ -12541,6 +12542,7 @@ impl Renderer {
             real: true,
             hand_drawn: !pack_draws_hand,
             hand_view_proj,
+            view_proj,
         };
         let readback =
             self.draw_overlay(&mut encoder, frame, &view_target, &target_texture, &overlay);
@@ -13182,13 +13184,13 @@ impl Renderer {
             self.spatial_gui.prepare(
                 &self.device,
                 &self.queue,
-                &mut encoder,
+                encoder,
                 &mut self.hud,
                 &self.jacaranda,
                 sg,
                 [self.config.width, self.config.height],
                 self.output.frame.overlay_format,
-                view_proj,
+                overlay.view_proj,
             );
         }
         let blur_at = menu_blur.map_or(0, |_| frame.hud.blur_at);
@@ -13252,9 +13254,8 @@ impl Renderer {
             blur.release();
         }
         if let Some(sg) = frame.hud.spatial_gui.as_deref() {
-            let sg_depth = (menu_blur.is_none() && scaled.is_none()).then_some(&self.depth);
-            self.spatial_gui
-                .draw(&mut encoder, hud_target, sg_depth, sg);
+            let sg_depth = (menu_blur.is_none() && overlay.world_depth).then_some(&self.depth);
+            self.spatial_gui.draw(encoder, hud_target, sg_depth, sg);
         }
         self.hud.draw_range(
             encoder,
@@ -13435,6 +13436,8 @@ struct Overlay {
     hand_drawn: bool,
     /// Camera-relative world to clip space for the hand: its own field of view and the bob.
     hand_view_proj: Mat4,
+    /// Camera-relative world to clip space for the main world pass.
+    view_proj: Mat4,
 }
 
 pub(crate) fn world_projection(fov_degrees: f32, aspect: f32, far: f32) -> Mat4 {
