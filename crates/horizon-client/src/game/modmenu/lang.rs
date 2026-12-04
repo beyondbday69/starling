@@ -12,18 +12,20 @@ fn en_us() -> &'static HashMap<String, String> {
 }
 
 pub fn has_key(key: &str) -> bool {
-    horizon_client::lang::get(key).is_some() || en_us().contains_key(key)
+    horizon_client::lang::get(key) != key || en_us().contains_key(key)
 }
 
 pub fn tr(key: &str) -> String {
-    if let Some(val) = horizon_client::lang::get(key) {
+    let val = horizon_client::lang::get(key);
+    if val != key {
         return val;
     }
-    en_us().get(key).cloned().unwrap_or_else(|| key.to_owned())
+    en_us().get(key).cloned().unwrap_or(val)
 }
 
 pub fn tr_or(key: &str, fallback: &str) -> String {
-    if let Some(val) = horizon_client::lang::get(key) {
+    let val = horizon_client::lang::get(key);
+    if val != key {
         return val;
     }
     en_us()

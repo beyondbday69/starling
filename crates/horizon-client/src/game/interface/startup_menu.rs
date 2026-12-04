@@ -1638,7 +1638,7 @@ impl Loading {
                     MouseButton::Left => 0,
                     MouseButton::Right => 1,
                     MouseButton::Middle => 2,
-                    _ => return,
+                    _ => return Ok(()),
                 };
                 if state == ElementState::Released {
                     if let Some(mm) = &mut self.menu.modmenu {
@@ -1752,50 +1752,6 @@ impl Loading {
                         self.menu.cursor,
                         amount,
                     );
-                } else if self.menu.modmenu_options.is_some() {
-                    if let PhysicalKey::Code(key) = event.physical_key
-                        && self
-                            .menu
-                            .modmenu_options
-                            .as_mut()
-                            .is_some_and(|o| o.key_pressed(key))
-                    {
-                        self.menu.modmenu_options = None;
-                        if let Some(mm) = &mut self.menu.modmenu {
-                            let dir = Game::game_dir();
-                            let cfg = crate::game::modmenu::config::current(&dir);
-                            let cat = crate::game::modmenu::build_catalog(
-                                &dir,
-                                &self.settings.mods.installed,
-                                horizon_core::version::VERSION_ID,
-                                &cfg,
-                            );
-                            mm.reload(cfg, cat);
-                        }
-                    }
-                } else if self.menu.modmenu.is_some() {
-                    let b = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
-                    let act = if let PhysicalKey::Code(key) = event.physical_key {
-                        self.menu
-                            .modmenu
-                            .as_mut()
-                            .and_then(|mm| mm.key_pressed(b.width, b.height, key))
-                    } else {
-                        None
-                    };
-                    if let Some(act) = act {
-                        self.handle_menu_modmenu_action(act);
-                    } else if let Some(text) = &event.text
-                        && let Some(mm) = &mut self.menu.modmenu
-                    {
-                        for c in text.chars() {
-                            mm.char_typed(c);
-                        }
-                    }
-                } else if let Some(opt) = &mut self.menu.modmenu_options {
-                    opt.draw(batch, &gui.atlas, self.menu.cursor);
-                } else if let Some(mm) = &mut self.menu.modmenu {
-                    mm.draw(batch, &gui.atlas, self.menu.cursor);
                 } else if self.menu.options_open {
                     let events = self.menu.options.wheel(
                         &mut self.settings,
@@ -1868,10 +1824,6 @@ impl Loading {
                             mm.char_typed(c);
                         }
                     }
-                } else if let Some(opt) = &mut self.menu.modmenu_options {
-                    opt.draw(batch, &gui.atlas, self.menu.cursor);
-                } else if let Some(mm) = &mut self.menu.modmenu {
-                    mm.draw(batch, &gui.atlas, self.menu.cursor);
                 } else if self.menu.options_open {
                     let shortcut = self.menu.shortcut(&event);
                     let atlas = &self.gui.as_ref().unwrap().atlas;

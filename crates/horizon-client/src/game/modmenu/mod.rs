@@ -17,10 +17,10 @@ pub mod search;
 
 use std::path::Path;
 
-use horizon_client::{hud::HudBatch, mod_list::Installed};
+use horizon_client::{hud::HudBatch, mod_list::Installed, starling_mod_api::NativeMod};
 use winit::{event::MouseButton, keyboard::KeyCode};
 
-use crate::game::{Game, Screen, packs, starling_mod_api::NativeMod};
+use crate::game::{Game, Screen, packs};
 
 use self::config::{ModMenuConfig, current};
 use self::lang::{tr, tr_or};
@@ -267,7 +267,7 @@ impl Game<'_> {
     }
 
     pub(in crate::game) fn modmenu_cursor_moved(&mut self) {
-        let (w, h) = self.gui_size();
+        let (w, h) = self.modmenu_gui_size();
         if let Some(screen) = &mut self.modmenu_screen {
             screen.state.mouse_moved(w, h, self.cursor);
         }
@@ -280,7 +280,7 @@ impl Game<'_> {
             MouseButton::Middle => 2,
             _ => return,
         };
-        let (w, h) = self.gui_size();
+        let (w, h) = self.modmenu_gui_size();
         if !pressed {
             if let Some(screen) = &mut self.modmenu_screen {
                 screen.state.mouse_up();
@@ -305,7 +305,7 @@ impl Game<'_> {
         if !pressed || button != MouseButton::Left {
             return;
         }
-        let (w, h) = self.gui_size();
+        let (w, h) = self.modmenu_gui_size();
         let shift = self.modifiers.shift_key();
         let close = self
             .modmenu_options_screen
@@ -317,21 +317,21 @@ impl Game<'_> {
     }
 
     pub(in crate::game) fn modmenu_scroll(&mut self, amount: f64) {
-        let (w, h) = self.gui_size();
+        let (w, h) = self.modmenu_gui_size();
         if let Some(screen) = &mut self.modmenu_screen {
             screen.state.scroll(w, h, self.cursor, amount);
         }
     }
 
     pub(in crate::game) fn modmenu_options_scroll(&mut self, amount: f64) {
-        let (_, h) = self.gui_size();
+        let (_, h) = self.modmenu_gui_size();
         if let Some(screen) = &mut self.modmenu_options_screen {
             screen.state.scroll(h, amount);
         }
     }
 
     pub(in crate::game) fn modmenu_key(&mut self, key: KeyCode) -> bool {
-        let (w, h) = self.gui_size();
+        let (w, h) = self.modmenu_gui_size();
         let Some(screen) = &mut self.modmenu_screen else {
             return false;
         };
@@ -416,7 +416,7 @@ impl Game<'_> {
         }
     }
 
-    fn gui_size(&self) -> (f32, f32) {
+    fn modmenu_gui_size(&self) -> (f32, f32) {
         self.renderer.as_ref().map_or((427.0, 240.0), |r| {
             let b = self.interface_batch([r.config.width, r.config.height]);
             (b.width, b.height)
