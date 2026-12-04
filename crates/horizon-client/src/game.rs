@@ -9465,6 +9465,7 @@ impl Game<'_> {
                         let b = self.interface_batch([r.config.width, r.config.height]);
                         self.cursor =
                             self.interface_point([position.x as f32, position.y as f32], b.scale);
+                        self.spatial_gui_refresh_cursor();
                     }
                 }
                 WindowEvent::MouseInput {
@@ -9772,6 +9773,7 @@ impl Game<'_> {
                         let previous = self.cursor;
                         self.cursor =
                             self.interface_point([position.x as f32, position.y as f32], b.scale);
+                        self.spatial_gui_refresh_cursor();
                         if self.screen == Screen::Jacaranda {
                             self.jacaranda_cursor_moved();
                         }

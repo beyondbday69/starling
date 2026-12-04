@@ -56,7 +56,12 @@ impl Game<'_> {
             }
             stack.count = left;
         }
-        self.draw_item(batch, &stack, self.cursor.0 - 8.0, self.cursor.1 - 8.0);
+        self.draw_item(
+            batch,
+            &stack,
+            self.gui_cursor().0 - 8.0,
+            self.gui_cursor().1 - 8.0,
+        );
     }
     /// The quick craft drag in progress, as the menu engine previews it.
     pub(super) fn drag_view(&mut self) -> Option<DragView> {
@@ -316,7 +321,7 @@ impl Game<'_> {
         ox: f32,
         oy: f32,
     ) {
-        let Some(slot) = self.slot_at(batch, self.cursor.0, self.cursor.1) else {
+        let Some(slot) = self.slot_at(batch, self.gui_cursor().0, self.gui_cursor().1) else {
             return;
         };
         if slot == 309 && matches!(self.container_kind(), Some(BlockEntity::Crafter(_))) {
@@ -602,13 +607,13 @@ impl Game<'_> {
         let browser_tip = self.draw_mod_browser(batch);
         self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Foreground);
         if let Some(lines) = book_tip {
-            self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
+            self.draw_tooltip_lines(batch, &lines, self.gui_cursor().0, self.gui_cursor().1);
         }
         self.draw_carried(batch);
         self.draw_slot_tooltip(batch);
         self.draw_native_screen_tooltip(batch);
         if let Some(lines) = effect_tip {
-            self.draw_tooltip_lines(batch, &lines, self.cursor.0, self.cursor.1);
+            self.draw_tooltip_lines(batch, &lines, self.gui_cursor().0, self.gui_cursor().1);
         }
         if let Some(tooltip) = browser_tip {
             self.draw_mod_browser_tooltip(batch, tooltip);

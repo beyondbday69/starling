@@ -821,6 +821,7 @@ impl Game<'_> {
             && self.screen == Screen::Playing
             && !self.pause
             && !self.pad_in_menu();
+        self.spatial_gui_refresh_cursor();
         if down {
             if let Some(i) = self
                 .mobile
@@ -885,6 +886,7 @@ impl Game<'_> {
             if mapping == "key.sneak" || mapping == "key.sprint" {
                 let slot = usize::from(mapping == "key.sprint");
                 let key = [KeyCode::ShiftLeft, KeyCode::ControlLeft][slot];
+                self.spatial_gui_refresh_cursor();
                 if down {
                     self.mobile.custom_keys.insert(key);
                     self.physical_keys.insert(key);
@@ -943,6 +945,7 @@ impl Game<'_> {
             return;
         }
         if name == "mouse.scroll.up" || name == "mouse.scroll.down" {
+            self.spatial_gui_refresh_cursor();
             if down {
                 let delta = if name == "mouse.scroll.up" { 8.0 } else { 1.0 };
                 let next = horizon_client::mouse::ScrollWheelHandler::next_selection(
@@ -958,6 +961,7 @@ impl Game<'_> {
             return;
         }
         if name == "mouse.virtual.toggle" {
+            self.spatial_gui_refresh_cursor();
             if down {
                 if !self.mobile.controls.settings.virtual_mouse_enabled {
                     return;
@@ -980,6 +984,7 @@ impl Game<'_> {
         let Some(key) = horizon_client::keybinds::key_code(name) else {
             return;
         };
+        self.spatial_gui_refresh_cursor();
         if down {
             self.mobile.custom_keys.insert(key);
             self.physical_keys.insert(key);
@@ -1007,6 +1012,7 @@ impl Game<'_> {
         }
         self.native_panel_key_event(key, down, false);
         if self.screen == Screen::Options {
+            self.spatial_gui_refresh_cursor();
             if down {
                 let _ = self.options_key(key, None);
             }
@@ -1019,6 +1025,7 @@ impl Game<'_> {
             key,
             KeyCode::ShiftLeft | KeyCode::ShiftRight | KeyCode::ControlLeft | KeyCode::ControlRight
         ) {
+            self.spatial_gui_refresh_cursor();
             if down {
                 self.keys.insert(key);
             } else {
@@ -1195,6 +1202,7 @@ impl Game<'_> {
 
     fn android_custom_mouse(&mut self, button: MouseButton, down: bool) -> Result<()> {
         if self.screen == Screen::Options && self.options_waiting_for_key() {
+            self.spatial_gui_refresh_cursor();
             if down {
                 return self.options_bind_mouse(button);
             }
@@ -1263,6 +1271,7 @@ impl Game<'_> {
             if self.settings.keys.get("key.pickItem")
                 == horizon_client::keybinds::mouse_name(button)
             {
+                self.spatial_gui_refresh_cursor();
                 if down {
                     self.inventory_pick_press();
                 } else {
@@ -1274,6 +1283,7 @@ impl Game<'_> {
             }
             return Ok(());
         }
+        self.spatial_gui_refresh_cursor();
         if down {
             if self.screen == Screen::Creative {
                 self.click_creative(right);

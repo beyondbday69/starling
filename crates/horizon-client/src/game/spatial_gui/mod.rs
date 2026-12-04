@@ -279,6 +279,28 @@ impl Game<'_> {
         }
     }
 
+    pub(in crate::game) fn spatial_gui_refresh_cursor(&mut self) {
+        if !self.spatial_gui.renderer.is_active() {
+            return;
+        }
+        let Some(r) = &self.renderer else {
+            return;
+        };
+        let b = HudBatch::new(
+            [r.config.width, r.config.height],
+            self.settings.gui_scale_inputs(),
+        );
+        let (nx, ny) = self.spatial_gui_ndc(r);
+        let crosshair_mode = self.spatial_gui.renderer.is_crosshair_mode_active();
+        self.spatial_gui.renderer.raycast_cursor(
+            nx,
+            ny,
+            f64::from(b.width),
+            f64::from(b.height),
+            crosshair_mode,
+        );
+    }
+
     pub(in crate::game) fn spatial_gui_config_mouse(&mut self, pressed: bool, button: MouseButton) {
         let (x, y) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
         self.spatial_gui
