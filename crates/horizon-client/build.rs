@@ -28,6 +28,7 @@ fn main() {
                 "holdmyitems",
                 "jacaranda",
                 "livingmotion",
+                "spatial_gui",
             ],
         )
         .expect("discovering game modules"),
