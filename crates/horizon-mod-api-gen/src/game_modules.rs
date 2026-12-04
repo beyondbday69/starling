@@ -20,6 +20,7 @@ pub(crate) fn declarations(game: &Path) -> Result<String, String> {
             "holdmyitems",
             "jacaranda",
             "livingmotion",
+            "spatial_gui",
         ],
     )
 }
