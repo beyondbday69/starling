@@ -2,8 +2,7 @@
 
 struct Globals {
     view_proj: mat4x4<f32>,
-    textured: u32,
-    _pad: vec3<u32>,
+    flags: vec4<u32>,
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -32,7 +31,7 @@ fn vs_main(
 @fragment
 fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
     var base = in.color;
-    if globals.textured != 0u {
+    if globals.flags.x != 0u {
         base = textureSample(screen_tex, screen_sampler, in.uv) * in.color;
     }
     if base.a <= 0.001 {
