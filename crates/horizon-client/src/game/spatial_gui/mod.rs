@@ -46,6 +46,7 @@ pub struct SpatialGui {
     pub config_parent: Screen,
     pub editor_parent: Screen,
     pub screen_manager_parent: Screen,
+    pub screen_vertex_range: Option<(usize, usize)>,
 }
 
 impl SpatialGui {
@@ -68,6 +69,7 @@ impl SpatialGui {
             config_parent: Screen::Options,
             editor_parent: Screen::Playing,
             screen_manager_parent: Screen::SpatialGuiConfig,
+            screen_vertex_range: None,
         }
     }
 
@@ -245,29 +247,15 @@ impl Game<'_> {
             .draw(batch, &self.gui.atlas, &sg.config, &sg.manager, mx, my);
     }
 
-    fn spatial_gui_gui_cursor(&self, batch: &HudBatch) -> (f32, f32) {
-        let scale = batch.scale.max(1.0) as f64;
-        (
-            (self.cursor.0 as f64 / scale) as f32,
-            (self.cursor.1 as f64 / scale) as f32,
-        )
+    fn spatial_gui_gui_cursor(&self, _batch: &HudBatch) -> (f32, f32) {
+        self.cursor
     }
 
     pub(in crate::game) fn spatial_gui_config_mouse(&mut self, pressed: bool, button: MouseButton) {
         if !pressed || button != MouseButton::Left {
             return;
         }
-        let Some(r) = &self.renderer else {
-            return;
-        };
-        let scale = HudBatch::new(
-            [r.config.width, r.config.height],
-            self.settings.gui_scale_inputs(),
-        )
-        .scale
-        .max(1.0) as f64;
-        let mx = (self.cursor.0 as f64 / scale) as f32;
-        let my = (self.cursor.1 as f64 / scale) as f32;
+        let (mx, my) = self.cursor;
         let sg = &mut self.spatial_gui;
         match sg
             .config_screen
@@ -282,6 +270,16 @@ impl Game<'_> {
         }
     }
 
+    fn spatial_gui_ndc(&self, r: &horizon_client::gfx::Renderer) -> (f32, f32) {
+        let b = HudBatch::new(
+            [r.config.width, r.config.height],
+            self.settings.gui_scale_inputs(),
+        );
+        let nx = (self.cursor.0 / b.width.max(1.0)) * 2.0 - 1.0;
+        let ny = 1.0 - (self.cursor.1 / b.height.max(1.0)) * 2.0;
+        (nx, ny)
+    }
+
     pub(in crate::game) fn spatial_gui_editor_mouse(&mut self, pressed: bool, button: MouseButton) {
         if button != MouseButton::Left {
             return;
@@ -289,18 +287,8 @@ impl Game<'_> {
         let Some(r) = &self.renderer else {
             return;
         };
-        let w = r.config.width.max(1) as f64;
-        let h = r.config.height.max(1) as f64;
-        let scale = HudBatch::new(
-            [r.config.width, r.config.height],
-            self.settings.gui_scale_inputs(),
-        )
-        .scale
-        .max(1.0) as f64;
-        let mx = (self.cursor.0 as f64 / scale) as f32;
-        let my = (self.cursor.1 as f64 / scale) as f32;
-        let nx = ((self.cursor.0 as f64 / w) * 2.0 - 1.0) as f32;
-        let ny = (1.0 - (self.cursor.1 as f64 / h) * 2.0) as f32;
+        let (mx, my) = self.cursor;
+        let (nx, ny) = self.spatial_gui_ndc(r);
         let sg = &mut self.spatial_gui;
         if sg.editor.mouse_click(
             pressed,
@@ -324,17 +312,7 @@ impl Game<'_> {
         if !pressed || button != MouseButton::Left {
             return;
         }
-        let Some(r) = &self.renderer else {
-            return;
-        };
-        let scale = HudBatch::new(
-            [r.config.width, r.config.height],
-            self.settings.gui_scale_inputs(),
-        )
-        .scale
-        .max(1.0) as f64;
-        let mx = (self.cursor.0 as f64 / scale) as f32;
-        let my = (self.cursor.1 as f64 / scale) as f32;
+        let (mx, my) = self.cursor;
         let sg = &mut self.spatial_gui;
         if sg
             .screen_manager
@@ -351,18 +329,8 @@ impl Game<'_> {
         let Some(r) = &self.renderer else {
             return;
         };
-        let w = r.config.width.max(1) as f64;
-        let h = r.config.height.max(1) as f64;
-        let scale = HudBatch::new(
-            [r.config.width, r.config.height],
-            self.settings.gui_scale_inputs(),
-        )
-        .scale
-        .max(1.0) as f64;
-        let mx = (self.cursor.0 as f64 / scale) as f32;
-        let my = (self.cursor.1 as f64 / scale) as f32;
-        let nx = ((self.cursor.0 as f64 / w) * 2.0 - 1.0) as f32;
-        let ny = (1.0 - (self.cursor.1 as f64 / h) * 2.0) as f32;
+        let (mx, my) = self.cursor;
+        let (nx, ny) = self.spatial_gui_ndc(r);
         let sg = &mut self.spatial_gui;
         let ivp = sg.renderer.last_inv_view_proj;
         let quad = sg.renderer.world_screen.last_quad;
@@ -489,13 +457,21 @@ impl Game<'_> {
         sg.renderer.last_inv_view_proj = Some(view_proj.inverse());
 
         let mut offscreen_hud = sg.renderer.screen_texture.new_offscreen_batch(main_hud);
-        // Move the 2D screen vertices (from `main_hud.blur_at..`) into the offscreen batch,
-        // keeping in-world HUD (`0..blur_at`) on `main_hud` unless hidden.
-        let blur_at = (main_hud.blur_at as usize).min(main_hud.vertices.len());
-        if !in_editor && blur_at < main_hud.vertices.len() {
-            offscreen_hud
-                .vertices
-                .extend(main_hud.vertices.drain(blur_at..));
+        // Move only the open 2D GUI screen vertices (`screen_vertex_range`) into the offscreen batch,
+        // keeping hotbar, touch controls, FPS overlay, and other HUD elements on `main_hud`.
+        let screen_range = sg.screen_vertex_range.take();
+        if !in_editor {
+            if let Some((start, end)) = screen_range {
+                let len = main_hud.vertices.len();
+                let s = start.min(len);
+                let e = end.min(len);
+                if s < e {
+                    offscreen_hud.vertices.extend(main_hud.vertices.drain(s..e));
+                }
+            }
+            if offscreen_hud.vertices.is_empty() {
+                return;
+            }
         } else if in_editor {
             // In the visual editor, draw a sample preview panel on the 3D screen.
             let pw = offscreen_hud.width;
@@ -543,8 +519,8 @@ impl Game<'_> {
         } else {
             player.pitch
         };
-        let nx = ((self.cursor.0 as f64 / window_size[0].max(1) as f64) * 2.0 - 1.0) as f32;
-        let ny = (1.0 - (self.cursor.1 as f64 / window_size[1].max(1) as f64) * 2.0) as f32;
+        let nx = (self.cursor.0 / main_hud.width.max(1.0)) * 2.0 - 1.0;
+        let ny = 1.0 - (self.cursor.1 / main_hud.height.max(1.0)) * 2.0;
         let aspect = (window_size[0].max(1) as f32) / (window_size[1].max(1) as f32);
         let anim_scale = sg.renderer.current_open_scale(&cfg);
 

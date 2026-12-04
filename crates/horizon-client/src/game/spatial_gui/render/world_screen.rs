@@ -108,7 +108,7 @@ impl WorldScreenRenderer {
 
         let rot = Mat4::from_rotation_y(yaw_rad) * Mat4::from_rotation_x(pitch_rad);
         let forward = rot.transform_vector3(Vec3::Z);
-        let right = rot.transform_vector3(Vec3::X);
+        let right = -rot.transform_vector3(Vec3::X);
         let up = rot.transform_vector3(Vec3::Y);
 
         let center =

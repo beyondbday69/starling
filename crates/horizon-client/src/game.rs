@@ -5415,6 +5415,7 @@ impl Game<'_> {
             self.screen
         };
         let menus = self.interface_area(&mut batch);
+        let sg_screen_start = batch.vertices.len();
         let drawn = self.draw_screen_with_pre_hook(&mut batch);
         match screen {
             _ if !drawn => {}
@@ -5503,6 +5504,9 @@ impl Game<'_> {
         // prompts, books and sign editors drawn over gameplay keep it, draw
         // after this point and so over what a mod drew.
         self.draw_screen_with_post_hook(&mut batch);
+        self.spatial_gui.screen_vertex_range = (self.spatial_gui.renderer.is_active()
+            && batch.vertices.len() > sg_screen_start)
+            .then_some((sg_screen_start, batch.vertices.len()));
         self.draw_saving_indicator(&mut batch);
         self.draw_every_toast(&mut batch, !show_hud);
         if self.server_packs.prompt.is_none() {

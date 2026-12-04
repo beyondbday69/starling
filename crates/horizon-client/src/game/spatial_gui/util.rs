@@ -210,7 +210,7 @@ pub struct CylinderBasis {
 /// Computes a `QuadBasis` from the screen's model matrix (camera-relative) and half-extents.
 pub fn compute_quad_basis(model: Mat4, half_width: f32, half_height: f32) -> QuadBasis {
     let center = model.transform_point3(Vec3::ZERO);
-    let right = model.transform_vector3(Vec3::X).normalize_or_zero();
+    let right = -model.transform_vector3(Vec3::X).normalize_or_zero();
     let up = model.transform_vector3(Vec3::Y).normalize_or_zero();
     let normal = model.transform_vector3(Vec3::Z).normalize_or_zero();
     QuadBasis {
