@@ -35,13 +35,14 @@ impl Game<'_> {
         let mut look = self.look_options();
         let time = self.started.elapsed().as_secs_f64();
         // The touch controls turn the view as a grabbed pointer does (game/touch.rs).
-        let pointer = self.captured || self.agent_pointer || self.touch_turns();
+        let touch_look = self.screen == Screen::Playing && self.touch_turns();
+        let pointer = self.captured || self.agent_pointer || touch_look;
         let grabbed = pointer
             && (self.screen == Screen::Playing
                 || (self.spatial_gui.renderer.is_crosshair_mode_active()
                     && self.screen != Screen::Chat))
             && (self.player.is_some() || self.studio.flying());
-        let active = self.focused || self.agent_pointer || self.touch_turns();
+        let active = self.focused || self.agent_pointer || touch_look;
         if active
             && grabbed
             && mod_api::__private::listened(mod_api::HookId::CalculatePlayerTurn)
@@ -71,7 +72,9 @@ impl Game<'_> {
             && self.focused
             && self.keyboard_mouse
             && (!self.options.offscreen || self.split_window)
-            && self.screen == Screen::Playing
+            && (self.screen == Screen::Playing
+                || (self.screen != Screen::Chat
+                    && self.spatial_gui.renderer.is_crosshair_mode_active()))
         {
             self.note_input(
                 input_trace::InputOrigin::User,
@@ -175,10 +178,9 @@ impl Game<'_> {
     /// the cursor where it is. Like GLFW's `glfwSetCursorPos`, nothing warps
     /// while the window is unfocused (losing focus releases the pointer).
     pub(super) fn capture(&mut self, mut capture: bool) {
-        if !capture
-            && self.spatial_gui.renderer.is_crosshair_mode_active()
-            && self.screen != Screen::Chat
-        {
+        let will_crosshair = self.spatial_gui.renderer.is_crosshair_mode_active()
+            || self.spatial_gui_will_use_crosshair(self.screen);
+        if !capture && will_crosshair && self.screen != Screen::Chat {
             capture = true;
         }
         // A guest's action (`as_guest`) opens and closes screens on the

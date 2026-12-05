@@ -15,10 +15,18 @@ pub struct SpatialGuiRenderer {
     pub open_start: Option<Instant>,
     pub transition_start: Option<Instant>,
     pub rotation_anchored: bool,
+    /// Set by the host each frame: input is touch. Drag must move the cursor, not turn the camera,
+    /// so crosshair mode (camera = pointer) is disabled.
+    pub touch_input: bool,
     pub crosshair_mode_enabled: bool,
     pub mouse_free: bool,
     pub anchored_yaw: f32,
     pub anchored_pitch: f32,
+    /// Camera look direction captured (from the real view matrix) the first frame a screen is open.
+    pub anchored_dir: Option<Vec3>,
+    pub parallax_yaw_deg: f32,
+    pub parallax_pitch_deg: f32,
+    pub last_parallax: Option<Instant>,
     pub camera_override_pos: Option<[f64; 3]>,
     pub camera_override_yaw: f32,
     pub camera_override_pitch: f32,
@@ -68,6 +76,7 @@ impl SpatialGuiRenderer {
         self.is_active()
             && self.active_view_mode == ViewMode::FirstPerson
             && self.crosshair_mode_enabled
+            && !self.touch_input
             && !self.rotation_anchored
             && !self.mouse_free
     }
@@ -90,6 +99,10 @@ impl SpatialGuiRenderer {
             self.transition_start = Some(Instant::now());
             self.anchored_yaw = player_yaw;
             self.anchored_pitch = player_pitch;
+            self.anchored_dir = None;
+            self.parallax_yaw_deg = 0.0;
+            self.parallax_pitch_deg = 0.0;
+            self.last_parallax = None;
             self.mouse_free = false;
             self.rotation_anchored = cfg.view_mode == ViewMode::FirstPerson
                 && cfg.anchor_rotation_in_first_person
@@ -155,6 +168,22 @@ impl SpatialGuiRenderer {
         let raw = (start.elapsed().as_secs_f32() * 1000.0) / cfg.transition_duration_ms as f32;
         let adjusted = (skip + raw * (1.0 - skip)).clamp(0.0, 1.0);
         util::ease(cfg.transition_easing, adjusted)
+    }
+
+    /// Smooths cursor parallax toward `(target_yaw, target_pitch)` degrees (tau = 50 ms, like Java).
+    pub fn smooth_parallax(&mut self, target_yaw: f32, target_pitch: f32) -> (f32, f32) {
+        let now = Instant::now();
+        let dt = self
+            .last_parallax
+            .map_or(0.016, |t| (now - t).as_secs_f32().min(0.1));
+        self.last_parallax = Some(now);
+        if !target_yaw.is_finite() || !target_pitch.is_finite() {
+            return (self.parallax_yaw_deg, self.parallax_pitch_deg);
+        }
+        let alpha = 1.0 - (-dt / 0.05).exp();
+        self.parallax_yaw_deg += (target_yaw - self.parallax_yaw_deg) * alpha;
+        self.parallax_pitch_deg += (target_pitch - self.parallax_pitch_deg) * alpha;
+        (self.parallax_yaw_deg, self.parallax_pitch_deg)
     }
 
     pub fn start_hand_poke(&mut self) {

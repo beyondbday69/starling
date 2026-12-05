@@ -81,8 +81,8 @@ impl WorldScreenRenderer {
         camera_pos: DVec3,
         anchor_yaw: f32,
         anchor_pitch: f32,
-        parallax_yaw: f32,
-        parallax_pitch: f32,
+        parallax_yaw_deg: f32,
+        parallax_pitch_deg: f32,
         aspect_ratio: f32,
         anim_scale: f32,
     ) -> (Mat4, f32, f32, ScreenTransformConfig) {
@@ -96,11 +96,24 @@ impl WorldScreenRenderer {
         };
         let rel_origin = (origin - camera_pos).as_vec3();
 
-        let yaw = anchor_yaw + tc.yaw_offset + parallax_yaw * tc.mouse_sens_yaw * 0.2;
-        let pitch = if first_person && !cfg.first_person_screen_follow_pitch {
-            tc.pitch_offset
+        // Parallax is expressed in degrees and already smoothed/clamped by the caller. Cursor-right
+        // behaves like the camera turning right (screen drifts left), matching the Java camera.
+        let parallax_yaw_deg = if parallax_yaw_deg.is_finite() {
+            parallax_yaw_deg.clamp(-90.0, 90.0)
         } else {
-            anchor_pitch + tc.pitch_offset + parallax_pitch * tc.mouse_sens_pitch * 0.2
+            0.0
+        };
+        let parallax_pitch_deg = if parallax_pitch_deg.is_finite() {
+            parallax_pitch_deg.clamp(-90.0, 90.0)
+        } else {
+            0.0
+        };
+        let yaw = anchor_yaw + tc.yaw_offset - parallax_yaw_deg;
+        let pitch = if first_person {
+            let clamp = cfg.first_person_pitch_clamp.max(0.0);
+            anchor_pitch.clamp(-clamp, clamp) + tc.pitch_offset + parallax_pitch_deg
+        } else {
+            anchor_pitch + tc.pitch_offset + parallax_pitch_deg
         };
 
         let yaw_rad = -yaw.to_radians();

@@ -352,3 +352,30 @@ pub fn forward_from_yaw_pitch(yaw_deg: f32, pitch_deg: f32) -> DVec3 {
     let cp = pitch.cos();
     DVec3::new(-yaw.sin() * cp, -pitch.sin(), yaw.cos() * cp).normalize()
 }
+
+/// World-space (camera-relative) direction the camera is looking, read straight from the
+/// view-projection matrix so it can never disagree with what is actually rendered
+/// (independent of the player's yaw/pitch conventions). The sign is verified via clip-space `w`.
+pub fn camera_forward_from_view_proj(view_proj: Mat4) -> Option<Vec3> {
+    let inv = view_proj.inverse();
+    if !inv.is_finite() {
+        return None;
+    }
+    let mut dir = build_camera_ray_direction(inv, 0.0, 0.0);
+    if dir == Vec3::ZERO || !dir.is_finite() {
+        return None;
+    }
+    // Points in front of a camera-relative view have positive clip w.
+    if (view_proj * dir.extend(1.0)).w < 0.0 {
+        dir = -dir;
+    }
+    Some(dir)
+}
+
+/// Converts a direction into Minecraft-style `(yaw, pitch)` degrees (yaw 0 = +Z, pitch + = down).
+pub fn yaw_pitch_from_direction(dir: Vec3) -> (f32, f32) {
+    let d = dir.normalize_or_zero();
+    let yaw = (-d.x).atan2(d.z).to_degrees();
+    let pitch = (-d.y).clamp(-1.0, 1.0).asin().to_degrees();
+    (yaw, pitch)
+}

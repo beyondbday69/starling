@@ -462,8 +462,8 @@ impl Game<'_> {
             let (mut pos, yaw, pitch) = self.spatial_gui.renderer.third_person_camera(
                 &cfg,
                 eye,
-                p.yaw,
-                p.pitch,
+                self.yaw,
+                self.pitch,
                 self.settings.fov as f32,
             );
             if cfg.camera_collision_enabled

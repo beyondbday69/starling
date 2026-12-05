@@ -77,12 +77,9 @@ impl Game<'_> {
     /// there: the single player server thread, a dedicated server).
     pub(in crate::game) fn native_tick(&mut self) {
         self.holdmyitems_tick();
-        self.spatial_gui.tick(
-            self.screen,
-            self.player.is_some(),
-            self.player.as_ref().map_or(0.0, |p| p.yaw),
-            self.player.as_ref().map_or(0.0, |p| p.pitch),
-        );
+        self.spatial_gui.renderer.touch_input = self.has_touch() || !self.keyboard_mouse;
+        self.spatial_gui
+            .tick(self.screen, self.player.is_some(), self.yaw, self.pitch);
         self.elytratrails_tick();
         self.fallingtrees_tick();
         super::mod_loader::tick(self);

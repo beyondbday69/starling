@@ -279,6 +279,22 @@ impl Game<'_> {
         }
     }
 
+    /// True if opening `screen` will put Spatial GUI into first-person crosshair mode. The host's
+    /// `capture()` runs *before* `tick()` hooks the screen, so it must ask this instead of
+    /// `renderer.is_crosshair_mode_active()` or the pointer is released and look is lost.
+    pub(in crate::game) fn spatial_gui_will_use_crosshair(&mut self, screen: Screen) -> bool {
+        if !self.spatial_gui.should_hook_screen(screen) {
+            return false;
+        }
+        let touch_input = self.has_touch() || !self.keyboard_mouse;
+        let sg = &mut self.spatial_gui;
+        let cfg = sg
+            .manager
+            .config_for_screen(&sg.config, Some(screen.id()))
+            .clone();
+        !touch_input && cfg.view_mode == ViewMode::FirstPerson && cfg.use_crosshair_for_first_person
+    }
+
     pub(in crate::game) fn spatial_gui_refresh_cursor(&mut self) {
         if !self.spatial_gui.renderer.is_active() {
             return;
@@ -488,6 +504,7 @@ impl Game<'_> {
             return;
         }
 
+        let touch_input = self.has_touch() || !self.keyboard_mouse;
         let sg = &mut self.spatial_gui;
         let screen_id = sg.renderer.current_screen_id().map(str::to_owned);
         let cfg = sg
@@ -551,20 +568,63 @@ impl Game<'_> {
             player.position.y as f64 + 1.62,
             player.position.z as f64,
         );
-        let anchor_yaw = if first_person && !cfg.first_person_screen_follow_yaw {
-            sg.renderer.anchored_yaw
+        sg.renderer.touch_input = touch_input;
+        let crosshair_mode = sg.renderer.is_crosshair_mode_active();
+
+        // Anchor yaw/pitch. In first person these come from the *actual* camera matrix, not the
+        // player's yaw/pitch, so a convention mismatch can never swing the screen 90 degrees off.
+        let cam_dir = util::camera_forward_from_view_proj(view_proj);
+        // NOTE: `player.yaw/pitch` are only written at spawn; the live view is `self.yaw/pitch`.
+        let live_yaw = self.yaw;
+        let live_pitch = self.pitch;
+        if sg.renderer.anchored_dir.is_none() {
+            sg.renderer.anchored_dir = cam_dir;
+            // `tick()` is fed stale `player.yaw`; re-anchor from the live view on the first frame.
+            sg.renderer.anchored_yaw = live_yaw;
+            sg.renderer.anchored_pitch = live_pitch;
+        }
+        let (anchor_yaw, anchor_pitch) = if first_person {
+            let (cur_yaw, cur_pitch) =
+                cam_dir.map_or((live_yaw, live_pitch), util::yaw_pitch_from_direction);
+            let (anc_yaw, anc_pitch) = sg
+                .renderer
+                .anchored_dir
+                .map_or((cur_yaw, cur_pitch), util::yaw_pitch_from_direction);
+            (
+                if cfg.first_person_screen_follow_yaw && !sg.renderer.rotation_anchored {
+                    cur_yaw
+                } else {
+                    anc_yaw
+                },
+                if cfg.first_person_screen_follow_pitch && !sg.renderer.rotation_anchored {
+                    cur_pitch
+                } else {
+                    anc_pitch
+                },
+            )
         } else {
-            player.yaw
+            (live_yaw, live_pitch)
         };
-        let anchor_pitch = if first_person && !cfg.first_person_screen_follow_pitch {
-            sg.renderer.anchored_pitch
-        } else {
-            player.pitch
-        };
-        let nx = (self.cursor.0 / main_hud.width.max(1.0)) * 2.0 - 1.0;
-        let ny = 1.0 - (self.cursor.1 / main_hud.height.max(1.0)) * 2.0;
+
+        // Cursor in [-1, 1]. Never trust the raw host cursor: it can sit far outside the window
+        // (grab/virtual cursor), which previously produced a huge sideways shift.
+        let nx = ((self.cursor.0 / main_hud.width.max(1.0)) * 2.0 - 1.0).clamp(-1.0, 1.0);
+        let ny = (1.0 - (self.cursor.1 / main_hud.height.max(1.0)) * 2.0).clamp(-1.0, 1.0);
         let aspect = (window_size[0].max(1) as f32) / (window_size[1].max(1) as f32);
         let anim_scale = sg.renderer.current_open_scale(&cfg);
+
+        let tc_sens = util::get_screen_transform_config(&cfg, first_person, false);
+        let parallax_off = crosshair_mode
+            || sg.renderer.mouse_free
+            || (first_person && cfg.disable_first_person_parallax);
+        let (par_yaw, par_pitch) = if parallax_off {
+            sg.renderer.smooth_parallax(0.0, 0.0)
+        } else {
+            sg.renderer.smooth_parallax(
+                nx * 90.0 * tc_sens.mouse_sens_yaw,
+                ny * 180.0 * tc_sens.mouse_sens_pitch,
+            )
+        };
 
         sg.renderer.world_screen.compute_screen_pose(
             &cfg,
@@ -574,13 +634,12 @@ impl Game<'_> {
             camera_pos,
             anchor_yaw,
             anchor_pitch,
-            nx,
-            ny,
+            par_yaw,
+            par_pitch,
             aspect,
             anim_scale,
         );
 
-        let crosshair_mode = sg.renderer.is_crosshair_mode_active();
         if let Some((cx, cy)) = sg.renderer.raycast_cursor(
             nx,
             ny,

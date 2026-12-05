@@ -237,6 +237,9 @@ pub struct SpatialGuiConfig {
     pub first_person_curved_screen_arc_degrees: f32,
     pub first_person_mouse_sensitivity_yaw: f32,
     pub first_person_mouse_sensitivity_pitch: f32,
+    /// Max pitch (degrees) the first-person screen may tilt; matches Java `firstPersonPitchClamp`.
+    pub first_person_pitch_clamp: f32,
+    pub disable_first_person_parallax: bool,
     pub anchor_rotation_in_first_person: bool,
     pub hand_poke_animation: bool,
     pub use_crosshair_for_first_person: bool,
@@ -330,8 +333,8 @@ impl Default for SpatialGuiConfig {
             camera_side_offset: -1.2,
             camera_height_offset: 1.5,
             mirror_third_person: false,
-            third_person_mouse_sensitivity_yaw: 5.0,
-            third_person_mouse_sensitivity_pitch: 5.0,
+            third_person_mouse_sensitivity_yaw: 0.1,
+            third_person_mouse_sensitivity_pitch: 0.03,
             auto_fov_distance: true,
             auto_fov_distance_strength: 0.65,
             auto_fov_side_offset: true,
@@ -344,21 +347,23 @@ impl Default for SpatialGuiConfig {
             blocked_camera_fallback: true,
 
             // First Person
-            first_person_screen_distance: 2.0,
-            first_person_screen_scale: 1.0,
+            first_person_screen_distance: 1.5,
+            first_person_screen_scale: 1.8,
             first_person_screen_side_offset: 0.0,
             first_person_screen_height_offset: 0.0,
             first_person_screen_yaw_offset: 0.0,
             first_person_screen_pitch_offset: 0.0,
             first_person_curved_screen_enabled: false,
             first_person_curved_screen_arc_degrees: 30.0,
-            first_person_mouse_sensitivity_yaw: 5.0,
-            first_person_mouse_sensitivity_pitch: 5.0,
+            first_person_mouse_sensitivity_yaw: 0.4,
+            first_person_mouse_sensitivity_pitch: 0.12,
+            first_person_pitch_clamp: 40.0,
+            disable_first_person_parallax: false,
             anchor_rotation_in_first_person: false,
             hand_poke_animation: true,
             use_crosshair_for_first_person: true,
-            first_person_screen_follow_pitch: true,
-            first_person_screen_follow_yaw: true,
+            first_person_screen_follow_pitch: false,
+            first_person_screen_follow_yaw: false,
 
             // Animations
             open_animation_duration_ms: 250,
@@ -378,7 +383,7 @@ impl Default for SpatialGuiConfig {
             fov_transition_duration_ms: 400,
 
             // State
-            config_version: 2,
+            config_version: 3,
             active_preset: None,
             editor_intro_seen: false,
             profile_picker_tip_seen: false,
@@ -455,6 +460,7 @@ impl SpatialGuiConfig {
             self.first_person_mouse_sensitivity_yaw.clamp(0.0, 30.0);
         self.first_person_mouse_sensitivity_pitch =
             self.first_person_mouse_sensitivity_pitch.clamp(0.0, 30.0);
+        self.first_person_pitch_clamp = self.first_person_pitch_clamp.clamp(0.0, 90.0);
         self.open_animation_duration_ms = self.open_animation_duration_ms.min(2000);
         self.close_animation_duration_ms = self.close_animation_duration_ms.min(2000);
         self.transition_duration_ms = self.transition_duration_ms.min(2000);
@@ -484,6 +490,26 @@ impl SpatialGuiConfig {
             cfg.view_mode = ViewMode::FirstPerson;
             cfg.use_crosshair_for_first_person = true;
             cfg.config_version = 2;
+            cfg.save(game_dir);
+        }
+        if cfg.config_version < 3 {
+            // v2 Rust builds defaulted parallax sensitivity to 5.0 (Java: 0.4 / 0.12) and made the
+            // screen chase the live view direction, which threw the first-person view sideways.
+            if cfg.first_person_mouse_sensitivity_yaw > 2.0 {
+                cfg.first_person_mouse_sensitivity_yaw = 0.4;
+            }
+            if cfg.first_person_mouse_sensitivity_pitch > 2.0 {
+                cfg.first_person_mouse_sensitivity_pitch = 0.12;
+            }
+            if cfg.third_person_mouse_sensitivity_yaw > 2.0 {
+                cfg.third_person_mouse_sensitivity_yaw = 0.1;
+            }
+            if cfg.third_person_mouse_sensitivity_pitch > 2.0 {
+                cfg.third_person_mouse_sensitivity_pitch = 0.03;
+            }
+            cfg.first_person_screen_follow_yaw = false;
+            cfg.first_person_screen_follow_pitch = false;
+            cfg.config_version = 3;
             cfg.save(game_dir);
         }
         cfg.clamp();
