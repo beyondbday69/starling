@@ -144,9 +144,14 @@ impl Game<'_> {
         }
         false
     }
+    fn mobile_controls_playing(&self) -> bool {
+        self.screen == Screen::Playing
+            || (self.spatial_gui.renderer.is_crosshair_mode_active() && self.screen != Screen::Chat)
+    }
+
     /// GoY's virtual Shift is independent of Android's physical modifier reports.
     pub(in crate::game) fn mobile_sneak_held(&self) -> bool {
-        self.screen == Screen::Playing
+        self.mobile_controls_playing()
             && self.title.is_none()
             && (self.mobile.custom_keys.contains(&KeyCode::ShiftLeft)
                 || self.mobile.custom_keys.contains(&KeyCode::ShiftRight))
@@ -244,7 +249,7 @@ impl Game<'_> {
             .frame_at
             .replace(now)
             .map_or(0., |at| now.duration_since(at).as_secs_f32().min(0.2));
-        let in_menu = self.pad_in_menu();
+        let in_menu = self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
         // The F3+F4 switcher opens while F3 is held and picks the mode when F3 is let go: going
         // into it lets go of nothing, else the cancelled F3 closed it the next frame (#461).
         if self
@@ -355,7 +360,7 @@ impl Game<'_> {
 
         self.android_custom_events();
         self.android_virtual_mouse_clicks(events);
-        let ticking = self.title.is_none() && self.screen == Screen::Playing && !self.pause;
+        let ticking = self.title.is_none() && self.mobile_controls_playing() && !self.pause;
         for token in std::mem::take(&mut self.mobile.late_custom_releases) {
             if !ticking || self.mobile.custom_pressed_at.get(&token) != Some(&self.ticks) {
                 self.android_dispatch_custom_token(&token, false);
@@ -388,10 +393,12 @@ impl Game<'_> {
             // Not before `mobile_frame` has set the controls' menu state for this screen, and
             // not off a world: the handoff from the loading screen to the title has no screen
             // and no player for a few frames, and drew the in-world controls over it.
+            let in_menu =
+                self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
             if controls_drawn(
-                self.pad_in_menu(),
+                in_menu,
                 tc.in_menu,
-                self.screen == Screen::Playing && self.player.is_some(),
+                self.mobile_controls_playing() && self.player.is_some(),
             ) {
                 tc.draw(b, &self.gui.atlas);
             }
@@ -399,7 +406,7 @@ impl Game<'_> {
                 tc,
                 b,
                 &self.gui.atlas,
-                self.pad_in_menu(),
+                in_menu,
                 self.mobile.ui.virtual_mouse,
             );
             let insets = self.button_safe_insets(b);
@@ -478,7 +485,7 @@ impl Game<'_> {
             }
             _ => {}
         }
-        let in_menu = self.pad_in_menu();
+        let in_menu = self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
         self.mobile.controls.in_menu =
             in_menu && !(self.screen == Screen::Options && self.options_waiting_for_key());
         // The controls drawn over a container take their touches: every one with the inventory
@@ -818,9 +825,9 @@ impl Game<'_> {
 
     pub(super) fn android_custom_token_edge(&mut self, token: &str, down: bool) {
         let ticking = self.title.is_none()
-            && self.screen == Screen::Playing
+            && self.mobile_controls_playing()
             && !self.pause
-            && !self.pad_in_menu();
+            && (!self.pad_in_menu() || self.spatial_gui.renderer.is_crosshair_mode_active());
         self.spatial_gui_refresh_cursor();
         if down {
             if let Some(i) = self
@@ -1182,7 +1189,7 @@ impl Game<'_> {
     /// State-driven Virtual Mouse visibility synchronization across MCPE and GoyControl.
     pub(super) fn android_sync_pointer(&mut self) {
         self.mobile.ui.pointer_off = !self.mobile.controls.settings.virtual_mouse_enabled;
-        let in_menu = self.pad_in_menu();
+        let in_menu = self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
         if let Some(b) = self.gui_batch() {
             self.mobile
                 .ui

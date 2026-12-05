@@ -273,7 +273,7 @@ impl Default for SpatialGuiConfig {
         Self {
             // General
             enabled: true,
-            view_mode: ViewMode::ThirdPerson,
+            view_mode: ViewMode::FirstPerson,
             pause_game_in_singleplayer: false,
             hide_hud: true,
             hide_hotbar: false,
@@ -378,7 +378,7 @@ impl Default for SpatialGuiConfig {
             fov_transition_duration_ms: 400,
 
             // State
-            config_version: 1,
+            config_version: 2,
             active_preset: None,
             editor_intro_seen: false,
             profile_picker_tip_seen: false,
@@ -474,15 +474,16 @@ impl SpatialGuiConfig {
             .ok()
             .and_then(|raw| serde_json::from_str::<Self>(&raw).ok())
             .unwrap_or_default();
-        if cfg.config_version == 0 {
+        if cfg.config_version < 2 {
             if (cfg.camera_yaw_offset - 135.0).abs() < 0.01 {
                 cfg.camera_yaw_offset = 0.0;
                 cfg.camera_pitch_offset = 10.0;
                 cfg.camera_side_offset = -1.2;
                 cfg.camera_height_offset = 1.5;
             }
+            cfg.view_mode = ViewMode::FirstPerson;
             cfg.use_crosshair_for_first_person = true;
-            cfg.config_version = 1;
+            cfg.config_version = 2;
             cfg.save(game_dir);
         }
         cfg.clamp();

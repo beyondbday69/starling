@@ -1554,7 +1554,8 @@ impl Game<'_> {
             let (c, r) = layout.close;
             circle(&mut ui, c, r, color::with_alpha(color::bg(), 0.7));
             label(&mut ui, c, r, "X", ink(1.0));
-        } else if let (Some(editor), Some(config)) = (&self.touch.editor, &self.touch.config) {
+        }
+        if let (Some(editor), Some(config)) = (&self.touch.editor, &self.touch.config) {
             let face = |target: Target| match target {
                 Target::Button(b) => (self.control_face(b).label, None),
                 Target::Extra(i) => {
