@@ -1,16 +1,16 @@
-//! Punchy 3.2b, ported to Horizon as a native mod, stage by stage (see the
-//! bundle's `STAGE1_NOTES.md`). The module tree mirrors the Java packages of
-//! `punchy.client.*`: `client::animation` holds the animation engine, its data
-//! model (`client::animation::data`) and its loaders (`client::animation::io`).
-//!
-//! Stage 1: the data model, the easing tables and the two animation loaders,
-//! plus the bundled animation assets.
-//! Stage 2: the engine core and all state machines, driven by snapshots.
-//! Stage 3: the first-person render pipeline (`client::render`,
-//! `client::renderer`, `client::model`, `client::modelparts`,
-//! `client::bedrockitems`, `client::glow`, `client::fixes`) — the frame's
-//! posed arms and camera are computed here and stored for the glue's
-//! hand/camera hooks.
+// Punchy 3.2b, ported to Horizon as a native mod, stage by stage (see the
+// bundle's `STAGE1_NOTES.md`). The module tree mirrors the Java packages of
+// `punchy.client.*`: `client::animation` holds the animation engine, its data
+// model (`client::animation::data`) and its loaders (`client::animation::io`).
+//
+// Stage 1: the data model, the easing tables and the two animation loaders,
+// plus the bundled animation assets.
+// Stage 2: the engine core and all state machines, driven by snapshots.
+// Stage 3: the first-person render pipeline (`client::render`,
+// `client::renderer`, `client::model`, `client::modelparts`,
+// `client::bedrockitems`, `client::glow`, `client::fixes`) — the frame's
+// posed arms and camera are computed here and stored for the glue's
+// hand/camera hooks.
 
 pub mod api;
 pub mod client;
