@@ -361,7 +361,7 @@ impl Default for SpatialGuiConfig {
             disable_first_person_parallax: false,
             anchor_rotation_in_first_person: false,
             hand_poke_animation: true,
-            use_crosshair_for_first_person: true,
+            use_crosshair_for_first_person: false,
             first_person_screen_follow_pitch: false,
             first_person_screen_follow_yaw: false,
 
@@ -383,7 +383,7 @@ impl Default for SpatialGuiConfig {
             fov_transition_duration_ms: 400,
 
             // State
-            config_version: 3,
+            config_version: 4,
             active_preset: None,
             editor_intro_seen: false,
             profile_picker_tip_seen: false,
@@ -510,6 +510,18 @@ impl SpatialGuiConfig {
             cfg.first_person_screen_follow_yaw = false;
             cfg.first_person_screen_follow_pitch = false;
             cfg.config_version = 3;
+            cfg.save(game_dir);
+        }
+        if cfg.config_version < 4 {
+            // v3 and earlier defaulted crosshair mode on for first-person
+            // screens: opening the inventory grabbed the pointer, turned the
+            // camera with the mouse and routed clicks through the centre ray
+            // of a screen anchored from the camera matrix, which snapped the
+            // view sideways and left inventory slots unclickable. Crosshair
+            // mode is now off by default and never used for inventory /
+            // creative screens in code; turn it off in saved configs too.
+            cfg.use_crosshair_for_first_person = false;
+            cfg.config_version = 4;
             cfg.save(game_dir);
         }
         cfg.clamp();

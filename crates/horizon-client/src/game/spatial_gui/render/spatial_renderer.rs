@@ -73,7 +73,13 @@ impl SpatialGuiRenderer {
     }
 
     pub fn is_crosshair_mode_active(&self) -> bool {
-        self.is_active()
+        // Never for inventory / creative: those screens (and containers, which
+        // open as "inventory") need a free cursor over their slots, not a
+        // grabbed pointer turning the camera. See `spatial_gui_will_use_crosshair`.
+        !matches!(
+            self.active_screen_id.as_deref(),
+            Some("inventory" | "creative")
+        ) && self.is_active()
             && self.active_view_mode == ViewMode::FirstPerson
             && self.crosshair_mode_enabled
             && !self.touch_input
@@ -92,7 +98,8 @@ impl SpatialGuiRenderer {
         let same_screen = self.active_screen_id.as_deref() == Some(screen_id);
         self.active_screen_id = Some(screen_id.to_owned());
         self.active_view_mode = cfg.view_mode;
-        self.crosshair_mode_enabled = cfg.use_crosshair_for_first_person;
+        self.crosshair_mode_enabled = cfg.use_crosshair_for_first_person
+            && !matches!(screen_id, "inventory" | "creative");
         self.world_screen.cancel_closing();
         if !same_screen {
             self.open_start = Some(Instant::now());
@@ -231,6 +238,10 @@ impl SpatialGuiRenderer {
             Some(mapped)
         } else {
             self.mouse_over_screen = false;
+            // Clear the stale hit: keeping it made `gui_cursor` report a
+            // previous frame's/screen's position, so clicks landed on a slot
+            // the cursor was no longer over.
+            self.mapped_cursor = None;
             None
         }
     }

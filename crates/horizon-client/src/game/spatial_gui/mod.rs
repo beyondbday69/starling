@@ -269,20 +269,31 @@ impl Game<'_> {
     /// Cursor position in GUI coordinates for open 2D/3D screens: uses the raycasted
     /// point on the 3D spatial quad when Spatial GUI is active, or `self.cursor` otherwise.
     pub(in crate::game) fn gui_cursor(&self) -> (f32, f32) {
-        if self.spatial_gui.renderer.is_active() {
-            self.spatial_gui
-                .renderer
-                .mapped_cursor
-                .map_or((-1000.0, -1000.0), |(x, y)| (x as f32, y as f32))
-        } else {
-            self.cursor
+        if self.spatial_gui.renderer.is_active()
+            && let Some((x, y)) = self.spatial_gui.renderer.mapped_cursor
+        {
+            return (x as f32, y as f32);
         }
+        // No raycast hit (yet, or the ray missed the spatial quad): fall back to
+        // the real cursor instead of (-1000, -1000). Returning an off-screen
+        // point made every inventory slot unhoverable and unclickable, which
+        // soft-locked the player in the inventory screen.
+        self.cursor
     }
 
     /// True if opening `screen` will put Spatial GUI into first-person crosshair mode. The host's
     /// `capture()` runs *before* `tick()` hooks the screen, so it must ask this instead of
     /// `renderer.is_crosshair_mode_active()` or the pointer is released and look is lost.
     pub(in crate::game) fn spatial_gui_will_use_crosshair(&mut self, screen: Screen) -> bool {
+        // Inventory / creative (and every container, which also opens as
+        // `Screen::Inventory`) never take the camera over: the player must be
+        // able to move a free cursor over the slots and pick items. Crosshair
+        // mode kept the pointer grabbed, turned the camera with the mouse and
+        // routed clicks through the centre-ray, so opening the inventory
+        // snapped the view and made slots unclickable.
+        if matches!(screen, Screen::Inventory | Screen::Creative) {
+            return false;
+        }
         if !self.spatial_gui.should_hook_screen(screen) {
             return false;
         }
@@ -571,35 +582,35 @@ impl Game<'_> {
         sg.renderer.touch_input = touch_input;
         let crosshair_mode = sg.renderer.is_crosshair_mode_active();
 
-        // Anchor yaw/pitch. In first person these come from the *actual* camera matrix, not the
-        // player's yaw/pitch, so a convention mismatch can never swing the screen 90 degrees off.
-        let cam_dir = util::camera_forward_from_view_proj(view_proj);
-        // NOTE: `player.yaw/pitch` are only written at spawn; the live view is `self.yaw/pitch`.
+        // Anchor yaw/pitch. Use the live view (`self.yaw/pitch`, which
+        // `native_tick` also passes to `SpatialGui::tick`/`hook_screen`, so the
+        // anchor captured when the screen opened is already the live look).
+        // Do NOT re-derive the anchor from the camera view-projection matrix:
+        // `camera_forward_from_view_proj` + `yaw_pitch_from_direction` round-
+        // tripped the direction through a reversed-Z projection with bob/spin
+        // multiplied in, and a convention mismatch there anchored the screen
+        // off to the side (the view "snapping to the left" on inventory open),
+        // after which the centre-ray never hit the screen and no slot could
+        // be clicked.
         let live_yaw = self.yaw;
         let live_pitch = self.pitch;
         if sg.renderer.anchored_dir.is_none() {
-            sg.renderer.anchored_dir = cam_dir;
-            // `tick()` is fed stale `player.yaw`; re-anchor from the live view on the first frame.
+            sg.renderer.anchored_dir =
+                Some(util::forward_from_yaw_pitch(live_yaw, live_pitch).as_vec3());
             sg.renderer.anchored_yaw = live_yaw;
             sg.renderer.anchored_pitch = live_pitch;
         }
         let (anchor_yaw, anchor_pitch) = if first_person {
-            let (cur_yaw, cur_pitch) =
-                cam_dir.map_or((live_yaw, live_pitch), util::yaw_pitch_from_direction);
-            let (anc_yaw, anc_pitch) = sg
-                .renderer
-                .anchored_dir
-                .map_or((cur_yaw, cur_pitch), util::yaw_pitch_from_direction);
             (
                 if cfg.first_person_screen_follow_yaw && !sg.renderer.rotation_anchored {
-                    cur_yaw
+                    live_yaw
                 } else {
-                    anc_yaw
+                    sg.renderer.anchored_yaw
                 },
                 if cfg.first_person_screen_follow_pitch && !sg.renderer.rotation_anchored {
-                    cur_pitch
+                    live_pitch
                 } else {
-                    anc_pitch
+                    sg.renderer.anchored_pitch
                 },
             )
         } else {
