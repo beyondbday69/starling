@@ -1,12 +1,15 @@
 //! Port of `punchy.client.animation.data.AnimationClip`: a named animation —
 //! its bone tracks, its (timeline and sound) effects, and the copy/merge
 //! operations the loaders and the API build on. The Java `p32$extras` field
-//! belongs to the Stage 7 API and is not carried yet.
+//! is carried as an `Rc<ClipExtras>` (Stage 7), shared by copies exactly as
+//! Java's field is shared by `copyOf`.
 
 use super::bone_track::BoneTrack;
 use super::math::TimeKey;
+use crate::client::api::clip_extras::ClipExtras;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
+use std::rc::Rc;
 
 /// One animation clip.
 #[derive(Clone, Debug)]
@@ -21,6 +24,7 @@ pub struct AnimationClip {
     sound_effects: BTreeMap<TimeKey, BTreeSet<String>>,
     length_defined: bool,
     loop_defined: bool,
+    extras: Option<Rc<ClipExtras>>,
 }
 
 impl AnimationClip {
@@ -36,7 +40,29 @@ impl AnimationClip {
             sound_effects: BTreeMap::new(),
             length_defined: false,
             loop_defined: false,
+            extras: None,
         }
+    }
+
+    /// Java's `p32$extras`: the clip's parsed Stage 7 extras, if the
+    /// loader read any.
+    pub fn extras(&self) -> Option<&ClipExtras> {
+        self.extras.as_deref()
+    }
+
+    /// The shared extras handle (copies share it, as Java's field).
+    pub fn extras_rc(&self) -> Option<Rc<ClipExtras>> {
+        self.extras.clone()
+    }
+
+    /// Store the clip's extras (the loaders call this at build time).
+    pub fn set_extras(&mut self, extras: Option<Rc<ClipExtras>>) {
+        self.extras = extras;
+    }
+
+    /// Store extras by value (convenience over [`Self::set_extras`]).
+    pub fn set_extras_value(&mut self, extras: Option<ClipExtras>) {
+        self.extras = extras.map(Rc::new);
     }
 
     pub fn add_track(&mut self, track: BoneTrack) {
@@ -229,7 +255,8 @@ impl AnimationClip {
         &self.sound_effects
     }
 
-    /// A deep copy, as Java's `copyOf` (without the Stage 7 extras).
+    /// A deep copy, as Java's `copyOf` (the extras handle is shared,
+    /// as Java's `p32$extras` field is).
     pub fn copy_of(source: &AnimationClip) -> AnimationClip {
         source.clone()
     }

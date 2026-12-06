@@ -1,7 +1,93 @@
 //! Ports of `punchy.client.api` — the classes other Punchy code (and,
-//! from Stage 7, other mods) build on. Stage 6 lands the two sound
-//! classes the playback path needs; the rest of the package is
-//! Stage 7.
+//! through `crate::api::punchy_api`, other mods) build on. Stage 6
+//! landed the two sound classes the playback path needs; Stage 7
+//! ports the remaining 82: the registry core (`kind`/`kinds`/`reg`),
+//! the registration front doors (`api_registry`, `api_v3`), the
+//! engine bridge, the facts interfaces and their snapshot adapters,
+//! the pack rule language, the moments bus, and every look/ask the
+//! engine consults.
 
+pub mod api_registry;
+pub mod api_v3;
+pub mod arm_claims;
+pub mod arm_looks;
+pub mod arm_mix;
+pub mod arm_poses;
+pub mod arm_rules;
+pub mod arm_states_ask;
+pub mod budget;
+pub mod built_in_arm_pose;
+pub mod built_in_rules;
+pub mod camera_kicks;
+pub mod clip_asks;
+pub mod clip_data;
+pub mod clip_events;
+pub mod clip_extras;
+pub mod clip_remaps;
+pub mod clip_rules;
 pub mod clip_sounds;
+pub mod compat_data;
+pub mod conditions;
+pub mod diagnostics;
+pub mod display_caches;
+pub mod edges;
+pub mod editor_targets;
+pub mod engine;
+pub mod engine_bridge;
+pub mod equip_facts;
+pub mod expr;
+pub mod features;
+pub mod frames;
+pub mod game_facts;
+pub mod gates;
+pub mod hand_points;
+pub mod handler_layers;
+pub mod held_item_looks;
+pub mod held_keys;
+pub mod hooks;
+pub mod ids;
+pub mod item_asks;
+pub mod item_draws;
+pub mod item_rig_types;
+pub mod item_values;
+pub mod key_guard;
+pub mod kind;
+pub mod kinds;
+pub mod known_mods;
+pub mod late_rules;
+pub mod look_rules;
+pub mod mc_clip_files;
 pub mod mc_clip_sounds;
+pub mod mc_engine_bridge;
+pub mod mc_equip_facts;
+pub mod mc_game_facts;
+pub mod mc_player_facts;
+pub mod mc_stack_facts;
+pub mod menu_rows;
+pub mod moment_subscription;
+pub mod moments;
+pub mod movement_scales;
+pub mod overlay_arm_tuning;
+pub mod pack_labels;
+pub mod pack_notice_env;
+pub mod pack_notice_reader;
+pub mod pack_notices;
+pub mod pack_options;
+pub mod pack_presets;
+pub mod particle_scripts;
+pub mod player_facts;
+pub mod pose_variations;
+pub mod queries;
+pub mod reg;
+pub mod rule_files;
+pub mod rule_kinds;
+pub mod rule_reader;
+pub mod selector;
+pub mod selector_groups;
+pub mod setting_restrictions;
+pub mod stack_facts;
+pub mod stack_keys;
+pub mod value_rules;
+pub mod values;
+pub mod variables;
+pub mod world_trigger_memo;

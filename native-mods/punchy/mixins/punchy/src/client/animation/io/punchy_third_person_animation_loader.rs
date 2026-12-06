@@ -9,11 +9,14 @@ use super::super::data::bone_track::BoneTrack;
 use super::super::data::keyframe::Keyframe;
 use super::super::data::math::{Quat, TimeKey, Vec3};
 use super::punchy_animation_loader::{parse_effects, parse_loop, parse_timeline_effects};
+use crate::client::api::clip_extras;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 /// Loads every clip of one third-person animation file's text.
 pub fn load_all_from_str(source: &str) -> HashMap<String, AnimationClip> {
+    clip_extras::loading();
     let mut map = HashMap::new();
     let Ok(json) = serde_json::from_str::<Value>(source) else {
         return map;
@@ -66,6 +69,7 @@ fn build_clip(name: &str, anim_data: &Value) -> Result<AnimationClip, String> {
     }
     parse_effects(&mut clip, anim_data);
     parse_timeline_effects(&mut clip, anim_data);
+    clip.set_extras(clip_extras::read(anim_data).map(Rc::new));
     Ok(clip)
 }
 

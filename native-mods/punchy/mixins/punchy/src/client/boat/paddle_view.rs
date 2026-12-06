@@ -6,11 +6,11 @@
 //!
 //! Java read the current arm matrix from `ArmPoses.currentArm` and
 //! converted view→pose space with `ArmPoses.viewToPose` (the API
-//! package, Stage 7). Here the caller supplies the arm matrix, and
-//! `view_to_pose` is the one seam left as the identity-with-a-note:
-//! everything up to it — placement, thickness scaling, grip offset,
-//! clearance — is ported in full, and Stage 7's `ArmPoses` will
-//! supply the real conversion at the same call site.
+//! package). Here the caller supplies the arm matrix, and the
+//! conversion delegates to the API package's
+//! `arm_poses::view_to_pose` (Stage 7): everything up to it —
+//! placement, thickness scaling, grip offset, clearance — is ported
+//! in full.
 
 use super::arm_handoff::ArmHandoff;
 use super::boat_hands::BoatHands;
@@ -29,13 +29,11 @@ fn finite(m: &Mat4) -> bool {
     m.is_finite()
 }
 
-/// The Stage 7 seam: Java's `ArmPoses.viewToPose(view, out)`.
-/// Until the API package lands, the view-space matrix is returned
-/// unchanged (the pose-application boundary is Stage 4b in any case —
-/// nothing consumes pose-space oar matrices yet).
+/// Java's `ArmPoses.viewToPose(view, out)`, delegated to the API
+/// package's `arm_poses::view_to_pose` (Stage 7): the pose-space
+/// matrix is the inverse model-view applied to the view matrix.
 fn view_to_pose(view: Mat4, out: &mut Mat4) -> bool {
-    *out = view;
-    true
+    crate::client::api::arm_poses::view_to_pose(view, out)
 }
 
 /// Java's `pose(leftArm, out)`: compute the oar's pose matrix for one

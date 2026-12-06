@@ -305,10 +305,12 @@ fn arm_index(arm: Arm) -> usize {
 
 impl PunchyAnimationManager {
     pub fn new(registry: ClipRegistry) -> Self {
+        let mut swim_handler = PoseHandler::new();
+        swim_handler.set_layer("overlay");
         Self {
             registry,
             pose_handler: PoseHandler::new(),
-            swim_handler: PoseHandler::new(),
+            swim_handler,
             animation_speed: ANIMATION_SPEED_DEFAULT,
             sound_enabled: true,
             source_arm: None,
@@ -479,6 +481,26 @@ impl PunchyAnimationManager {
     /// `playAnimationSound`). The decided plays queue in
     /// `pending_plays`; the glue resolves and plays them (Stage 6).
     pub fn update_sound_effects(&mut self) {
+        // Stage 7: Java's head-of-update pulse tick (which also ends
+        // the API engine tick): the glow/Moments tracker follows the
+        // primary handler's clip, playing or not.
+        let (pulse_name, pulse_playback, pulse_time, pulse_length) =
+            match self.pose_handler.current_clip() {
+                Some(clip) if self.pose_handler.is_playing() => (
+                    Some(clip.name().to_string()),
+                    self.pose_handler.playback_id(),
+                    self.pose_handler.current_time(),
+                    clip.length(),
+                ),
+                _ => (None, 0, 0.0, 0.0),
+            };
+        crate::client::glow::arm_clip_pulses::tick(
+            pulse_name.as_deref(),
+            pulse_playback,
+            pulse_time,
+            pulse_length,
+        );
+        crate::client::api::engine::tick_end();
         if !self.sound_enabled {
             // Java's resetSoundEffects(client): stop the active
             // sounds and reset the cursor.
@@ -554,7 +576,12 @@ impl PunchyAnimationManager {
         }
         let left_arm = self.pose_handler.active_arm() == Some(Arm::Left);
         let roll = self.pitch_roll();
-        if let Some(play) = clip_sounds::decide(name.trim(), left_arm, roll) {
+        // Stage 7: the API sound routes see the current clip, as
+        // Java's `ClipSounds.decide(name, clip, ...)` passes it.
+        let clip = self.pose_handler.current_clip_name().map(str::to_string);
+        if let Some(play) =
+            clip_sounds::decide_for_clip(name.trim(), clip.as_deref(), left_arm, roll)
+        {
             self.pending_plays.push(PendingPlay { play, scale });
         }
     }

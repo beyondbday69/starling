@@ -152,6 +152,10 @@ pub struct PoseHandler {
     mirror_x: bool,
     suppress_arm_tracks: bool,
     tick_counter: u64,
+    /// Stage 7: the HandlerLayers name this handler plays on
+    /// (`action` unless a manager says otherwise) — ClipAsks speed
+    /// factors are keyed by it.
+    layer: &'static str,
     // Stage 4a additions for the boat driver and the viewed-hands replay:
     // Java handler state the tick-time code sets and the render path
     // consumes. The loop-speed params and the real-time blend-in flag are
@@ -226,6 +230,7 @@ impl PoseHandler {
             mirror_x: false,
             suppress_arm_tracks: false,
             tick_counter: 0,
+            layer: "action",
             loop_speed_params: (1.0, 0.0),
             ignore_dual_handed: false,
             blend_in_real_time_next: false,
@@ -306,6 +311,23 @@ impl PoseHandler {
         blend_from: HashMap<String, Sample>,
         no_blend: bool,
     ) {
+        // Stage 7: Java's `p32$blendIn` — a clip's ClipExtras blend-in
+        // fills the one-shot next blend-in only where the caller left
+        // it unset.
+        if self.next_blend_in_duration.is_none() || self.next_blend_in_easing.is_none() {
+            if let Some(extras) = clip.extras() {
+                if self.next_blend_in_duration.is_none() && extras.blend_in().is_finite() {
+                    self.next_blend_in_duration = Some(extras.blend_in());
+                }
+                if self.next_blend_in_easing.is_none() {
+                    self.next_blend_in_easing = Some(match extras.easing() {
+                        1 => BlendInEasing::Back,
+                        2 => BlendInEasing::StrongOutBack,
+                        _ => BlendInEasing::Smooth,
+                    });
+                }
+            }
+        }
         self.blend_in_duration = self
             .next_blend_in_duration
             .take()
@@ -591,6 +613,24 @@ impl PoseHandler {
 
     // -- Getters -------------------------------------------------------------
 
+    /// Stage 7: the HandlerLayers name this handler plays on, used to
+    /// key ClipAsks speed factors.
+    pub fn set_layer(&mut self, layer: &'static str) {
+        self.layer = layer;
+    }
+
+    pub fn layer(&self) -> &'static str {
+        self.layer
+    }
+
+    pub fn hold_on_last_frame(&self) -> bool {
+        self.hold_on_last_frame
+    }
+
+    pub fn blend_in_duration(&self) -> f32 {
+        self.blend_in_duration
+    }
+
     pub fn is_playing(&self) -> bool {
         self.is_playing
     }
@@ -756,10 +796,12 @@ impl PoseHandler {
             }
             let mut speed = animation_speed;
             let mut mult = self.speed_multiplier;
-            if is_equip_clip(Some(&clip)) || is_fixed_speed_clip(Some(&clip)) {
+            let fixed_or_equip = is_equip_clip(Some(&clip)) || is_fixed_speed_clip(Some(&clip));
+            let consume = is_consume_clip(Some(&clip));
+            if fixed_or_equip {
                 speed = 1.0;
                 mult = 1.0;
-            } else if is_consume_clip(Some(&clip)) {
+            } else if consume {
                 speed = 1.0;
             }
             // A clip's timeline speed effect, when present, replaces the
@@ -767,6 +809,41 @@ impl PoseHandler {
             if let Some(timeline) = resolve_timeline_speed(&clip, self.current_time) {
                 speed = timeline * self.timeline_speed_scale;
                 mult = 1.0;
+            }
+            // Stage 7: Java's `p32$apiSpeed` — on the gated layers
+            // (every handler in this port: action, overlay, third_person,
+            // item) a followed playback drives its own speed; otherwise
+            // the ClipExtras speed and any ClipAsks speed factors scale
+            // the resolved speed. Equip/fixed/consume clips are
+            // excluded, as in Java.
+            if !fixed_or_equip && !consume {
+                if crate::client::api::clip_asks::following(self.playback_id) {
+                    speed = crate::client::api::clip_asks::follow_speed(
+                        self.current_time,
+                        clip.length(),
+                        0.05,
+                        self.timeline_speed_scale,
+                    );
+                    mult = 1.0;
+                } else {
+                    let mut factor = 1.0f32;
+                    if let Some(extras) = clip.extras()
+                        && extras.has_speed()
+                    {
+                        factor *= extras.speed();
+                    }
+                    if crate::client::api::clip_asks::has_speed_factors() {
+                        let reason = crate::client::api::clip_events::reason_now();
+                        factor *= crate::client::api::clip_asks::speed_factor(
+                            clip.name(),
+                            self.layer,
+                            Some(&reason),
+                        );
+                    }
+                    if factor != 1.0 {
+                        speed *= factor;
+                    }
+                }
             }
             let delta = if self.paused {
                 0.0

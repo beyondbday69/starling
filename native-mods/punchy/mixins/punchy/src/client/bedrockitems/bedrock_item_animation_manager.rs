@@ -12,12 +12,18 @@ use super::item_states::{ItemPhase, ItemState};
 use super::use_models::{ItemAction, clip_for_action, loops};
 use crate::client::animation::data::animation_clip::AnimationClip;
 use crate::client::animation::data::mat4::Mat4;
+use crate::client::animation::punchy_animation_manager::PunchyAnimationManager;
 use crate::client::state::Hand;
 use std::collections::HashMap;
 
 /// Both hands' Bedrock item playback.
 pub struct BedrockItemAnimationManager {
     states: [ItemState; 2],
+    /// Stage 7: Java's per-arm sound-scan state (`SOUND_CLIPS` /
+    /// `SOUND_TIMES`): the clip whose sounds were last scanned per
+    /// arm and how far the scan reached.
+    sound_clip: [Option<String>; 2],
+    sound_time: [f32; 2],
 }
 
 impl Default for BedrockItemAnimationManager {
@@ -30,6 +36,8 @@ impl BedrockItemAnimationManager {
     pub fn new() -> Self {
         Self {
             states: [ItemState::new(Hand::Main), ItemState::new(Hand::Off)],
+            sound_clip: [None, None],
+            sound_time: [0.0, 0.0],
         }
     }
 
@@ -115,6 +123,58 @@ impl BedrockItemAnimationManager {
                 ItemPhase::HandOut => state.reset_for(""),
                 _ => {}
             }
+        }
+    }
+
+    /// Stage 7: Java's `updateSoundEffects` — the per-arm sound scan.
+    /// On a clip change the arm's sound clock resets and the sounds
+    /// at time 0 play; each scan then plays the sounds between the
+    /// last scanned time and the state's current time, restarting
+    /// from 0 when the clock went backwards. Plays go through the FP
+    /// manager's untracked queue, as in Java. (The bundled punchycake
+    /// animations declare no `sound_effects`, so the scan is inert on
+    /// shipped content.)
+    pub fn update_sound_effects(
+        &mut self,
+        loader: &BedrockItemAnimationLoader,
+        fp: &mut PunchyAnimationManager,
+    ) {
+        for i in 0..2 {
+            let (name, time) = {
+                let state = &self.states[i];
+                (state.clip.clone(), state.clip_time)
+            };
+            let clip = name.as_ref().and_then(|name| loader.clip_anywhere(name));
+            let Some((name, clip)) = name.zip(clip) else {
+                self.sound_clip[i] = None;
+                self.sound_time[i] = 0.0;
+                continue;
+            };
+            if clip.sound_effects().is_empty() {
+                self.sound_clip[i] = None;
+                self.sound_time[i] = 0.0;
+                continue;
+            }
+            if self.sound_clip[i].as_deref() != Some(name.as_str()) {
+                self.sound_clip[i] = Some(name);
+                self.sound_time[i] = 0.0;
+                if let Some(set) = clip.sound_effects_at(0.0) {
+                    for sound in set {
+                        fp.play_model_part_sound(sound);
+                    }
+                }
+            }
+            let from = if time < self.sound_time[i] {
+                0.0
+            } else {
+                self.sound_time[i]
+            };
+            for (_, set) in clip.sound_effects_between(from, time) {
+                for sound in set {
+                    fp.play_model_part_sound(sound);
+                }
+            }
+            self.sound_time[i] = time;
         }
     }
 

@@ -19,8 +19,10 @@ use super::super::data::keyframe::Keyframe;
 use super::super::data::math::{Quat, TimeKey, Vec3};
 use super::super::data::vector_expression::VectorExpression;
 use super::super::key_easing;
+use crate::client::api::{clip_extras, clip_sounds};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The option id of the mod's own clips in a merged clip map.
@@ -37,6 +39,8 @@ pub fn has_first_person_animations() -> bool {
 
 /// Loads every clip of one first-person animation file's text.
 pub fn load_all_from_str(source: &str) -> HashMap<String, AnimationClip> {
+    // Java's `ClipExtras.loading()`: a load pass starts.
+    clip_extras::loading();
     let clips = match serde_json::from_str::<Value>(source) {
         Ok(json) => read_clips(&json, "bundled"),
         Err(_) => HashMap::new(),
@@ -135,6 +139,9 @@ pub fn build_clip(name: &str, anim_data: &Value) -> Result<AnimationClip, String
     }
     parse_effects(&mut clip, anim_data);
     parse_timeline_effects(&mut clip, anim_data);
+    // Stage 7: the clip's extras (Java's `p32$extras`, read by
+    // `ClipExtras.read` at build time in `PunchyAnimationLoader:749`).
+    clip.set_extras(clip_extras::read(anim_data).map(Rc::new));
     Ok(clip)
 }
 
@@ -435,8 +442,9 @@ pub(crate) fn should_flip_grip_z(bone_name: &str) -> bool {
 /// Collects the clip-level `effects` / `effect` / `events` / `event` and
 /// `sound_effects` entries (Java's `parseEffects`, shared with the
 /// third-person loader). The Java code passes `sound_effects` through the
-/// Stage 7 API's `ClipSounds.withOptions` first; that pass is not ported
-/// yet, so the raw entries are read, as the Java `original$` code does.
+/// Stage 7 API's `ClipSounds.withOptions` first
+/// (`PunchyAnimationLoader:786`); the port applies that same pre-pass
+/// before collecting.
 pub fn parse_effects(clip: &mut AnimationClip, anim_data: &Value) {
     for key in ["effects", "effect", "events", "event"] {
         if let Some(element) = anim_data.get(key) {
@@ -444,7 +452,14 @@ pub fn parse_effects(clip: &mut AnimationClip, anim_data: &Value) {
         }
     }
     if let Some(element) = anim_data.get("sound_effects") {
-        collect_sound_effects(clip, element);
+        let rewritten = element
+            .as_object()
+            .and_then(|object| clip_sounds::with_options(object))
+            .map(Value::Object);
+        match &rewritten {
+            Some(value) => collect_sound_effects(clip, value),
+            None => collect_sound_effects(clip, element),
+        }
     }
 }
 

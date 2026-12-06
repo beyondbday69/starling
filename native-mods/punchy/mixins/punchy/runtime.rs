@@ -70,6 +70,12 @@ static GLUE: std::sync::Mutex<GlueState> = std::sync::Mutex::new(GlueState {
     fall_distance: 0.0,
 });
 
+/// Stage 7: the one-time API/compat/platform init ran (the tick
+/// hook performs it on the first tick, when a snapshot exists for
+/// the compat facts).
+static PUNCHY_API_READY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Stage 6: the bundled sound pack (pack.mcmeta + the merged
 /// sounds.json + the 22 animation-sound .oggs), written into the
 /// packs folder and enabled like Hold My Items' bundled pack, so
@@ -294,6 +300,15 @@ impl<'a> crate::game::Game<'a> {
         punchy_ensure_engine();
         let snapshot = self.punchy_snapshot();
         crate::game::punchy::engine_tick(&snapshot);
+        // Stage 7: feed the API engine bridge from the engine, apply
+        // the actions API callers recorded through it, refresh the
+        // API facts, and (once) run the API/compat/platform init.
+        crate::game::punchy::api_bridge_sync(&snapshot);
+        self.punchy_api_actions();
+        self.punchy_api_facts(&snapshot);
+        if !PUNCHY_API_READY.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            self.punchy_api_init(&snapshot);
+        }
         self.punchy_play_sounds();
     }
 
@@ -333,6 +348,156 @@ impl<'a> crate::game::Game<'a> {
         }
     }
 
+    /// Stage 6/7: resolve and play one pending sound through the
+    /// host's local-sound path (Java's `McClipSounds.play`): file
+    /// sounds play the `punchy:animationssounds/<name>` events the
+    /// bundled pack registers at the 0.25 base volume; event sounds
+    /// play at base 1. Java checks the .ogg resource for a file
+    /// sound; the bundled pack registers one event per shipped .ogg
+    /// (the Stage 6 verification ties sounds.json to the .ogg set),
+    /// so the event-defined check is the same fact here.
+    fn punchy_play_pending(
+        &mut self,
+        pending: &crate::game::punchy::client::animation::punchy_animation_manager::PendingPlay,
+        events: &[String],
+    ) -> Option<crate::mod_api::SoundRef> {
+        use crate::game::punchy::client::api::mc_clip_sounds;
+        let resolved = mc_clip_sounds::resolve(
+            &pending.play,
+            pending.scale,
+            |id| events.iter().any(|event| event.as_str() == id),
+            |_| false,
+        )?;
+        let eye = self.eye_position().unwrap_or_default();
+        let play = if resolved.positional {
+            crate::mod_api::SoundPlay::at(
+                &resolved.event_id,
+                punchy_sound_source(resolved.category.as_deref()),
+                eye,
+            )
+        } else {
+            crate::mod_api::SoundPlay::ui(&resolved.event_id)
+        }
+        .with_volume(resolved.volume)
+        .with_pitch(resolved.pitch);
+        self.play_local_sound(&play, 0)
+    }
+
+    /// Stage 7: apply the actions API callers recorded through the
+    /// engine bridge. Sounds play through the Stage 6 path; the
+    /// clip/input actions target the engine's intent arbitration,
+    /// which has no external-request entry point, so they are logged
+    /// and dropped (see STAGE7_NOTES.md).
+    fn punchy_api_actions(&mut self) {
+        use crate::game::punchy::client::api::mc_engine_bridge::BridgeAction;
+        let actions = crate::game::punchy::api_bridge_drain();
+        if actions.is_empty() {
+            return;
+        }
+        let events: Vec<String> = self
+            .sound_events()
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
+        for action in actions {
+            match action {
+                BridgeAction::PlaySound { play } => {
+                    let pending = crate::game::punchy::client::animation::punchy_animation_manager::PendingPlay {
+                        play,
+                        scale: 1.0,
+                    };
+                    let _ = self.punchy_play_pending(&pending, &events);
+                }
+                other => {
+                    log::debug!("[punchy] api bridge action not applied: {other:?}");
+                }
+            }
+        }
+    }
+
+    /// Stage 7: per-tick API facts — the Moments game facts over
+    /// this tick's snapshot, and the condition facts the gates
+    /// evaluate (the snapshot's live fields; the rest ride at their
+    /// neutral defaults).
+    fn punchy_api_facts(&mut self, snapshot: &PlayerSnapshot) {
+        use crate::game::punchy::client::api::{conditions, moments};
+        use crate::game::punchy::client::state::{Arm, Hand};
+        moments::set_game_facts(Some(std::rc::Rc::new(
+            crate::game::punchy::client::api::mc_game_facts::McGameFacts::new(
+                Some(snapshot.clone()),
+                1,
+                1,
+            ),
+        )));
+        moments::set_condition_facts_hook(Some(std::rc::Rc::new(|| {
+            conditions::facts()
+        })));
+        let mut facts = conditions::Facts::default();
+        facts.using_hand = if snapshot.using_item {
+            if snapshot.used_hand == Hand::Main {
+                1
+            } else {
+                2
+            }
+        } else {
+            0
+        };
+        facts.wet = snapshot.in_water;
+        facts.left_handed = snapshot.main_arm == Arm::Left;
+        facts.screen_open = snapshot.screen_open;
+        facts.first_person = snapshot.first_person;
+        conditions::set_facts(facts);
+    }
+
+    /// Stage 7: the one-time API/compat/platform wiring — the
+    /// client lifecycle init, the platform services over the host's
+    /// data dir and loaded-mod list, the compat registrar
+    /// dispatching to the ported compat entries, and the
+    /// condition-facts provider the API gates read.
+    fn punchy_api_init(&mut self, snapshot: &PlayerSnapshot) {
+        use crate::game::punchy::client::api::{conditions, gates, known_mods};
+        use crate::game::punchy::platform::platform::fabric_client_platform::FabricClientPlatform;
+        use crate::game::punchy::platform::platform::fabric_platform_helper::FabricPlatformHelper;
+        use crate::game::punchy::platform::platform::service_registry;
+        use crate::game::punchy::ID;
+        crate::game::punchy::client::punchy_client::init();
+        let loaded = crate::mod_api::__private::loaded_mods();
+        let ids: Vec<String> = loaded.ids().map(str::to_string).collect();
+        let names: std::collections::HashMap<String, String> = loaded
+            .iter()
+            .map(|info| (info.id().to_string(), info.name().to_string()))
+            .collect();
+        crate::game::punchy::compat::installed_mods::set_present(ids.iter().cloned());
+        known_mods::set_loaded_mods(ids.iter().cloned().collect());
+        let mut platform = FabricPlatformHelper::new(self.native_data_dir(ID));
+        platform.loaded_mods = ids.iter().cloned().collect();
+        platform.display_names = names;
+        service_registry::install(platform, FabricClientPlatform::new());
+        let registrar_snapshot = snapshot.clone();
+        known_mods::set_registrar(Some(std::rc::Rc::new(move |id: &str| {
+            use crate::game::punchy::client::api::mc_game_facts::McGameFacts;
+            use crate::game::punchy::compat;
+            match id {
+                "punchy/camera" => compat::camera_hands::register(),
+                "punchy/invisibility" => compat::invisible_arms::register(),
+                "punchy/brush" => compat::brush_hands::register(std::rc::Rc::new(
+                    McGameFacts::new(Some(registrar_snapshot.clone()), 1, 1),
+                )),
+                "punchy/create_backtank" => compat::create_backtank_arm::register(
+                    std::rc::Rc::new(McGameFacts::new(
+                        Some(registrar_snapshot.clone()),
+                        1,
+                        1,
+                    )),
+                ),
+                "punchy/create_extendo_grip" => compat::create_extendo_grip::register(),
+                _ => {}
+            }
+        })));
+        known_mods::register();
+        gates::set_facts_provider(Some(std::rc::Rc::new(|| conditions::facts())));
+    }
+
     /// Stage 6: play what the engine's last tick decided. The scan's
     /// plays resolve against the client's resources (Java's
     /// `McClipSounds.play`): file sounds play the
@@ -342,7 +507,6 @@ impl<'a> crate::game::Game<'a> {
     /// stop request (a new playback, a cut-short clip) stops them;
     /// a natural finish only forgets the handles.
     fn punchy_play_sounds(&mut self) {
-        use crate::game::punchy::client::api::mc_clip_sounds;
         let (tracked, untracked, (stop, forget)) =
             crate::game::punchy::engine_take_sound_plays();
         let mut glue = match SOUND_GLUE.lock() {
@@ -377,42 +541,14 @@ impl<'a> crate::game::Game<'a> {
             );
         }
         let events = glue.sound_events.clone().unwrap_or_default();
-        let event_defined = |id: &str| events.contains(id);
-        // Java checks the .ogg resource for a file sound; the
-        // bundled pack registers one event per shipped .ogg (the
-        // Stage 6 verification ties sounds.json to the .ogg set),
-        // so the event-defined check is the same fact here.
-        let file_available = |_: &str| false;
-        let eye = self.eye_position().unwrap_or_default();
-        let mut play_one = |pending: &crate::game::punchy::client::animation::punchy_animation_manager::PendingPlay,
-                            game: &mut Self|
-         -> Option<crate::mod_api::SoundRef> {
-            let resolved = mc_clip_sounds::resolve(
-                &pending.play,
-                pending.scale,
-                event_defined,
-                file_available,
-            )?;
-            let play = if resolved.positional {
-                crate::mod_api::SoundPlay::at(
-                    &resolved.event_id,
-                    punchy_sound_source(resolved.category.as_deref()),
-                    eye,
-                )
-            } else {
-                crate::mod_api::SoundPlay::ui(&resolved.event_id)
-            }
-            .with_volume(resolved.volume)
-            .with_pitch(resolved.pitch);
-            game.play_local_sound(&play, 0)
-        };
+        let events: Vec<String> = events.iter().cloned().collect();
         for pending in &tracked {
-            if let Some(started) = play_one(pending, self) {
+            if let Some(started) = self.punchy_play_pending(pending, &events) {
                 glue.active_sounds.push(started);
             }
         }
         for pending in &untracked {
-            let _ = play_one(pending, self);
+            let _ = self.punchy_play_pending(pending, &events);
         }
     }
 
@@ -936,6 +1072,38 @@ impl<'a> crate::game::Game<'a> {
         }
         *ran = true;
         punchy_ensure_engine();
+        if command != COMMAND_PUNCHY {
+            // Stage 7: Java's full `/punchy` tree (debugposition /
+            // pos / rot / scale) through the ported dispatch;
+            // feedback renders through the mod's lang table, and a
+            // config change persists like a menu save. Unhandled
+            // input falls through to the debug dump below.
+            let args = command.strip_prefix("punchy ").unwrap_or("");
+            use crate::game::punchy::client::command::punchy_commands::{
+                FeedbackArg, Outcome,
+            };
+            use crate::game::punchy::client::menu::api::text::Text;
+            if let Outcome::Handled {
+                feedback,
+                config_changed,
+            } = crate::game::punchy::client::command::punchy_commands::dispatch(args)
+            {
+                let lang = punchy_lang();
+                let mut text = lang.resolve(&Text::t(feedback.key, feedback.key));
+                for arg in &feedback.args {
+                    let rendered = match arg {
+                        FeedbackArg::Float(value) => format!("{value}"),
+                        FeedbackArg::Key(key) => lang.resolve(&Text::t(key, key)),
+                    };
+                    text = text.replacen("{}", &rendered, 1);
+                }
+                self.native_chat(&format!("[Punchy] {text}"));
+                if config_changed {
+                    self.punchy_save_config(crate::game::punchy::current_config());
+                }
+                return;
+            }
+        }
         match crate::game::punchy::engine_debug_state() {
             Some(state) => self.native_chat(&format!("[Punchy] {state}")),
             None => self.native_chat("[Punchy] engine not started"),

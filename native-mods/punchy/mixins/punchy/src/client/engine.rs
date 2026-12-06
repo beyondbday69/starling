@@ -172,6 +172,9 @@ impl PunchyEngine {
     /// live config and this tick's snapshot items (Java recomputes
     /// them from the stacks each tick).
     fn sync_boat_config(&mut self, snap: &PlayerSnapshot) {
+        // Stage 7: Java's per-tick `ItemAsks.offArmVisible` refresh.
+        self.boat.off_arm_visible =
+            crate::client::api::item_asks::off_arm_visible(snap, &self.config);
         self.boat.config_hand_blacklisted = [
             self.config
                 .is_hand_blacklisted(&snap.main_hand.id, &snap.off_hand.id),

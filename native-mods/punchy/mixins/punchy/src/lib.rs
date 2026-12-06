@@ -12,8 +12,11 @@
 //! posed arms and camera are computed here and stored for the glue's
 //! hand/camera hooks.
 
+pub mod api;
 pub mod client;
+pub mod compat;
 pub mod config;
+pub mod platform;
 
 use client::animation::data::animation_clip::AnimationClip;
 use std::collections::HashMap;
@@ -251,6 +254,38 @@ pub fn last_frame_pose() -> Option<client::render::punchy_player_renderer::Frame
     LAST_POSES.with(|last| last.borrow().clone())
 }
 
+/// Stage 7 mix-pack merge (Java's `McClipFiles` +
+/// `PunchyAnimationLoader.loadAllWithPackVariants`): discover the
+/// clip files in an abstract pack stack, collect them in Java's
+/// order and merge them into per-clip option maps. The host has no
+/// pack-enumeration hook for a native mod's clip files yet, so the
+/// glue supplies `ClipFile`s; the bundled set is loaded through
+/// [`parse_builtin`] as before. A pack without
+/// `player.animation.json` still contributes its other clips,
+/// because discovery is by folder listing, never by that filename.
+pub fn merge_clip_files(
+    files: &[client::api::mc_clip_files::ClipFile],
+) -> client::api::mc_clip_files::MergedClips {
+    use client::api::mc_clip_files;
+    client::api::clip_extras::loading();
+    let mut found = mc_clip_files::discover(files);
+    let candidates: Vec<(String, String)> = files
+        .iter()
+        .map(|file| (file.namespace.clone(), file.path.clone()))
+        .collect();
+    mc_clip_files::add_other_namespaces(&candidates, &mut found);
+    let entries = mc_clip_files::collect_entries(files, &found);
+    mc_clip_files::merge_files(&entries)
+}
+
+/// The flat winner map of [`merge_clip_files`] (each clip's
+/// `punchy_default` entry), for callers that only need the clips.
+pub fn merged_flat_clips(
+    files: &[client::api::mc_clip_files::ClipFile],
+) -> std::collections::BTreeMap<String, AnimationClip> {
+    client::api::mc_clip_files::flat_clips(&merge_clip_files(files))
+}
+
 /// Parses the bundled animation files' texts through the ported loaders.
 pub fn parse_builtin(first_person_json: &str, third_person_json: &str) -> BuiltinAnimations {
     let first_person =
@@ -265,4 +300,87 @@ pub fn parse_builtin(first_person_json: &str, third_person_json: &str) -> Builti
         first_person,
         third_person,
     }
+}
+
+// Stage 7: the API engine bridge. The API package's engine facade
+// reads clips / snapshot / layers through an `EngineBridge`; the
+// concrete Minecraft bridge is installed here, fed from the shared
+// engine each tick by the glue, and drained of the actions API
+// callers recorded (clip drives, sounds, reacts) for application.
+thread_local! {
+    static API_BRIDGE: std::cell::RefCell<Option<std::rc::Rc<client::api::mc_engine_bridge::McEngineBridge>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Install (once) and return the API engine bridge.
+pub fn ensure_api_bridge() -> std::rc::Rc<client::api::mc_engine_bridge::McEngineBridge> {
+    API_BRIDGE.with(|bridge| {
+        if let Some(bridge) = bridge.borrow().as_ref() {
+            return bridge.clone();
+        }
+        let built = std::rc::Rc::new(client::api::mc_engine_bridge::McEngineBridge::new());
+        client::api::engine::set_bridge(Some(
+            built.clone() as std::rc::Rc<dyn client::api::engine_bridge::EngineBridge>
+        ));
+        *bridge.borrow_mut() = Some(built.clone());
+        built
+    })
+}
+
+/// One handler's bridge layer (Java's sampled layer state).
+fn api_layer(
+    handler: &client::animation::pose_handler::PoseHandler,
+) -> client::api::engine_bridge::Layer {
+    client::api::engine_bridge::Layer {
+        playing: handler.is_playing(),
+        clip: handler.current_clip_name().map(str::to_string),
+        playback: handler.playback_id(),
+        time: handler.current_time(),
+        length: handler.current_clip().map_or(0.0, |clip| clip.length()),
+        entry_time: handler.playback_entry_time(),
+        looping: handler
+            .current_clip()
+            .map_or(false, |clip| handler.is_looping(clip)),
+        holding: handler.hold_on_last_frame(),
+        finished_naturally: handler.did_current_clip_finish_naturally(),
+        arms: match handler.active_arm() {
+            Some(client::state::Arm::Left) => 1,
+            Some(client::state::Arm::Right) => 2,
+            None => 0,
+        },
+        clip_ref: handler.current_clip().cloned(),
+    }
+}
+
+/// Feed the API bridge from the shared engine + this tick's snapshot
+/// (the clip/layer feeds wait for the engine; the snapshot is always
+/// installed). The equip phases ride at Java's rest value: the port's
+/// equip machine exposes its phase to the intent coordinator, not as
+/// the string pair the bridge samples.
+pub fn api_bridge_sync(snapshot: &client::state::PlayerSnapshot) {
+    let bridge = ensure_api_bridge();
+    bridge.set_snapshot(Some(snapshot.clone()));
+    ENGINE.with(|engine| {
+        if let Some(engine) = engine.borrow().as_ref() {
+            let clips: HashMap<String, AnimationClip> = engine
+                .manager
+                .registry
+                .clips()
+                .iter()
+                .map(|(name, clip)| (name.clone(), (**clip).clone()))
+                .collect();
+            bridge.set_clips(clips, HashMap::new());
+            bridge.set_layers(
+                api_layer(&engine.manager.pose_handler),
+                api_layer(&engine.manager.swim_handler),
+                ["idle".to_string(), "idle".to_string()],
+            );
+        }
+    });
+}
+
+/// Drain the actions API callers recorded through the bridge since
+/// the last drain, for the glue to apply.
+pub fn api_bridge_drain() -> Vec<client::api::mc_engine_bridge::BridgeAction> {
+    ensure_api_bridge().take_actions()
 }

@@ -18,20 +18,22 @@
 //!   `isHandBlacklisted(...)` / `isModEnabled()` → the
 //!   `config_*` fields below (Stage 5 wires the real config).
 //! - `ItemAsks.offArmVisible()` (API, Stage 7) → `off_arm_visible`,
-//!   `None` (Java's "no opinion") until set.
-//! - `ClipExtras.of(clip)` (API, Stage 7) → no extras yet: the oar
-//!   setup stays unset and the rowing clips' blend-in falls back to
-//!   the 0.3 s default, exactly Java's no-extras path.
+//!   refreshed by the engine each tick from the API asks.
+//! - `ClipExtras.of(clip)` (API, Stage 7) → read in `play()`: the
+//!   rest clip's oar extras set the grip, and the stroke clip's
+//!   blend-in overrides the 0.3 s default when finite.
 //! - `HandEquipStateMachine.getVisualOffhandStack` → the snapshot's
 //!   off-hand stack (the snapshot *is* the visual stack the glue
 //!   captured).
 //! - `PoseHandler.isDualHandedPoseActive(1.0)` → the manager's
 //!   dual-handed window test at the handler's interpolated time (the
 //!   Rust handler has no overlay arm masks).
-//! - `ArmHandoff.install()` (registering the built-in arm pose with
-//!   the API) is the Stage 7 seam; the handoff state machine itself
-//!   ticks here as in Java.
+//! - `ArmHandoff.install()` (API, Stage 7) → `new()` registers the
+//!   built-in arm pose over the shared handoff state; the callback
+//!   applies the transition blending (the oar-pose inputs belong to
+//!   the render-time oar pose computation, Stage 4b).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::arm_handoff::ArmHandoff;
@@ -66,7 +68,7 @@ const ROWS_THRESHOLD: f32 = 0.15;
 #[derive(Default)]
 pub struct BoatDriver {
     hands: BoatHands,
-    handoff: ArmHandoff,
+    handoff: Rc<RefCell<ArmHandoff>>,
     rowing: RowingRig,
     oar_rig: OarRig,
     grip: OarGrip,
@@ -96,10 +98,25 @@ pub struct BoatDriver {
 
 impl BoatDriver {
     pub fn new() -> Self {
-        Self {
+        let driver = Self {
             config_mod_enabled: true,
             ..Self::default()
-        }
+        };
+        // Stage 7: Java's `ArmHandoff.install()` — register the
+        // built-in arm pose with the API over the shared handoff. The
+        // callback applies the handoff's transition blending; the
+        // oar-pose inputs (holds / the rig's oar matrix) belong to the
+        // render-time oar pose computation (Stage 4b boundary).
+        let handoff = driver.handoff.clone();
+        crate::client::api::built_in_arm_pose::set(Rc::new(
+            move |_snap, left_arm, partial_tick, out| {
+                let side = if left_arm { 0 } else { 1 };
+                handoff
+                    .borrow_mut()
+                    .pose(side, partial_tick, out, false, false)
+            },
+        ));
+        driver
     }
 
     pub fn hands(&self) -> &BoatHands {
@@ -110,12 +127,10 @@ impl BoatDriver {
         &mut self.hands
     }
 
-    pub fn handoff(&self) -> &ArmHandoff {
-        &self.handoff
-    }
-
-    pub fn handoff_mut(&mut self) -> &mut ArmHandoff {
-        &mut self.handoff
+    /// The shared handoff state machine (Stage 7: also the state the
+    /// built-in arm pose registered in `new` drives).
+    pub fn handoff(&self) -> Rc<RefCell<ArmHandoff>> {
+        self.handoff.clone()
     }
 
     pub fn rowing(&self) -> &RowingRig {
@@ -158,7 +173,7 @@ impl BoatDriver {
 
     /// Java's `tick()`: one game tick of the boat driver.
     pub fn tick(&mut self, snap: &PlayerSnapshot, manager: &mut PunchyAnimationManager) {
-        self.handoff.tick();
+        self.handoff.borrow_mut().tick();
         let in_boat =
             snap.in_world && snap.riding == RideKind::Boat && !self.config_boat_animations_disabled;
         if in_boat {
@@ -263,9 +278,9 @@ impl BoatDriver {
             }
             let mut holds = on_oar;
             let mut reaching = false;
-            if available && self.handoff.dipping(k) {
-                let swapped = self.handoff.swapped(k);
-                if self.handoff.dipping_to_oar(k) {
+            if available && self.handoff.borrow().dipping(k) {
+                let swapped = self.handoff.borrow().swapped(k);
+                if self.handoff.borrow().dipping_to_oar(k) {
                     holds = swapped;
                     reaching = !swapped;
                 } else {
@@ -361,7 +376,7 @@ impl BoatDriver {
         self.stop_rowing(manager);
         self.rowing.reset();
         self.oar_rig.reset();
-        self.handoff.reset();
+        self.handoff.borrow_mut().reset();
         self.stowed = false;
         self.settled = 0;
         for i in 0..2 {
@@ -370,9 +385,9 @@ impl BoatDriver {
                 let is_main = snap.main_arm == arm;
                 let shown = self.shown(snap, manager, arm, is_main);
                 if Self::item_shown(&shown) {
-                    self.handoff.dip(i, false);
+                    self.handoff.borrow_mut().dip(i, false);
                 } else {
-                    self.handoff.begin(i, TO_OAR_CONST);
+                    self.handoff.borrow_mut().begin(i, TO_OAR_CONST);
                 }
                 self.on_oars[i] = false;
             }
@@ -383,23 +398,23 @@ impl BoatDriver {
     /// the transition for an arm crossing between its own pose and
     /// the oar.
     fn hand_over(&mut self, side: usize, to_oar: bool, acting: bool, minecrafts: bool, item: bool) {
+        let mut handoff = self.handoff.borrow_mut();
         if minecrafts {
-            self.handoff.begin(side, FROM_OAR_CONST);
-        } else if self.handoff.dipping(side) && !self.handoff.swapped(side) {
-            self.handoff
-                .begin(side, if acting { FROM_OAR_CONST } else { TO_OAR_CONST });
+            handoff.begin(side, FROM_OAR_CONST);
+        } else if handoff.dipping(side) && !handoff.swapped(side) {
+            handoff.begin(side, if acting { FROM_OAR_CONST } else { TO_OAR_CONST });
         } else if to_oar {
-            if !item && self.handoff.near_oar(side) {
-                self.handoff.begin(side, TO_OAR_CONST);
+            if !item && handoff.near_oar(side) {
+                handoff.begin(side, TO_OAR_CONST);
             } else {
-                self.handoff.dip(side, true);
+                handoff.dip(side, true);
             }
         } else if acting {
-            self.handoff.begin(side, FROM_OAR_CONST);
+            handoff.begin(side, FROM_OAR_CONST);
         } else if item {
-            self.handoff.dip(side, false);
+            handoff.dip(side, false);
         } else {
-            self.handoff.begin(side, TO_OAR_CONST);
+            handoff.begin(side, TO_OAR_CONST);
         }
     }
 
@@ -498,9 +513,15 @@ impl BoatDriver {
         let stroke = registry.resolve_custom_clip(STROKE);
         let stroke_back = registry.resolve_custom_clip(STROKE_BACK);
         let rest = registry.resolve_custom_clip(IDLE);
-        // Java: OarGrip.setup(ClipExtras.of(rest).oar()) — extras are
-        // Stage 7; until then the setup stays unset (see module note).
-        self.grip.setup(None);
+        // Stage 7: Java's `OarGrip.setup(ClipExtras.of(rest).oar())` —
+        // the rest clip's oar extras become the grip setup (unset when
+        // the clip carries none, Java's no-extras path).
+        let rest_setup = rest
+            .as_ref()
+            .and_then(|clip| clip.extras())
+            .and_then(|extras| extras.oar())
+            .map(|oar| oar.to_setup());
+        self.grip.setup(rest_setup);
         let in_hands = boat_paddles::in_hands(&self.hands, self.config_mod_enabled);
         let left_holds = in_hands && self.holds[0];
         let right_holds = in_hands && self.holds[1];
@@ -551,8 +572,14 @@ impl BoatDriver {
                     .as_ref()
                     .is_none_or(|playing| !Rc::ptr_eq(playing, &stroke))
             {
-                // Java: the extras' blendIn, or 0.3 when absent/NaN.
-                swim.set_blend_in_duration_next(BLEND_ON);
+                // Stage 7: Java's extras blendIn for the stroke clip,
+                // or 0.3 when absent/NaN.
+                let blend_in = stroke
+                    .extras()
+                    .map(|extras| extras.blend_in())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(BLEND_ON);
+                swim.set_blend_in_duration_next(blend_in);
                 swim.play_with_blend_from_current(stroke.clone(), speed, false);
                 self.playing = Some(stroke);
             }

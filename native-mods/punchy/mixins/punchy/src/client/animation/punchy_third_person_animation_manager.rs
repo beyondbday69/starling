@@ -47,8 +47,10 @@ pub struct PunchyThirdPersonAnimationManager {
 
 impl PunchyThirdPersonAnimationManager {
     pub fn new(registry: ClipRegistry) -> Self {
+        let mut pose_handler = PoseHandler::new();
+        pose_handler.set_layer("third_person");
         Self {
-            pose_handler: PoseHandler::new(),
+            pose_handler,
             registry,
             last_source_clip: None,
             manual_clip_name: None,

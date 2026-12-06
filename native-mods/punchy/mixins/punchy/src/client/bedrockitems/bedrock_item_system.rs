@@ -11,6 +11,7 @@ use super::bedrock_item_animation_manager::BedrockItemAnimationManager;
 use super::bedrock_item_definition::BedrockItemDefinition;
 use super::bedrock_item_geo_loader::BedrockItemGeoLoader;
 use super::pack_item_models::PackItemModels;
+use crate::client::animation::punchy_animation_manager::PunchyAnimationManager;
 use crate::client::state::Hand;
 
 /// The whole Bedrock item subsystem.
@@ -75,6 +76,13 @@ impl BedrockItemSystem {
         let definition = self.definition_for(&item_id, custom_name).cloned();
         self.manager
             .tick(dt_seconds, &self.animations, definition.as_ref());
+    }
+
+    /// Stage 7: the bedrock sound scan (Java's
+    /// `BedrockItemAnimationManager.updateSoundEffects` entry point),
+    /// playing through the FP manager's untracked queue.
+    pub fn update_sound_effects(&mut self, fp: &mut PunchyAnimationManager) {
+        self.manager.update_sound_effects(&self.animations, fp);
     }
 
     pub fn manager(&self) -> &BedrockItemAnimationManager {

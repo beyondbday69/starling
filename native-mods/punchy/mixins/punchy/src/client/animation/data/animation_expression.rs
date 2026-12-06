@@ -3,10 +3,12 @@
 //! a node tree and evaluated per sample.
 //!
 //! The Java class first tries the Stage 7 API's `Expr.compileKeyframe` and
-//! only uses this parser for expressions in the old names; that API is not
-//! ported yet, so `compile` here is the Java `original$compile` — the parser
-//! below — for every source. Behaviour on the expressions the bundled
-//! animation files use (old names) is identical.
+//! only uses this parser for expressions in the old names. Stage 7 wires
+//! exactly that: `compile` first tries `expr::compile_keyframe`; when the
+//! program uses new names, the placeholder tree (the parser below over
+//! `"0"`) is stored beside the program and `evaluate` delegates to
+//! `expr::run`. Old-name expressions keep the parser below, so behaviour
+//! on the bundled animation files is identical.
 
 use std::rc::Rc;
 
@@ -14,6 +16,12 @@ use std::rc::Rc;
 #[derive(Clone, Debug)]
 pub struct AnimationExpression {
     root: Rc<Node>,
+    /// The Stage 7 `Expr` program, when `compile` took the new-name
+    /// path (Java's `p32$program`); `evaluate` delegates to it.
+    program: Option<crate::client::api::expr::Program>,
+    /// Java negates the wrapper, whose `evaluate` delegates — so a
+    /// negated new-name expression negates the program's result.
+    program_negated: bool,
 }
 
 #[derive(Debug)]
@@ -88,26 +96,50 @@ fn eval_function(name: &str, list: &[f64]) -> f64 {
 
 impl AnimationExpression {
     /// Compiles `source`; `None` for null/blank/unparseable sources, as in Java.
+    /// Java first tries `Expr.compileKeyframe`: a program that uses new
+    /// names wins, with the placeholder tree stored beside it.
     pub fn compile(source: &str) -> Option<AnimationExpression> {
         let source = source.trim();
         if source.is_empty() {
             return None;
         }
+        if let Some(program) = crate::client::api::expr::compile_keyframe(source) {
+            if program.uses_new_names() {
+                let mut placeholder = Self::compile_original("0")?;
+                placeholder.program = Some(program);
+                return Some(placeholder);
+            }
+        }
+        Self::compile_original(source)
+    }
+
+    /// The Java `original$compile`: the parser below, for every source.
+    fn compile_original(source: &str) -> Option<AnimationExpression> {
         let mut parser = Parser {
             src: source.as_bytes(),
             pos: 0,
         };
-        parser.parse().map(|root| AnimationExpression { root })
+        parser.parse().map(|root| AnimationExpression {
+            root,
+            program: None,
+            program_negated: false,
+        })
     }
 
     /// The expression evaluating to `-base`, or `None` for a `None` base.
     pub fn negated(base: Option<&AnimationExpression>) -> Option<AnimationExpression> {
         base.map(|base| AnimationExpression {
             root: Rc::new(Node::Negated(base.root.clone())),
+            program: base.program.clone(),
+            program_negated: !base.program_negated,
         })
     }
 
     pub fn evaluate(&self, anim_time_seconds: f64) -> f64 {
+        if let Some(program) = &self.program {
+            let value = crate::client::api::expr::run(program, anim_time_seconds);
+            return if self.program_negated { -value } else { value };
+        }
         self.root.eval(anim_time_seconds)
     }
 }
