@@ -6,12 +6,15 @@ priority = 100
 [compatibility]
 horizon_revision = "c9d474dd9116e84c243f8992d75c11314df56f06"
 
-# The ported module tree (src/ mirrors the Java packages of Punchy 3.2b).
+# The ported engine (src/ mirrors the Java packages of Punchy 3.2b and
+# stays the canonical source; a support module must be one self-contained
+# file, so the build uses the amalgamation of that tree — regenerate it
+# with `python3 tools/amalgamate.py`, never edit it by hand).
 [[module]]
 id = "runtime"
 file = "crates/horizon-client/src/game.rs"
 name = "punchy"
-source = "src/lib.rs"
+source = "punchy_engine.rs"
 
 # Stage 2: the host glue — snapshot building and the Game methods the
 # hook helpers call (bundle glue only, like the sibling mods' runtime

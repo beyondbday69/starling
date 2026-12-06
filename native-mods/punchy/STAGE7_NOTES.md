@@ -172,3 +172,72 @@ unrelated and predates the port).
    native mod's clip files, so packs cannot yet feed it live.
 5. **In-game visual/audible verification** of every stage — owed
    to on-device testing; not possible from this VM.
+
+## Addendum — APK build fix: amalgamated engine module
+
+The port as committed could not build into an APK: the `runtime`
+support module in `mixins/punchy/horizon-mixin.toml` named
+`src/lib.rs` as its source, but support modules must be
+self-contained single files (the build's E_MODULE: "support modules
+must be self-contained; external mod/path/include sources are
+unsupported"), and `src/lib.rs` is the root of the 556-file tree.
+Every sibling mod uses one self-contained file per module; the engine
+keeps its many-file tree (it mirrors the Java packages, and
+`cargo test` runs against it), so the tree is now amalgamated at
+build time instead:
+
+- `tools/amalgamate.py` (stdlib-only Python) starts at
+  `mixins/punchy/src/lib.rs` and recursively replaces every external
+  `mod name;` (including the two `#[path]` declarations in
+  `platform/platform/mod.rs`) with a nested `pub mod name { ... }`
+  block holding the child file's transformed contents, emitting
+  `mixins/punchy/punchy_engine.rs` (55,960 lines from the tree's
+  55,397). The script fails loudly on anything it cannot inline
+  (unresolvable/ambiguous module files, unparsable `#[path]`,
+  `include!`, `#[macro_export]`); none occur in the tree.
+- Transforms per file, applied with a small Rust lexer so string and
+  char literals are never touched (comments are rewritten, so doc
+  paths stay accurate): leading `//!`/`/*!` inner doc comments become
+  `//`/`/*` (illegal inside a `mod` block); `crate::` at a path
+  position becomes `crate::game::punchy::` (the engine's mount point
+  in `crates/horizon-client/src/game.rs`; every `crate::` in the
+  tree is a self-reference, so the rewrite is total — 609 sites);
+  a bare `use` whose first segment is a crate-root module name
+  (`api`/`client`/`compat`/`config`/`platform`) is made absolute the
+  same way (only `lib.rs` used that form). `super::`/`self::` paths
+  are untouched: the inline nesting mirrors the file tree, so their
+  meaning is unchanged.
+- `horizon-mixin.toml`: the `runtime` module's `source` is now
+  `punchy_engine.rs` (id/name/file unchanged). `Cargo.toml`'s `[lib]`
+  still points at `src/lib.rs`; the generated file is a build
+  artifact — regenerate it, never edit it by hand.
+
+Verification (2026-12-07): the generator inlines 556 files / 555
+declarations; the output contains no external `mod ...;`, no `//!`,
+no `#[path`, no `include!`, and no `crate::` that is not
+`crate::game::punchy::` (the only `mod ...;` grep hits are the word
+"mod" in comment prose). `rustfmt --edition 2024` parses it cleanly.
+An independent chunk check confirms every source file's
+non-declaration content appears verbatim (post-transform) in the
+output. Strongest check: the generated file was compiled standalone
+in a stub crate that mounts it at `crate::game::punchy` — full
+name resolution and type checking pass with no errors. `cargo test`
+against the canonical tree still passes 44/44. The horizon-mixins /
+`cargo horizon-mod` checker itself is not runnable on this VM (no
+SDK, no binary), so the E_MODULE gate itself is only re-testable in
+the Actions build.
+
+Semantic risks reviewed: no `#[macro_export]` and no `macro_rules!`
+cross-file use (the three `macro_rules!` in the tree are
+function-local), no glob re-exports, no `include!`/`file!()`/
+`module_path!()`/`env!` (nothing observes its own location), no
+`::crate` absolute self-paths, and no `super::` in `lib.rs` (whose
+content changes parent when mounted). The one intentional behaviour
+difference of the mount: `pub(crate)` items now mean pub within
+`horizon_client` rather than within the standalone crate — the glue
+already reaches the engine through `crate::game::punchy::...`, and
+the stub compile confirms every cross-module reference still
+resolves. The other bundle sources (`runtime.rs` glue module and all
+eleven injection helpers) were scanned for the same class of
+problem: all are single self-contained files with no file
+attributes, no shebang and no external module declarations.
