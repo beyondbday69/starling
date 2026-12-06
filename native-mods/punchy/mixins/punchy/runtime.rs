@@ -68,6 +68,13 @@ static GLUE: std::sync::Mutex<GlueState> = std::sync::Mutex::new(GlueState {
     mining: false,
     using_ticks: 0,
     fall_distance: 0.0,
+    inspect_pending: false,
+    triggerable_pending: None,
+    config_loaded: false,
+    menu_open: false,
+    menu_tab: 0,
+    menu_cursor: 0,
+    settings_tab: 0,
 });
 
 /// Stage 7: the one-time API/compat/platform init ran (the tick
@@ -265,7 +272,7 @@ fn punchy_item_snapshot(
         _ => 0,
     };
     ItemSnapshot {
-        id,
+        id: id.clone(),
         count: stack.count as u32,
         use_animation: punchy_use_animation_name(animation).to_string(),
         use_duration_ticks,
@@ -337,11 +344,9 @@ impl<'a> crate::game::Game<'a> {
             added = true;
         }
         if needs_write || added {
-            let live = self
-                .pack
-                .packs
+            let live = horizon_client::packs::discover(&self.options.resources, &dir)
                 .iter()
-                .any(|p| p.id == PUNCHY_PACK_ID || p.path == path);
+                .any(|p| p.id == PUNCHY_PACK_ID);
             if !live {
                 self.reload_packs();
             }
@@ -1136,7 +1141,7 @@ impl<'a> crate::game::Game<'a> {
             Some(horizon_client::first_person::Hand::Off) => Hand::Off,
             _ => Hand::Main,
         };
-        snap.mining = self.mining;
+        snap.mining = self.mining.is_some();
 
         let vx = p.velocity.x as f32;
         let vy = p.velocity.y as f32;
@@ -1206,9 +1211,9 @@ impl<'a> crate::game::Game<'a> {
             }
             glue.attack_held = attack_held;
             // Mining edges.
-            snap.mine_started = self.mining && !glue.mining;
-            snap.mine_stopped = !self.mining && glue.mining;
-            glue.mining = self.mining;
+            snap.mine_started = self.mining.is_some() && !glue.mining;
+            snap.mine_stopped = !self.mining.is_some() && glue.mining;
+            glue.mining = self.mining.is_some();
             // Use duration counter.
             if snap.using_item {
                 glue.using_ticks = glue.using_ticks.saturating_add(1);

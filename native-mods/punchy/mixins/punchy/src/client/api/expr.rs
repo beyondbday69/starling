@@ -60,7 +60,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Java's `Queries.NAMES`: the `query.*` reads this Punchy knows.
 pub const KNOWN_QUERIES: &[&str] = &[
@@ -113,9 +113,9 @@ pub const KNOWN_QUERIES: &[&str] = &[
 pub struct EvalContext {
     /// Slot reads by canonical slot name (`"ns:name"` for variables,
     /// `"q.name"` for queries); absent reads are 0.
-    pub slot: Option<Rc<dyn Fn(&str) -> f64>>,
+    pub slot: Option<Arc<dyn Fn(&str) -> f64>>,
     /// Item reads: `(colon name, main_hand)`; absent reads are 0.
-    pub item: Option<Rc<dyn Fn(&str, bool) -> f64>>,
+    pub item: Option<Arc<dyn Fn(&str, bool) -> f64>>,
 }
 
 impl EvalContext {
@@ -147,7 +147,7 @@ fn thread_context() -> EvalContext {
 /// A compiled expression (Java's `Expr.Program`). Cheap to clone.
 #[derive(Clone, Debug)]
 pub struct Program {
-    root: Rc<Node>,
+    root: Arc<Node>,
     uses_new_names: bool,
 }
 
@@ -264,15 +264,15 @@ fn note(text: &str, why: &str) {
 #[derive(Debug)]
 enum Node {
     AnimTime,
-    Bin(char, Rc<Node>, Rc<Node>),
+    Bin(char, Arc<Node>, Arc<Node>),
     /// Comparison/logic op codes, Java's `Cmp` constants 0..=7.
-    Cmp(u8, Rc<Node>, Rc<Node>),
+    Cmp(u8, Arc<Node>, Arc<Node>),
     Const(f64),
     /// Function code, Java's `Fn` constants 0..=19.
-    Fn(u8, Vec<Rc<Node>>),
+    Fn(u8, Vec<Arc<Node>>),
     ItemRead(String, bool),
-    Neg(Rc<Node>),
-    Not(Rc<Node>),
+    Neg(Arc<Node>),
+    Not(Arc<Node>),
     SlotRead(String),
 }
 
@@ -332,12 +332,12 @@ impl Node {
     }
 }
 
-fn arg(args: &[Rc<Node>], i: usize, t: f64, context: &EvalContext) -> f64 {
+fn arg(args: &[Arc<Node>], i: usize, t: f64, context: &EvalContext) -> f64 {
     args.get(i).map_or(0.0, |node| node.eval(t, context))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn eval_fn(code: u8, args: &[Rc<Node>], t: f64, context: &EvalContext) -> f64 {
+fn eval_fn(code: u8, args: &[Arc<Node>], t: f64, context: &EvalContext) -> f64 {
     // Java returns 0 for the one-argument functions called with none.
     if code <= 7 && args.is_empty() {
         return 0.0;
@@ -487,7 +487,7 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
-    fn parse_all(&mut self) -> Result<Option<Rc<Node>>, String> {
+    fn parse_all(&mut self) -> Result<Option<Arc<Node>>, String> {
         let node = if self.values {
             self.parse_or()?
         } else {
@@ -501,7 +501,7 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_or(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_or(&mut self) -> Result<Arc<Node>, String> {
         let mut node = self.parse_and()?;
         loop {
             self.skip_ws();
@@ -509,11 +509,11 @@ impl Parser<'_> {
                 return Ok(node);
             }
             let right = self.parse_and()?;
-            node = Rc::new(Node::Cmp(7, node, right));
+            node = Arc::new(Node::Cmp(7, node, right));
         }
     }
 
-    fn parse_and(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_and(&mut self) -> Result<Arc<Node>, String> {
         let mut node = self.parse_equality()?;
         loop {
             self.skip_ws();
@@ -521,97 +521,97 @@ impl Parser<'_> {
                 return Ok(node);
             }
             let right = self.parse_equality()?;
-            node = Rc::new(Node::Cmp(6, node, right));
+            node = Arc::new(Node::Cmp(6, node, right));
         }
     }
 
-    fn parse_equality(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_equality(&mut self) -> Result<Arc<Node>, String> {
         let mut node = self.parse_relation()?;
         loop {
             self.skip_ws();
             if self.match_pair(b'=', b'=') {
                 let right = self.parse_relation()?;
-                node = Rc::new(Node::Cmp(4, node, right));
+                node = Arc::new(Node::Cmp(4, node, right));
             } else if self.match_pair(b'!', b'=') {
                 let right = self.parse_relation()?;
-                node = Rc::new(Node::Cmp(5, node, right));
+                node = Arc::new(Node::Cmp(5, node, right));
             } else {
                 return Ok(node);
             }
         }
     }
 
-    fn parse_relation(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_relation(&mut self) -> Result<Arc<Node>, String> {
         let mut node = self.parse_sum()?;
         loop {
             self.skip_ws();
             if self.match_pair(b'<', b'=') {
                 let right = self.parse_sum()?;
-                node = Rc::new(Node::Cmp(1, node, right));
+                node = Arc::new(Node::Cmp(1, node, right));
             } else if self.match_pair(b'>', b'=') {
                 let right = self.parse_sum()?;
-                node = Rc::new(Node::Cmp(3, node, right));
+                node = Arc::new(Node::Cmp(3, node, right));
             } else if self.peek_is_single(b'<') {
                 self.pos += 1;
                 let right = self.parse_sum()?;
-                node = Rc::new(Node::Cmp(0, node, right));
+                node = Arc::new(Node::Cmp(0, node, right));
             } else if self.peek_is_single(b'>') {
                 self.pos += 1;
                 let right = self.parse_sum()?;
-                node = Rc::new(Node::Cmp(2, node, right));
+                node = Arc::new(Node::Cmp(2, node, right));
             } else {
                 return Ok(node);
             }
         }
     }
 
-    fn parse_sum(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_sum(&mut self) -> Result<Arc<Node>, String> {
         let mut node = self.parse_term()?;
         loop {
             self.skip_ws();
             if self.match_char(b'+') {
                 let right = self.parse_term()?;
-                node = Rc::new(Node::Bin('+', node, right));
+                node = Arc::new(Node::Bin('+', node, right));
             } else if self.match_char(b'-') {
                 let right = self.parse_term()?;
-                node = Rc::new(Node::Bin('-', node, right));
+                node = Arc::new(Node::Bin('-', node, right));
             } else {
                 return Ok(node);
             }
         }
     }
 
-    fn parse_term(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_term(&mut self) -> Result<Arc<Node>, String> {
         let mut node = self.parse_unary()?;
         loop {
             self.skip_ws();
             if self.match_char(b'*') {
                 let right = self.parse_unary()?;
-                node = Rc::new(Node::Bin('*', node, right));
+                node = Arc::new(Node::Bin('*', node, right));
             } else if self.match_char(b'/') {
                 let right = self.parse_unary()?;
-                node = Rc::new(Node::Bin('/', node, right));
+                node = Arc::new(Node::Bin('/', node, right));
             } else {
                 return Ok(node);
             }
         }
     }
 
-    fn parse_unary(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_unary(&mut self) -> Result<Arc<Node>, String> {
         self.skip_ws();
         if self.match_char(b'+') {
             self.parse_unary()
         } else if self.match_char(b'-') {
-            Ok(Rc::new(Node::Neg(self.parse_unary()?)))
+            Ok(Arc::new(Node::Neg(self.parse_unary()?)))
         } else if self.values && self.peek_is_single(b'!') {
             self.pos += 1;
-            Ok(Rc::new(Node::Not(self.parse_unary()?)))
+            Ok(Arc::new(Node::Not(self.parse_unary()?)))
         } else {
             self.parse_primary()
         }
     }
 
-    fn parse_primary(&mut self) -> Result<Rc<Node>, String> {
+    fn parse_primary(&mut self) -> Result<Arc<Node>, String> {
         self.skip_ws();
         if self.match_char(b'(') {
             let node = if self.values {
@@ -623,7 +623,7 @@ impl Parser<'_> {
             return Ok(node);
         }
         if self.peek_number_start() {
-            return Ok(Rc::new(Node::Const(self.parse_number())));
+            return Ok(Arc::new(Node::Const(self.parse_number())));
         }
         let Some(identifier) = self.parse_identifier() else {
             return Err(format!("is not an expression at position {}", self.pos));
@@ -656,19 +656,19 @@ impl Parser<'_> {
         if (11..=18).contains(&code) {
             self.uses_new = true;
         }
-        Ok(Rc::new(Node::Fn(code, args)))
+        Ok(Arc::new(Node::Fn(code, args)))
     }
 
     /// Java's `Parser.name`: a bare identifier's node.
-    fn name(&mut self, name: &str) -> Rc<Node> {
+    fn name(&mut self, name: &str) -> Arc<Node> {
         if name == "query.anim_time" || name == "query.animtime" {
-            return Rc::new(Node::AnimTime);
+            return Arc::new(Node::AnimTime);
         }
         if name == "pi" || name == "math.pi" {
-            return Rc::new(Node::Const(std::f64::consts::PI));
+            return Arc::new(Node::Const(std::f64::consts::PI));
         }
         if name == "e" || name == "math.e" {
-            return Rc::new(Node::Const(std::f64::consts::E));
+            return Arc::new(Node::Const(std::f64::consts::E));
         }
         if let Some(rest) = name
             .strip_prefix("variable.")
@@ -677,29 +677,29 @@ impl Parser<'_> {
             self.uses_new = true;
             if let Some(item) = rest.strip_prefix("main_hand.") {
                 return match colon(item) {
-                    Some(key) => Rc::new(Node::ItemRead(key, true)),
-                    None => Rc::new(Node::Const(0.0)),
+                    Some(key) => Arc::new(Node::ItemRead(key, true)),
+                    None => Arc::new(Node::Const(0.0)),
                 };
             }
             if let Some(item) = rest.strip_prefix("off_hand.") {
                 return match colon(item) {
-                    Some(key) => Rc::new(Node::ItemRead(key, false)),
-                    None => Rc::new(Node::Const(0.0)),
+                    Some(key) => Arc::new(Node::ItemRead(key, false)),
+                    None => Arc::new(Node::Const(0.0)),
                 };
             }
             return match colon(rest) {
-                Some(key) => Rc::new(Node::SlotRead(key)),
-                None => Rc::new(Node::Const(0.0)),
+                Some(key) => Arc::new(Node::SlotRead(key)),
+                None => Arc::new(Node::Const(0.0)),
             };
         }
         if let Some(query) = name.strip_prefix("query.") {
             self.uses_new = true;
             return match query_slot_name(query) {
-                Some(slot) => Rc::new(Node::SlotRead(slot)),
-                None => Rc::new(Node::Const(0.0)),
+                Some(slot) => Arc::new(Node::SlotRead(slot)),
+                None => Arc::new(Node::Const(0.0)),
             };
         }
-        Rc::new(Node::Const(0.0))
+        Arc::new(Node::Const(0.0))
     }
 
     fn peek_number_start(&self) -> bool {

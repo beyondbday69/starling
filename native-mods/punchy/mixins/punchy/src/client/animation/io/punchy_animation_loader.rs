@@ -22,7 +22,6 @@ use super::super::key_easing;
 use crate::client::api::{clip_extras, clip_sounds};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The option id of the mod's own clips in a merged clip map.
@@ -141,7 +140,7 @@ pub fn build_clip(name: &str, anim_data: &Value) -> Result<AnimationClip, String
     parse_timeline_effects(&mut clip, anim_data);
     // Stage 7: the clip's extras (Java's `p32$extras`, read by
     // `ClipExtras.read` at build time in `PunchyAnimationLoader:749`).
-    clip.set_extras(clip_extras::read(anim_data).map(Rc::new));
+    clip.set_extras(clip_extras::read(anim_data).map(std::sync::Arc::new));
     Ok(clip)
 }
 

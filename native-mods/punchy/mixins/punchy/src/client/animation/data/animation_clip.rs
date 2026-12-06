@@ -1,7 +1,7 @@
 //! Port of `punchy.client.animation.data.AnimationClip`: a named animation —
 //! its bone tracks, its (timeline and sound) effects, and the copy/merge
 //! operations the loaders and the API build on. The Java `p32$extras` field
-//! is carried as an `Rc<ClipExtras>` (Stage 7), shared by copies exactly as
+//! is carried as an `Arc<ClipExtras>` (Stage 7), shared by copies exactly as
 //! Java's field is shared by `copyOf`.
 
 use super::bone_track::BoneTrack;
@@ -9,7 +9,7 @@ use super::math::TimeKey;
 use crate::client::api::clip_extras::ClipExtras;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// One animation clip.
 #[derive(Clone, Debug)]
@@ -24,7 +24,7 @@ pub struct AnimationClip {
     sound_effects: BTreeMap<TimeKey, BTreeSet<String>>,
     length_defined: bool,
     loop_defined: bool,
-    extras: Option<Rc<ClipExtras>>,
+    extras: Option<Arc<ClipExtras>>,
 }
 
 impl AnimationClip {
@@ -51,18 +51,18 @@ impl AnimationClip {
     }
 
     /// The shared extras handle (copies share it, as Java's field).
-    pub fn extras_rc(&self) -> Option<Rc<ClipExtras>> {
+    pub fn extras_arc(&self) -> Option<Arc<ClipExtras>> {
         self.extras.clone()
     }
 
     /// Store the clip's extras (the loaders call this at build time).
-    pub fn set_extras(&mut self, extras: Option<Rc<ClipExtras>>) {
+    pub fn set_extras(&mut self, extras: Option<Arc<ClipExtras>>) {
         self.extras = extras;
     }
 
     /// Store extras by value (convenience over [`Self::set_extras`]).
     pub fn set_extras_value(&mut self, extras: Option<ClipExtras>) {
-        self.extras = extras.map(Rc::new);
+        self.extras = extras.map(Arc::new);
     }
 
     pub fn add_track(&mut self, track: BoneTrack) {

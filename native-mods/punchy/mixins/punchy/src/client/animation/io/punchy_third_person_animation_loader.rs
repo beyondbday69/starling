@@ -12,7 +12,6 @@ use super::punchy_animation_loader::{parse_effects, parse_loop, parse_timeline_e
 use crate::client::api::clip_extras;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
 
 /// Loads every clip of one third-person animation file's text.
 pub fn load_all_from_str(source: &str) -> HashMap<String, AnimationClip> {
@@ -69,7 +68,7 @@ fn build_clip(name: &str, anim_data: &Value) -> Result<AnimationClip, String> {
     }
     parse_effects(&mut clip, anim_data);
     parse_timeline_effects(&mut clip, anim_data);
-    clip.set_extras(clip_extras::read(anim_data).map(Rc::new));
+    clip.set_extras(clip_extras::read(anim_data).map(std::sync::Arc::new));
     Ok(clip)
 }
 

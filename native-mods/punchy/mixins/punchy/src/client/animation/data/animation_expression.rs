@@ -10,12 +10,12 @@
 //! `expr::run`. Old-name expressions keep the parser below, so behaviour
 //! on the bundled animation files is identical.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// A compiled animation expression. Cheap to clone (a shared node tree).
 #[derive(Clone, Debug)]
 pub struct AnimationExpression {
-    root: Rc<Node>,
+    root: Arc<Node>,
     /// The Stage 7 `Expr` program, when `compile` took the new-name
     /// path (Java's `p32$program`); `evaluate` delegates to it.
     program: Option<crate::client::api::expr::Program>,
@@ -26,11 +26,11 @@ pub struct AnimationExpression {
 
 #[derive(Debug)]
 enum Node {
-    Binary(char, Rc<Node>, Rc<Node>),
+    Binary(char, Arc<Node>, Arc<Node>),
     Constant(f64),
-    Function(String, Vec<Rc<Node>>),
-    Unary(char, Rc<Node>),
-    Negated(Rc<Node>),
+    Function(String, Vec<Arc<Node>>),
+    Unary(char, Arc<Node>),
+    Negated(Arc<Node>),
     AnimTime,
 }
 
@@ -129,7 +129,7 @@ impl AnimationExpression {
     /// The expression evaluating to `-base`, or `None` for a `None` base.
     pub fn negated(base: Option<&AnimationExpression>) -> Option<AnimationExpression> {
         base.map(|base| AnimationExpression {
-            root: Rc::new(Node::Negated(base.root.clone())),
+            root: Arc::new(Node::Negated(base.root.clone())),
             program: base.program.clone(),
             program_negated: !base.program_negated,
         })
@@ -151,7 +151,7 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
-    fn parse(&mut self) -> Option<Rc<Node>> {
+    fn parse(&mut self) -> Option<Arc<Node>> {
         let node = self.parse_expression().ok()?;
         self.skip_ws();
         if self.pos == self.src.len() {
@@ -161,50 +161,50 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_expression(&mut self) -> Result<Rc<Node>, ()> {
+    fn parse_expression(&mut self) -> Result<Arc<Node>, ()> {
         let mut node = self.parse_term()?;
         loop {
             self.skip_ws();
             if self.match_char('+') {
                 let right = self.parse_term()?;
-                node = Rc::new(Node::Binary('+', node, right));
+                node = Arc::new(Node::Binary('+', node, right));
             } else if self.match_char('-') {
                 let right = self.parse_term()?;
-                node = Rc::new(Node::Binary('-', node, right));
+                node = Arc::new(Node::Binary('-', node, right));
             } else {
                 return Ok(node);
             }
         }
     }
 
-    fn parse_term(&mut self) -> Result<Rc<Node>, ()> {
+    fn parse_term(&mut self) -> Result<Arc<Node>, ()> {
         let mut node = self.parse_unary()?;
         loop {
             self.skip_ws();
             if self.match_char('*') {
                 let right = self.parse_unary()?;
-                node = Rc::new(Node::Binary('*', node, right));
+                node = Arc::new(Node::Binary('*', node, right));
             } else if self.match_char('/') {
                 let right = self.parse_unary()?;
-                node = Rc::new(Node::Binary('/', node, right));
+                node = Arc::new(Node::Binary('/', node, right));
             } else {
                 return Ok(node);
             }
         }
     }
 
-    fn parse_unary(&mut self) -> Result<Rc<Node>, ()> {
+    fn parse_unary(&mut self) -> Result<Arc<Node>, ()> {
         self.skip_ws();
         if self.match_char('+') {
-            Ok(Rc::new(Node::Unary('+', self.parse_unary()?)))
+            Ok(Arc::new(Node::Unary('+', self.parse_unary()?)))
         } else if self.match_char('-') {
-            Ok(Rc::new(Node::Unary('-', self.parse_unary()?)))
+            Ok(Arc::new(Node::Unary('-', self.parse_unary()?)))
         } else {
             self.parse_primary()
         }
     }
 
-    fn parse_primary(&mut self) -> Result<Rc<Node>, ()> {
+    fn parse_primary(&mut self) -> Result<Arc<Node>, ()> {
         self.skip_ws();
         if self.match_char('(') {
             let node = self.parse_expression()?;
@@ -212,7 +212,7 @@ impl Parser<'_> {
             return Ok(node);
         }
         if self.peek_number_start() {
-            return Ok(Rc::new(Node::Constant(self.parse_number())));
+            return Ok(Arc::new(Node::Constant(self.parse_number())));
         }
         let Some(identifier) = self.parse_identifier() else {
             return Err(());
@@ -235,13 +235,13 @@ impl Parser<'_> {
                 }
             }
             self.expect(')')?;
-            return Ok(Rc::new(Node::Function(name, args)));
+            return Ok(Arc::new(Node::Function(name, args)));
         }
         Ok(match name.as_str() {
-            "query.anim_time" | "query.animtime" => Rc::new(Node::AnimTime),
-            "pi" | "math.pi" => Rc::new(Node::Constant(std::f64::consts::PI)),
-            "e" | "math.e" => Rc::new(Node::Constant(std::f64::consts::E)),
-            _ => Rc::new(Node::Constant(0.0)),
+            "query.anim_time" | "query.animtime" => Arc::new(Node::AnimTime),
+            "pi" | "math.pi" => Arc::new(Node::Constant(std::f64::consts::PI)),
+            "e" | "math.e" => Arc::new(Node::Constant(std::f64::consts::E)),
+            _ => Arc::new(Node::Constant(0.0)),
         })
     }
 
