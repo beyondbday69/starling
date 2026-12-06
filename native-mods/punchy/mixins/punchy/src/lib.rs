@@ -4,7 +4,13 @@
 //! model (`client::animation::data`) and its loaders (`client::animation::io`).
 //!
 //! Stage 1: the data model, the easing tables and the two animation loaders,
-//! plus the bundled animation assets. Nothing renders yet.
+//! plus the bundled animation assets.
+//! Stage 2: the engine core and all state machines, driven by snapshots.
+//! Stage 3: the first-person render pipeline (`client::render`,
+//! `client::renderer`, `client::model`, `client::modelparts`,
+//! `client::bedrockitems`, `client::glow`, `client::fixes`) — the frame's
+//! posed arms and camera are computed here and stored for the glue's
+//! hand/camera hooks.
 
 pub mod client;
 
@@ -102,6 +108,57 @@ pub fn engine_frame(
 /// The engine's one-line debug state, for the debug chat command.
 pub fn engine_debug_state() -> Option<String> {
     ENGINE.with(|engine| engine.borrow().as_ref().map(|engine| engine.debug_state()))
+}
+
+// Stage 3: the player geometry the arm posing composes against, and
+// the last frame's posed arms + camera. The frame hook computes the
+// pose once per frame; the hand-render and camera-shake hooks (which
+// fire later in the same frame, without a frame step of their own)
+// read it back instead of re-advancing playback.
+thread_local! {
+    static PLAYER_GEO: std::cell::RefCell<Option<client::model::simple_bedrock_geo::SimpleBedrockGeo>> =
+        const { std::cell::RefCell::new(None) };
+    static LAST_POSES: std::cell::RefCell<Option<client::render::punchy_player_renderer::FramePose>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Parse and store the player geometry (`player.geo.json`), once.
+pub fn ensure_player_geo(text: &str) {
+    PLAYER_GEO.with(|geo| {
+        if geo.borrow().is_none() {
+            *geo.borrow_mut() =
+                client::model::simple_bedrock_geo::SimpleBedrockGeo::parse_file(text);
+        }
+    });
+}
+
+/// True once the player geometry is stored.
+pub fn player_geo_ready() -> bool {
+    PLAYER_GEO.with(|geo| geo.borrow().is_some())
+}
+
+/// Drive the engine one render frame and build the frame's posed
+/// arms + camera pose, stored for the frame's other hooks. Returns
+/// the pose, or None before the engine/geometry exist.
+pub fn engine_frame_pose(
+    dt_seconds: f32,
+    partial_ticks: f32,
+    main_arm: client::state::Arm,
+) -> Option<client::render::punchy_player_renderer::FramePose> {
+    let poses = engine_frame(dt_seconds, partial_ticks);
+    let pose = PLAYER_GEO.with(|geo| {
+        geo.borrow().as_ref().map(|geo| {
+            client::render::punchy_player_renderer::FramePose::build(geo, &poses, main_arm)
+        })
+    })?;
+    LAST_POSES.with(|last| *last.borrow_mut() = Some(pose.clone()));
+    Some(pose)
+}
+
+/// The pose the frame hook last built (this frame's, when called
+/// from the hand/camera hooks of the same frame).
+pub fn last_frame_pose() -> Option<client::render::punchy_player_renderer::FramePose> {
+    LAST_POSES.with(|last| last.borrow().clone())
 }
 
 /// Parses the bundled animation files' texts through the ported loaders.

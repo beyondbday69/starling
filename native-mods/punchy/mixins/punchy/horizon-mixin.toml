@@ -67,6 +67,46 @@ bindings = [
   { name = "ran", ty = "&mut bool", value = "&mut *ran" },
 ]
 
+# Stage 3: the first-person hand pass. HEAD of item_activation_geometry,
+# immediately after hand_geometry fills `out` and before the totem pop
+# draws on top — the point Hold My Items' hand_render injection uses.
+# Punchy post-transforms the vanilla vertices by the frame's pose deltas
+# instead of replacing them.
+[[injection]]
+id = "hand_render"
+kind = "HEAD"
+target = "horizon_client::game::totem::Game<'_>::item_activation_geometry"
+helper = "hand.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+  { name = "partial", ty = "f32", value = "partial" },
+  { name = "out", ty = "&mut Vec<horizon_client::mesher::Vertex>", value = "&mut *out" },
+]
+
+# Stage 3: the camera bone's shake/offset, added to the host's shake.
+[[injection]]
+id = "shake"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_camera_shake"
+helper = "camera.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+  { name = "partial", ty = "f32", value = "partial" },
+  { name = "shake", ty = "&mut crate::game::native_hooks::NativeShake", value = "&mut *shake" },
+]
+
+# Stage 3: the inspect key (Java's key.punchy.inspect, default GLFW_KEY_I).
+[[injection]]
+id = "key"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_key"
+helper = "key.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "key", ty = "&str", value = "key" },
+  { name = "pressed", ty = "bool", value = "pressed" },
+]
+
 [[injection]]
 id = "commands"
 kind = "HEAD"

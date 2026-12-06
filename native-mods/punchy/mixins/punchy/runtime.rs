@@ -6,16 +6,21 @@
 // has no game dependency.
 //
 // Snapshot mapping (Java read -> here) and the gaps are listed in
-// STAGE2_NOTES.md. In short: everything the sibling mods already read
-// at these hooks is wired; event edges the tick hook cannot see
-// (inspect key, container close, wake) stay unset until the key/screen
-// injections land in Stage 5, and item component data the held-stack
-// view does not expose (enchantments, charged projectiles, food) is
-// approximated from the item id.
+// STAGE2_NOTES.md / STAGE3_NOTES.md. Stage 3 adds: the hand-render
+// injection (item_activation_geometry HEAD, the point Hold My Items
+// uses), the camera-shake and key injections, real item components
+// in the snapshot (enchantments, charged projectiles, consumable,
+// kinetic weapon — read from the stack's data at the tick, the same
+// reads the game's own item-use code makes), the real main arm, and
+// the inspect key (Java's default: GLFW_KEY_I, `key.punchy.inspect`).
 
+use crate::game::punchy::client::animation::data::mat4::Mat4 as PunchyMat4;
+use crate::game::punchy::client::render::render_pipelines_bridge::is_identity_delta;
 use crate::game::punchy::client::state::{
     Arm, Hand, ItemSnapshot, PlayerSnapshot, RideKind,
 };
+use crate::game::Screen;
+use crate::mesher::Vertex;
 
 /// The `/punchy` debug command name (registered for chat completion).
 pub const COMMAND_PUNCHY: &str = "punchy";
@@ -28,6 +33,11 @@ struct GlueState {
     mining: bool,
     using_ticks: i32,
     fall_distance: f32,
+    /// Set by the key injection, consumed by the next tick's snapshot.
+    inspect_pending: bool,
+    /// Set by the key injection for pack-defined triggerables
+    /// (Stage 5's definitions write here), consumed by the snapshot.
+    triggerable_pending: Option<String>,
 }
 
 static GLUE: std::sync::Mutex<GlueState> = std::sync::Mutex::new(GlueState {
@@ -51,37 +61,115 @@ fn punchy_ensure_engine() {
         return;
     };
     crate::game::punchy::ensure_engine(first, third);
+    // Stage 3: the player geometry the arm posing composes against.
+    if !crate::game::punchy::player_geo_ready() {
+        let geo = crate::native_data!("punchy", "player.geo.json");
+        match std::str::from_utf8(geo) {
+            Ok(text) => crate::game::punchy::ensure_player_geo(text),
+            Err(_) => log::warn!("[Punchy] bundled player.geo.json is not UTF-8"),
+        }
+    }
 }
 
-/// The snapshot's view of one held stack. Component-level data the
-/// stack view does not expose is approximated from the item id (see
-/// STAGE2_NOTES.md).
-fn punchy_item_snapshot(stack: Option<&horizon_client::items::ItemStack>) -> ItemSnapshot {
+/// Java's `ItemUseAnimation` name for a resolved animation (the
+/// snapshot carries the name, as Java's machines compare it).
+fn punchy_use_animation_name(animation: horizon_core::use_animation::UseAnimation) -> &'static str {
+    use horizon_core::use_animation::UseAnimation;
+    match animation {
+        UseAnimation::None => "none",
+        UseAnimation::Eat => "eat",
+        UseAnimation::Drink => "drink",
+        UseAnimation::Block => "block",
+        UseAnimation::Bow => "bow",
+        UseAnimation::Trident => "trident",
+        UseAnimation::Crossbow => "crossbow",
+        UseAnimation::Spyglass => "spyglass",
+        UseAnimation::TootHorn => "toot_horn",
+        UseAnimation::Brush => "brush",
+        UseAnimation::Bundle => "bundle",
+        UseAnimation::Spear => "spear",
+    }
+}
+
+/// The snapshot's view of one held stack, with real components
+/// (Stage 3): the use animation resolves the way the game's own
+/// `item_use_state` resolves it (fixed per-item animations, then
+/// the consumable component, then blocks-attacks, then kinetic),
+/// enchantments and charged projectiles come off the stack's
+/// data, and the use duration is the consumable's seconds or the
+/// vanilla fixed durations. `on_cooldown` still has no read at
+/// these hooks and stays false (see STAGE3_NOTES.md).
+fn punchy_item_snapshot(
+    items: &horizon_client::items::Items,
+    stack: Option<&horizon_client::items::ItemStack>,
+) -> ItemSnapshot {
     let Some(stack) = stack else {
         return ItemSnapshot::default();
     };
+    use horizon_core::use_animation::UseAnimation;
     let id = stack.item.to_string();
-    let name = id.rsplit(':').next().unwrap_or("").to_string();
-    let use_animation = match name.as_str() {
-        "shield" => "block",
-        "bow" => "bow",
-        "crossbow" => "crossbow",
-        "trident" => "trident",
-        _ if name.ends_with("_spear") || name == "spear" => "spear",
-        _ => "none",
-    }
-    .to_string();
+    let name = id.rsplit(':').next().unwrap_or("");
+    let data = stack.data();
+    let info = items.get(&stack.item);
+    let consumable = horizon_client::item_sync::consumable(stack, items);
+    let kinetic = data.is_some_and(|d| d.kinetic_weapon().is_some())
+        || name.ends_with("_spear")
+        || name == "spear";
+    let fixed = match &*stack.item {
+        "minecraft:bow" => Some(UseAnimation::Bow),
+        "minecraft:crossbow" => Some(UseAnimation::Crossbow),
+        "minecraft:trident" => Some(UseAnimation::Trident),
+        "minecraft:brush" => Some(UseAnimation::Brush),
+        "minecraft:spyglass" => Some(UseAnimation::Spyglass),
+        "minecraft:goat_horn" => Some(UseAnimation::TootHorn),
+        _ if info.is_some_and(|i| i.bundle) => Some(UseAnimation::Bundle),
+        _ => None,
+    };
+    let blocks_attacks = data.is_some_and(|d| d.other("minecraft:blocks_attacks").is_some())
+        || (data.is_none_or(|d| d.other("!minecraft:blocks_attacks").is_none())
+            && info.is_some_and(|i| i.blocks_attacks.is_some()));
+    let animation = fixed
+        .or_else(|| consumable.as_ref().map(|c| c.animation))
+        .unwrap_or(if blocks_attacks {
+            UseAnimation::Block
+        } else if kinetic {
+            UseAnimation::Spear
+        } else {
+            UseAnimation::None
+        });
+    let use_duration_ticks = match animation {
+        UseAnimation::Eat | UseAnimation::Drink => {
+            consumable.map_or(0, |c| (c.seconds * 20.0) as i32)
+        }
+        UseAnimation::Bow | UseAnimation::Trident | UseAnimation::Spear => 72000,
+        _ => 0,
+    };
     ItemSnapshot {
         id,
         count: stack.count as u32,
-        use_animation,
-        use_duration_ticks: 0,
-        charged_crossbow: false,
+        use_animation: punchy_use_animation_name(animation).to_string(),
+        use_duration_ticks,
+        charged_crossbow: name == "crossbow" && data.is_some_and(|d| !d.charged.is_empty()),
         crossbow_charge_ticks: if name == "crossbow" { 25 } else { 0 },
-        has_loyalty: false,
-        has_riptide: false,
+        has_loyalty: stack.enchantment_level("minecraft:loyalty") > 0,
+        has_riptide: stack.enchantment_level("minecraft:riptide") > 0,
         on_cooldown: false,
-        kinetic_weapon: name.ends_with("_spear") || name == "spear",
+        kinetic_weapon: kinetic,
+    }
+}
+
+/// Punchy's column-major Mat4 → glam (both are column-major; the
+/// array is the columns verbatim).
+fn punchy_to_glam(m: PunchyMat4) -> glam::Mat4 {
+    glam::Mat4::from_cols_array(&m.m)
+}
+
+/// The player's main arm, from the vanilla main-hand setting.
+fn punchy_main_arm(game: &crate::game::Game<'_>) -> Arm {
+    if game.settings.main_hand_left {
+        Arm::Left
+    } else {
+        Arm::Right
     }
 }
 
@@ -93,12 +181,154 @@ impl<'a> crate::game::Game<'a> {
         crate::game::punchy::engine_tick(&snapshot);
     }
 
-    /// native_frame: advance the engine's handlers. Nothing renders
-    /// the pose matrices yet (Stage 3); the frame step keeps playback
-    /// time honest between ticks.
+    /// native_frame: advance the engine's handlers and build the
+    /// frame's posed arms + camera (Stage 3), stored for the frame's
+    /// hand-render and camera-shake hooks.
     pub(crate) fn punchy_frame(&mut self, elapsed: std::time::Duration) {
         punchy_ensure_engine();
-        let _ = crate::game::punchy::engine_frame(elapsed.as_secs_f32(), 0.0);
+        let partial = self.clock.fraction() as f32;
+        let main_arm = punchy_main_arm(self);
+        let _ = crate::game::punchy::engine_frame_pose(
+            elapsed.as_secs_f32(),
+            partial,
+            main_arm,
+        );
+    }
+
+    /// item_activation_geometry HEAD (Stage 3): post-transform the
+    /// vanilla hand pass's vertices by the frame's pose deltas.
+    /// `out` holds the hand pass in camera-relative world space
+    /// (hand_geometry converts view → world with the sway matrix);
+    /// each vertex is taken back to view space, classified to a
+    /// side (by view x against the ±0.64 arm anchors) and to arm
+    /// vs item (the arm box around the anchor), transformed by
+    /// that side's arm/grip view delta, and put back. An identity
+    /// pose (no clip playing) leaves the buffer untouched, so the
+    /// vanilla pass renders byte-identical — Punchy's safety
+    /// property. The classification is a heuristic over the
+    /// buffer (the pass carries no per-vertex part ids); see
+    /// STAGE3_NOTES.md.
+    pub(crate) fn punchy_render_hands(&self, partial: f32, out: &mut Vec<Vertex>) {
+        if out.is_empty()
+            || self.spectator()
+            || self.ui.hide_gui
+            || self.sleeping.is_some()
+            || !self.camera_type.is_first_person()
+            || self.scoping()
+            || self.screen != Screen::Playing
+            || self
+                .player
+                .as_ref()
+                .is_none_or(|p| p.health.dead_or_dying())
+        {
+            return;
+        }
+        let Some(pose) = crate::game::punchy::last_frame_pose() else {
+            return;
+        };
+        if !pose.any_posed() {
+            return;
+        }
+        // The posed arm for the view's right side is the main hand's
+        // when the main arm is right, the off hand's otherwise.
+        let (right, left) = if punchy_main_arm(self) == Arm::Right {
+            (&pose.main, &pose.off)
+        } else {
+            (&pose.off, &pose.main)
+        };
+        let deltas = [
+            (punchy_to_glam(right.arm_delta_view), !is_identity_delta(right.arm_delta_view)),
+            (punchy_to_glam(right.grip_delta_view), !is_identity_delta(right.grip_delta_view)),
+            (punchy_to_glam(left.arm_delta_view), !is_identity_delta(left.arm_delta_view)),
+            (punchy_to_glam(left.grip_delta_view), !is_identity_delta(left.grip_delta_view)),
+        ];
+        if deltas.iter().all(|(_, active)| !active) {
+            return;
+        }
+        let to_world = self.sway.to_world(partial, &self.view);
+        let to_view = to_world.inverse();
+        for vertex in out.iter_mut() {
+            let view_pos = to_view.transform_point3(glam::Vec3::from_array(vertex.pos));
+            let (anchor, arm_delta, grip_delta) = if view_pos.x >= 0.0 {
+                (0.64, deltas[0], deltas[1])
+            } else {
+                (-0.64, deltas[2], deltas[3])
+            };
+            // The vanilla arm hangs in a box around its anchor; the
+            // held item reaches up and forward from the grip.
+            let is_arm = (view_pos.x - anchor).abs() < 0.17
+                && view_pos.y < -0.25
+                && view_pos.z > -0.5;
+            let (delta, active) = if is_arm { arm_delta } else { grip_delta };
+            if !active {
+                continue;
+            }
+            vertex.pos = to_world
+                .transform_point3(delta.transform_point3(view_pos))
+                .to_array();
+            let normal = glam::Vec3::new(
+                vertex.normal[0] as f32,
+                vertex.normal[1] as f32,
+                vertex.normal[2] as f32,
+            ) / 127.0;
+            if normal.length_squared() > 0.001 {
+                let rotated = to_world
+                    .transform_vector3(delta.transform_vector3(to_view.transform_vector3(normal)))
+                    .normalize();
+                vertex.normal = [
+                    (rotated.x * 127.0).round().clamp(-127.0, 127.0) as i8,
+                    (rotated.y * 127.0).round().clamp(-127.0, 127.0) as i8,
+                    (rotated.z * 127.0).round().clamp(-127.0, 127.0) as i8,
+                    vertex.normal[3],
+                ];
+            }
+        }
+    }
+
+    /// native_camera_shake (Stage 3): add the camera bone's shake
+    /// and offset for this frame (the pose the frame hook built).
+    pub(crate) fn punchy_shake(
+        &self,
+        _partial: f32,
+        shake: &mut crate::game::native_hooks::NativeShake,
+    ) {
+        if !self.native_playing() {
+            return;
+        }
+        let Some(pose) = crate::game::punchy::last_frame_pose() else {
+            return;
+        };
+        if !pose.camera.active {
+            return;
+        }
+        let (pitch, yaw, roll) = pose.camera.shake_degrees();
+        shake.pitch += pitch;
+        shake.yaw += yaw;
+        shake.roll += roll;
+        shake.offset[0] += pose.camera.offset.x;
+        shake.offset[1] += pose.camera.offset.y;
+        shake.offset[2] += pose.camera.offset.z;
+    }
+
+    /// native_key (Stage 3): the inspect key. Java binds
+    /// `key.punchy.inspect` to GLFW_KEY_I (73) by default and
+    /// records a press at tick end when no screen is open; the
+    /// host has no per-mod keybind registration at this hook, so
+    /// the glue matches the default key's bare name (`i`) and the
+    /// snapshot consumes the pending edge next tick. Pack-defined
+    /// triggerables (Stage 5) resolve through the same pending
+    /// slot.
+    pub(crate) fn punchy_key(&mut self, key: &str, pressed: bool) {
+        if !pressed || !self.native_playing() {
+            return;
+        }
+        let lower = key.to_ascii_lowercase();
+        let short = lower.strip_prefix("key.keyboard.").unwrap_or(&lower);
+        if short == "i"
+            && let Ok(mut glue) = GLUE.lock()
+        {
+            glue.inspect_pending = true;
+        }
     }
 
     /// native_command: `/punchy` dumps the engine's current clip/state
@@ -125,9 +355,13 @@ impl<'a> crate::game::Game<'a> {
         };
         snap.in_world = true;
         snap.age_ticks = self.ticks as f32;
-        snap.main_arm = Arm::Right;
-        snap.main_hand = punchy_item_snapshot(self.inventory.get(self.selected).and_then(|s| s.as_ref()));
-        snap.off_hand = punchy_item_snapshot(self.offhand.as_ref());
+        snap.main_arm = punchy_main_arm(self);
+        let items = self.res.items();
+        snap.main_hand = punchy_item_snapshot(
+            items,
+            self.inventory.get(self.selected).and_then(|s| s.as_ref()),
+        );
+        snap.off_hand = punchy_item_snapshot(items, self.offhand.as_ref());
 
         let attack_held = self.left || self.pad.holds_action("key.attack");
         let use_held = self.right || self.pad.holds_action("key.use");
@@ -189,6 +423,9 @@ impl<'a> crate::game::Game<'a> {
                 glue.fall_distance = 0.0;
             }
             snap.fall_distance = glue.fall_distance;
+            // Key-injection edges (Stage 3): consumed once.
+            snap.inspect_event = std::mem::take(&mut glue.inspect_pending);
+            snap.triggerable_event = glue.triggerable_pending.take();
         }
         snap
     }
