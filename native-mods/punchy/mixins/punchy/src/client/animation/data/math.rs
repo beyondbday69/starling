@@ -74,6 +74,31 @@ impl Vec3 {
     pub fn scale(self, factor: f32) -> Self {
         Self::new(self.x * factor, self.y * factor, self.z * factor)
     }
+
+    pub fn add(self, other: Self) -> Self {
+        Self::new(self.x + other.x, self.y + other.y, self.z + other.z)
+    }
+
+    pub fn sub(self, other: Self) -> Self {
+        Self::new(self.x - other.x, self.y - other.y, self.z - other.z)
+    }
+
+    pub fn mul_components(self, other: Self) -> Self {
+        Self::new(self.x * other.x, self.y * other.y, self.z * other.z)
+    }
+
+    /// JOML `Vector3f.lerp`: linear interpolation toward `other`.
+    pub fn lerp(self, other: Self, t: f32) -> Self {
+        Self::new(
+            self.x + (other.x - self.x) * t,
+            self.y + (other.y - self.y) * t,
+            self.z + (other.z - self.z) * t,
+        )
+    }
+
+    pub fn is_finite(self) -> bool {
+        self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
+    }
 }
 
 /// JOML `Quaternionf`: `(x, y, z, w)`, identity by default.
@@ -191,6 +216,51 @@ impl Quat {
             z: a * self.z + b * end.z,
             w: a * self.w + b * end.w,
         }
+    }
+
+    /// Builds a quaternion from a pure rotation matrix given by its three
+    /// basis columns (already scale-free), the way JOML's
+    /// `getUnnormalizedRotation` reads a `Matrix4f`.
+    pub fn from_rotation_columns(c0: Vec3, c1: Vec3, c2: Vec3) -> Self {
+        // m[col][row] layout: m00=c0.x, m10=c0.y... trace method.
+        let (m00, m01, m02) = (c0.x, c1.x, c2.x);
+        let (m10, m11, m12) = (c0.y, c1.y, c2.y);
+        let (m20, m21, m22) = (c0.z, c1.z, c2.z);
+        let trace = m00 + m11 + m22;
+        let q = if trace > 0.0 {
+            let s = (trace + 1.0).sqrt() * 2.0;
+            Self {
+                w: 0.25 * s,
+                x: (m21 - m12) / s,
+                y: (m02 - m20) / s,
+                z: (m10 - m01) / s,
+            }
+        } else if m00 > m11 && m00 > m22 {
+            let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0;
+            Self {
+                w: (m21 - m12) / s,
+                x: 0.25 * s,
+                y: (m01 + m10) / s,
+                z: (m02 + m20) / s,
+            }
+        } else if m11 > m22 {
+            let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0;
+            Self {
+                w: (m02 - m20) / s,
+                x: (m01 + m10) / s,
+                y: 0.25 * s,
+                z: (m12 + m21) / s,
+            }
+        } else {
+            let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0;
+            Self {
+                w: (m10 - m01) / s,
+                x: (m02 + m20) / s,
+                y: (m12 + m21) / s,
+                z: 0.25 * s,
+            }
+        };
+        q.normalize()
     }
 
     /// JOML `getEulerAnglesXYZ`: the XYZ-order Euler angles of this rotation,
