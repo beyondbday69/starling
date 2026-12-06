@@ -238,6 +238,9 @@ pub struct ViewedHands {
     main_look: Option<Look>,
     off_look: Option<Look>,
     swings: SwingWatch,
+    /// Stage 5: the tuning data the clip lookups consult (set by
+    /// `ReplayHands` from the engine's applied config).
+    pub tuning: crate::config::punchy_tuning_config::TuningData,
     swim_clip: Option<Rc<AnimationClip>>,
     ride_clip: Option<Rc<AnimationClip>>,
     items: ViewedItems,
@@ -261,6 +264,7 @@ impl ViewedHands {
             main_look: None,
             off_look: None,
             swings: SwingWatch::new(),
+            tuning: crate::config::punchy_tuning_config::TuningData::default(),
             swim_clip: None,
             ride_clip: None,
             items: ViewedItems::new(),
@@ -731,6 +735,7 @@ impl ViewedHands {
         let arm = self.arm_of(hand);
         if let Some(clip) = viewed_clips::attack(
             &manager.registry,
+            &self.tuning,
             &stack,
             hand,
             self.main_arm,
@@ -779,6 +784,7 @@ impl ViewedHands {
                     } else {
                         viewed_clips::equip(
                             &manager.registry,
+                            &self.tuning,
                             false,
                             &shown,
                             hand,
@@ -900,6 +906,7 @@ impl ViewedHands {
         } else {
             viewed_clips::equip(
                 &manager.registry,
+                &self.tuning,
                 true,
                 &shown,
                 hand,
@@ -996,6 +1003,7 @@ impl ViewedHands {
             Kind::Eat | Kind::Drink => {
                 let sequence = viewed_clips::consume(
                     registry,
+                    &self.tuning,
                     &stack,
                     hand,
                     self.main_arm,
@@ -1012,6 +1020,7 @@ impl ViewedHands {
             Kind::Shield => {
                 use_state.clip = viewed_clips::use_clip(
                     registry,
+                    &self.tuning,
                     "use_shield",
                     &stack,
                     hand,
@@ -1020,12 +1029,20 @@ impl ViewedHands {
                 );
             }
             Kind::Bow => {
-                use_state.clip =
-                    viewed_clips::use_clip(registry, "use_bow", &stack, hand, self.main_arm, right);
+                use_state.clip = viewed_clips::use_clip(
+                    registry,
+                    &self.tuning,
+                    "use_bow",
+                    &stack,
+                    hand,
+                    self.main_arm,
+                    right,
+                );
             }
             Kind::Crossbow => {
                 use_state.clip = viewed_clips::use_clip(
                     registry,
+                    &self.tuning,
                     "use_crossbow",
                     &stack,
                     hand,
@@ -1036,6 +1053,7 @@ impl ViewedHands {
             Kind::Trident => {
                 use_state.clip = viewed_clips::use_clip(
                     registry,
+                    &self.tuning,
                     "use_trident",
                     &stack,
                     hand,
@@ -1046,6 +1064,7 @@ impl ViewedHands {
             Kind::Spear => {
                 use_state.clip = viewed_clips::use_clip(
                     registry,
+                    &self.tuning,
                     spear_pose(use_state.ticks),
                     &stack,
                     hand,
@@ -1056,6 +1075,7 @@ impl ViewedHands {
             Kind::Horn => {
                 use_state.clip = viewed_clips::use_clip(
                     registry,
+                    &self.tuning,
                     "use_horn",
                     &stack,
                     hand,
@@ -1114,6 +1134,7 @@ impl ViewedHands {
         } else if use_state.kind == Kind::Spear {
             let clip = viewed_clips::use_clip(
                 &manager.registry,
+                &self.tuning,
                 spear_pose(use_state.ticks),
                 &use_state.stack,
                 use_state.hand,
@@ -1153,6 +1174,7 @@ impl ViewedHands {
                     if bow_power(use_state.ticks) >= 0.1 {
                         clip = viewed_clips::release(
                             &manager.registry,
+                            &self.tuning,
                             "use_bow_shot",
                             &use_state.stack,
                             use_state.hand,
@@ -1163,6 +1185,7 @@ impl ViewedHands {
                     if use_state.ticks >= 10 {
                         clip = viewed_clips::use_clip(
                             &manager.registry,
+                            &self.tuning,
                             "use_trident_throw",
                             &use_state.stack,
                             use_state.hand,
@@ -1212,6 +1235,7 @@ impl ViewedHands {
             let arm = self.arm_of(hand);
             if let Some(clip) = viewed_clips::use_clip(
                 &manager.registry,
+                &self.tuning,
                 "use_crossbow_shot",
                 actual,
                 hand,

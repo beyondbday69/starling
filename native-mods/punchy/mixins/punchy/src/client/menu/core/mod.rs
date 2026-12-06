@@ -1,0 +1,30 @@
+//! Mirrors the Java package `punchy.client.menu.core`.
+
+pub mod affine2;
+pub mod cleanup;
+pub mod field_patch;
+pub mod getter_fields;
+pub mod gfx;
+pub mod glyphs;
+pub mod held_model;
+pub mod input_event;
+pub mod item_key;
+pub mod layout;
+pub mod live_hand;
+pub mod mark_painter;
+pub mod menu_host;
+pub mod menu_inspector;
+pub mod menu_state;
+pub mod metrics;
+pub mod motion;
+pub mod painter;
+pub mod pixel_art;
+pub mod qa_hooks;
+pub mod recording_gfx;
+pub mod rect;
+pub mod showcase;
+pub mod tab_icons;
+pub mod tex_key;
+pub mod theme;
+pub mod ui;
+pub mod ui_icons;

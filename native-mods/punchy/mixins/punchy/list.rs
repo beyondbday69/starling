@@ -8,7 +8,24 @@ fn punchy_listed(mods: &mut Vec<crate::game::native_hooks::NativeMod>) {
         id: ID.to_string(),
         title: format!("{NAME} {VERSION}"),
         description: DESCRIPTION.to_string(),
-        keys: Vec::new(),
+        // Stage 5: the mod's two keybinds, rebindable in Options >
+        // Mods like the sibling mods' (the host stores the player's
+        // choice; the key hook reads it through `native_mod_key`).
+        // Names/labels are Java's `key.punchy.inspect` /
+        // `key.punchy.open_config`; defaults are Java's GLFW_KEY_I
+        // and GLFW_KEY_F8.
+        keys: vec![
+            [
+                "inspect".to_string(),
+                "Inspect".to_string(),
+                "key.keyboard.i".to_string(),
+            ],
+            [
+                "open_menu".to_string(),
+                "Open Punchy Menu".to_string(),
+                "key.keyboard.f8".to_string(),
+            ],
+        ],
     });
 }
 

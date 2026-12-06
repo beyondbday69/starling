@@ -49,6 +49,8 @@ use super::state::use_item_state_machine::UseItemStateMachine;
 use super::state::wake_up_state_machine::WakeUpStateMachine;
 use super::state::walk_on_water_state_machine::WalkOnWaterStateMachine;
 use super::state::{EngineCtx, Intent, IntentAction, PlayerSnapshot};
+use crate::config::punchy_config::PunchyConfig;
+use crate::config::punchy_tuning_config::TuningData;
 use std::collections::HashMap;
 
 /// All the per-action machines, in tick order.
@@ -102,6 +104,13 @@ pub struct PunchyEngine {
     /// not driven: no hook yet supplies a viewed-player snapshot
     /// (that is the Stage 4b render entry — see STAGE4_NOTES.md).
     pub replay: ReplayHands,
+    /// Stage 5: the live config (Java's `PunchyConfig`), applied by
+    /// the glue at load and whenever the menu saves. Defaults until
+    /// then — the same values the earlier stages substituted.
+    pub config: PunchyConfig,
+    /// Stage 5: the live tuning data (Java's `PunchyTuningConfig`),
+    /// consulted by the resolver chain and the replay lookups.
+    pub tuning: TuningData,
     /// Engine wall clock in seconds (advanced by ticks and frames);
     /// feeds the inspect sound and the item manager's nanosecond
     /// clock, which Java reads from the system clock.
@@ -131,9 +140,39 @@ impl PunchyEngine {
             )),
             boat: BoatDriver::new(),
             replay: ReplayHands::new(),
+            config: PunchyConfig::default(),
+            tuning: TuningData::default(),
             wall_seconds: 0.0,
             last_main_arm: super::state::Arm::Right,
         }
+    }
+
+    /// Stage 5: apply a loaded config + tuning pair (the glue calls
+    /// this at startup and after every menu save). Every place the
+    /// earlier stages substituted a Java default now reads the real
+    /// config: the animation speed, the boat driver's enable/blacklist
+    /// flags, and — through `EngineCtx` and the replay — the tuning
+    /// data the resolver chain consults.
+    pub fn apply_config(&mut self, config: PunchyConfig, tuning: TuningData) {
+        self.manager.set_animation_speed(config.animation_speed);
+        self.boat.config_mod_enabled = config.enable_mod;
+        self.boat.config_boat_animations_disabled =
+            config.disable_boat_first_person_animations || !config.enable_mod;
+        self.replay.set_tuning(tuning.clone());
+        self.config = config;
+        self.tuning = tuning;
+    }
+
+    /// Refresh the boat driver's per-hand blacklist flags from the
+    /// live config and this tick's snapshot items (Java recomputes
+    /// them from the stacks each tick).
+    fn sync_boat_config(&mut self, snap: &PlayerSnapshot) {
+        self.boat.config_hand_blacklisted = [
+            self.config
+                .is_hand_blacklisted(&snap.main_hand.id, &snap.off_hand.id),
+            self.config
+                .is_hand_blacklisted(&snap.off_hand.id, &snap.main_hand.id),
+        ];
     }
 
     pub fn wall_seconds(&self) -> f64 {
@@ -157,6 +196,7 @@ impl PunchyEngine {
             // player (Java's driver tick runs and leaves), and the
             // third-person sync blends out against the stopped
             // first-person handler.
+            self.sync_boat_config(snap);
             self.boat.tick(snap, &mut self.manager);
             let speed = self.manager.animation_speed;
             self.third_person.tick(&self.manager.pose_handler, speed);
@@ -172,6 +212,7 @@ impl PunchyEngine {
             swim_clip: self.manager.swim_handler.current_clip_name(),
             current_time: self.manager.pose_handler.current_time(),
             animation_speed: self.manager.animation_speed,
+            tuning: Some(&self.tuning),
         };
         let m = &mut self.machines;
         let iam = &mut self.items;
@@ -230,6 +271,7 @@ impl PunchyEngine {
         // it from its own mixin; it plays the oar clips directly on
         // the swim handler, over whatever the machines put there) and
         // the third-person sync.
+        self.sync_boat_config(snap);
         self.boat.tick(snap, &mut self.manager);
         let speed = self.manager.animation_speed;
         self.third_person.tick(&self.manager.pose_handler, speed);

@@ -46,6 +46,9 @@ pub fn left_to_minecraft(
 #[derive(Default)]
 pub struct ReplayHands {
     clock: ViewedClock,
+    /// Stage 5: the tuning data from the engine's applied config,
+    /// handed to the viewed hands at build time.
+    tuning: crate::config::punchy_tuning_config::TuningData,
     hands: Option<ViewedHands>,
     takes_main: bool,
     takes_off: bool,
@@ -67,6 +70,15 @@ pub enum TakesArm {
 impl ReplayHands {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Stage 5: set the tuning data the viewed hands resolve custom
+    /// clips against (the engine calls this from `apply_config`).
+    pub fn set_tuning(&mut self, tuning: crate::config::punchy_tuning_config::TuningData) {
+        self.tuning = tuning;
+        if let Some(hands) = self.hands.as_mut() {
+            hands.tuning = self.tuning.clone();
+        }
     }
 
     pub fn hands(&self) -> Option<&ViewedHands> {
@@ -123,7 +135,9 @@ impl ReplayHands {
         }
         let mut advance = advance;
         if advance == START_OVER || self.hands.is_none() {
-            self.hands = Some(ViewedHands::new(snap, manager));
+            let mut hands = ViewedHands::new(snap, manager);
+            hands.tuning = self.tuning.clone();
+            self.hands = Some(hands);
             advance = 0;
         }
         let hands = self.hands.as_mut().expect("just built");

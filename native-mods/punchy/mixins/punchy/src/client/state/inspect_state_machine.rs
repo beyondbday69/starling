@@ -47,6 +47,7 @@ impl InspectStateMachine {
             "inspect",
             hand,
             snap.main_arm,
+            &snap.main_hand.id,
         ) else {
             return;
         };

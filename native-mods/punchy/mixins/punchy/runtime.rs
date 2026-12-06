@@ -13,6 +13,12 @@
 // kinetic weapon — read from the stack's data at the tick, the same
 // reads the game's own item-use code makes), the real main arm, and
 // the inspect key (Java's default: GLFW_KEY_I, `key.punchy.inspect`).
+// Stage 5 adds: the config + tuning load from the per-mod setting
+// store (applied to the engine through the crate's config store),
+// the Options > Mods settings rows (the fallback entry point), the
+// HUD menu overlay (draw + key/mouse drive, the Hold My Items
+// overlay pattern), and the rebindable inspect / open-menu keys
+// (declared in list.rs, read through `native_mod_key`).
 
 use crate::game::punchy::client::animation::data::mat4::Mat4 as PunchyMat4;
 use crate::game::punchy::client::render::render_pipelines_bridge::is_identity_delta;
@@ -38,6 +44,17 @@ struct GlueState {
     /// Set by the key injection for pack-defined triggerables
     /// (Stage 5's definitions write here), consumed by the snapshot.
     triggerable_pending: Option<String>,
+    /// Stage 5: the config + tuning were loaded from the setting
+    /// store (once; the settings/menu paths reload on save).
+    config_loaded: bool,
+    /// Stage 5: the menu overlay is open (drawn by the HUD hook,
+    /// driven by the key hook, like Hold My Items' overlay).
+    menu_open: bool,
+    /// Stage 5: the menu overlay's / settings page's current tab
+    /// (an index into `PAGE_TABS`) and the overlay's cursor row.
+    menu_tab: usize,
+    menu_cursor: usize,
+    settings_tab: usize,
 }
 
 static GLUE: std::sync::Mutex<GlueState> = std::sync::Mutex::new(GlueState {
@@ -46,6 +63,42 @@ static GLUE: std::sync::Mutex<GlueState> = std::sync::Mutex::new(GlueState {
     using_ticks: 0,
     fall_distance: 0.0,
 });
+
+/// Stage 5: the mod's lang table (the bundled `en_us.json`, staged
+/// in the bundle's `data/` like the animation files), parsed once.
+/// All menu/settings text resolves through it.
+fn punchy_lang() -> &'static crate::game::punchy::client::menu::api::text::MapLang {
+    static LANG: std::sync::OnceLock<
+        crate::game::punchy::client::menu::api::text::MapLang,
+    > = std::sync::OnceLock::new();
+    LANG.get_or_init(|| {
+        let bytes = crate::native_data!("punchy", "en_us.json");
+        match std::str::from_utf8(bytes) {
+            Ok(text) => {
+                crate::game::punchy::client::menu::api::text::MapLang::from_json(text)
+            }
+            Err(_) => Default::default(),
+        }
+    })
+}
+
+/// Point-in-rectangle, the sibling overlay's helper shape.
+fn punchy_point_in_rect(cx: f32, cy: f32, r: [f32; 4]) -> bool {
+    cx >= r[0] && cx <= r[0] + r[2] && cy >= r[1] && cy <= r[1] + r[3]
+}
+
+/// Stage 5: the menu overlay's layout — one fixed panel shape the
+/// draw and the mouse hit-test share (the sibling overlay's
+/// convention): origin, size and the rows' first y for a page of
+/// `row_count` rows.
+fn punchy_menu_layout(row_count: usize) -> (f32, f32, f32, f32, f32) {
+    let ox = 14.0_f32;
+    let oy = 14.0_f32;
+    let ow = 340.0_f32;
+    let rows_y = oy + 55.0;
+    let oh = 58.0 + (row_count as f32) * 15.0 + 18.0;
+    (ox, oy, ow, oh, rows_y)
+}
 
 /// Loads the bundled animation files and builds the shared engine,
 /// once. The texts come from the bundle's `data/` folder, staged as
@@ -176,6 +229,7 @@ fn punchy_main_arm(game: &crate::game::Game<'_>) -> Arm {
 impl<'a> crate::game::Game<'a> {
     /// native_tick: build the snapshot and tick the engine.
     pub(crate) fn punchy_tick(&mut self) {
+        self.punchy_load_config();
         punchy_ensure_engine();
         let snapshot = self.punchy_snapshot();
         crate::game::punchy::engine_tick(&snapshot);
@@ -310,24 +364,385 @@ impl<'a> crate::game::Game<'a> {
         shake.offset[2] += pose.camera.offset.z;
     }
 
-    /// native_key (Stage 3): the inspect key. Java binds
-    /// `key.punchy.inspect` to GLFW_KEY_I (73) by default and
-    /// records a press at tick end when no screen is open; the
-    /// host has no per-mod keybind registration at this hook, so
-    /// the glue matches the default key's bare name (`i`) and the
-    /// snapshot consumes the pending edge next tick. Pack-defined
-    /// triggerables (Stage 5) resolve through the same pending
-    /// slot.
+    /// native_key: the inspect key, the menu key and — while the
+    /// menu overlay is open — the overlay's keys and mouse clicks
+    /// (mouse buttons reach this hook by name through the host's
+    /// mouse forwarding, the path Hold My Items' overlay uses).
+    ///
+    /// Stage 5: the inspect and menu keys are real per-mod
+    /// keybinds. They are declared in the mod's `NativeMod` entry
+    /// (see list.rs), the player rebinds them in Options > Mods,
+    /// and this hook reads the chosen key through `native_mod_key`
+    /// — Java's defaults are GLFW_KEY_I (`key.punchy.inspect`) and
+    /// GLFW_KEY_F8 (`key.punchy.open_config`). Pack-defined
+    /// triggerables still resolve through the snapshot's pending
+    /// slot: the host's keybind table is declared statically, so a
+    /// pack's triggerable cannot register a new binding at
+    /// runtime (see STAGE5_NOTES.md).
     pub(crate) fn punchy_key(&mut self, key: &str, pressed: bool) {
+        use crate::game::punchy::ID;
+        let lower = key.to_ascii_lowercase();
+        let short = lower
+            .strip_prefix("key.keyboard.")
+            .unwrap_or(&lower)
+            .to_string();
+        let bound = |name: &str, default: &str| {
+            let full = self.native_mod_key(ID, name, default);
+            let full = full.to_ascii_lowercase();
+            full.strip_prefix("key.keyboard.")
+                .unwrap_or(&full)
+                .to_string()
+        };
+        // The menu overlay consumes keys while it is open.
+        if self.punchy_menu_open() {
+            if pressed {
+                self.punchy_menu_key(&short);
+            }
+            return;
+        }
         if !pressed || !self.native_playing() {
             return;
         }
-        let lower = key.to_ascii_lowercase();
-        let short = lower.strip_prefix("key.keyboard.").unwrap_or(&lower);
-        if short == "i"
+        if short == bound("open_menu", "key.keyboard.f8") {
+            self.punchy_menu_set_open(true);
+            return;
+        }
+        if short == bound("inspect", "key.keyboard.i")
             && let Ok(mut glue) = GLUE.lock()
         {
             glue.inspect_pending = true;
+        }
+    }
+
+    /// Stage 5: load the config + tuning from the per-mod setting
+    /// store, once. The config is the player's saved
+    /// `punchy_config.json` (Java's defaults when absent); the
+    /// tuning is the saved `punchy_tuning.json`, else the bundle's
+    /// shipped template (Java's bundled defaults). The pair is
+    /// applied to the engine through the crate's config store.
+    pub(crate) fn punchy_load_config(&mut self) {
+        use crate::game::punchy::config::punchy_config::{
+            FILE_NAME as CONFIG_FILE, PunchyConfig,
+        };
+        use crate::game::punchy::config::punchy_tuning_config::{
+            FILE_NAME as TUNING_FILE, TuningData,
+        };
+        use crate::game::punchy::ID;
+        let already = GLUE.lock().map(|g| g.config_loaded).unwrap_or(false);
+        if already {
+            return;
+        }
+        let config = match self.native_setting(ID, CONFIG_FILE) {
+            Some(text) => PunchyConfig::from_json(&text),
+            None => PunchyConfig::default(),
+        };
+        let tuning = match self.native_setting(ID, TUNING_FILE) {
+            Some(text) => TuningData::from_json(&text),
+            None => {
+                let template = crate::native_data!("punchy", "tuning_template.json");
+                match std::str::from_utf8(template) {
+                    Ok(text) => TuningData::from_json(text),
+                    Err(_) => TuningData::default(),
+                }
+            }
+        };
+        crate::game::punchy::set_config(config, tuning);
+        if let Ok(mut glue) = GLUE.lock() {
+            glue.config_loaded = true;
+        }
+    }
+
+    /// Stage 5: persist a config the settings page or the menu
+    /// changed, and re-apply it to the engine.
+    fn punchy_save_config(
+        &mut self,
+        config: crate::game::punchy::config::punchy_config::PunchyConfig,
+    ) {
+        use crate::game::punchy::config::punchy_config::FILE_NAME as CONFIG_FILE;
+        use crate::game::punchy::ID;
+        self.native_set_setting(ID, CONFIG_FILE, &config.to_json());
+        crate::game::punchy::set_config_only(config);
+    }
+
+    /// native_settings: the Options > Mods > Punchy buttons — the
+    /// fallback entry point (Java's LegacyConfigScreen role): an
+    /// Open-Menu row, the five tab rows and the current tab's
+    /// setting rows, all labelled from the mod's lang file.
+    pub(crate) fn punchy_settings(&mut self) -> Vec<String> {
+        use crate::game::punchy::client::config::legacy_config_screen::{
+            PAGE_TABS, settings_labels,
+        };
+        self.punchy_load_config();
+        let tab_index = GLUE.lock().map(|g| g.settings_tab).unwrap_or(0);
+        let tab = PAGE_TABS[tab_index.min(PAGE_TABS.len() - 1)];
+        settings_labels(
+            punchy_lang(),
+            &crate::game::punchy::current_config(),
+            tab,
+        )
+    }
+
+    /// native_settings_click: a click on the settings page.
+    pub(crate) fn punchy_settings_click(&mut self, button: usize) {
+        use crate::game::punchy::client::config::legacy_config_screen::{
+            PAGE_TABS, SettingsEffect, settings_click,
+        };
+        self.punchy_load_config();
+        let tab_index = GLUE.lock().map(|g| g.settings_tab).unwrap_or(0);
+        let tab = PAGE_TABS[tab_index.min(PAGE_TABS.len() - 1)];
+        match settings_click(&crate::game::punchy::current_config(), tab, button) {
+            SettingsEffect::OpenMenu => self.punchy_menu_set_open(true),
+            SettingsEffect::SwitchTab(tab) => {
+                if let Some(index) = PAGE_TABS.iter().position(|t| *t == tab)
+                    && let Ok(mut glue) = GLUE.lock()
+                {
+                    glue.settings_tab = index;
+                }
+            }
+            SettingsEffect::Save(config) => self.punchy_save_config(config),
+            SettingsEffect::None => {}
+        }
+    }
+
+    /// Whether the menu overlay is open.
+    pub(crate) fn punchy_menu_open(&self) -> bool {
+        GLUE.lock().map(|g| g.menu_open).unwrap_or(false)
+    }
+
+    /// Open/close the menu overlay, releasing or capturing the
+    /// pointer like Hold My Items' overlay does.
+    fn punchy_menu_set_open(&mut self, open: bool) {
+        if let Ok(mut glue) = GLUE.lock() {
+            glue.menu_open = open;
+            if open {
+                glue.menu_cursor = 0;
+            }
+        }
+        if self.screen == Screen::Playing {
+            if open {
+                self.capture(false);
+            } else if self.focused && !self.pause {
+                self.capture(true);
+            }
+        }
+    }
+
+    /// The menu overlay's current tab + rows (the settings table's
+    /// rows for the tab, pinned row leading on General).
+    fn punchy_menu_rows(
+        &self,
+    ) -> (
+        crate::game::punchy::client::menu::punchy::setting::Tab,
+        Vec<crate::game::punchy::client::menu::punchy::setting::Setting>,
+    ) {
+        use crate::game::punchy::client::config::legacy_config_screen::{
+            PAGE_TABS, fallback_rows,
+        };
+        let tab_index = GLUE.lock().map(|g| g.menu_tab).unwrap_or(0);
+        let tab = PAGE_TABS[tab_index.min(PAGE_TABS.len() - 1)];
+        (tab, fallback_rows(tab))
+    }
+
+    /// One key press while the menu overlay is open: escape closes,
+    /// tab cycles pages, arrows move/adjust, enter activates, and a
+    /// left mouse press hit-tests the drawn panel (mouse buttons
+    /// arrive here by name through the host's forwarding).
+    fn punchy_menu_key(&mut self, short: &str) {
+        use crate::game::punchy::client::config::legacy_config_screen::{
+            PAGE_TABS, overlay_activate,
+        };
+        if short == "key.mouse.left" {
+            self.punchy_menu_mouse();
+            return;
+        }
+        let (_, rows) = self.punchy_menu_rows();
+        let row_count = rows.len().max(1);
+        let mut save: Option<crate::game::punchy::config::punchy_config::PunchyConfig> = None;
+        let mut close = false;
+        if let Ok(mut glue) = GLUE.lock() {
+            match short {
+                "escape" => close = true,
+                "tab" => {
+                    glue.menu_tab = (glue.menu_tab + 1) % PAGE_TABS.len();
+                    glue.menu_cursor = 0;
+                }
+                "up" | "w" => {
+                    glue.menu_cursor = (glue.menu_cursor + row_count - 1) % row_count;
+                }
+                "down" | "s" => {
+                    glue.menu_cursor = (glue.menu_cursor + 1) % row_count;
+                }
+                "left" | "a" | "right" | "d" | "enter" | "keypad.enter" | "space" => {
+                    let dir = if matches!(short, "left" | "a") { -1 } else { 1 };
+                    if let Some(setting) = rows.get(glue.menu_cursor) {
+                        let mut config = crate::game::punchy::current_config();
+                        if overlay_activate(&mut config, setting, dir) {
+                            save = Some(config);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(config) = save {
+            self.punchy_save_config(config);
+        }
+        if close {
+            self.punchy_menu_set_open(false);
+        }
+    }
+
+    /// A left click while the menu overlay is open: hit-test the
+    /// close box, the tab strip and the rows against the same
+    /// layout `punchy_menu_draw` paints.
+    fn punchy_menu_mouse(&mut self) {
+        use crate::game::punchy::client::config::legacy_config_screen::{
+            PAGE_TABS, overlay_activate,
+        };
+        let (ox, oy, ow, _oh, rows_y) = punchy_menu_layout(self.punchy_menu_rows().1.len());
+        let [cx, cy] = self.cursor();
+        if !punchy_point_in_rect(cx, cy, [ox, oy, ow, _oh]) {
+            return;
+        }
+        let close_rect = [ox + ow - 22.0, oy + 3.0, 16.0, 13.0];
+        if punchy_point_in_rect(cx, cy, close_rect) {
+            self.punchy_menu_set_open(false);
+            return;
+        }
+        let tab_y = oy + 33.0;
+        for index in 0..PAGE_TABS.len() {
+            let tr = [ox + 6.0 + (index as f32) * 66.0, tab_y, 63.0, 14.0];
+            if punchy_point_in_rect(cx, cy, tr) {
+                if let Ok(mut glue) = GLUE.lock() {
+                    glue.menu_tab = index;
+                    glue.menu_cursor = 0;
+                }
+                return;
+            }
+        }
+        let (_, rows) = self.punchy_menu_rows();
+        for (index, setting) in rows.iter().enumerate() {
+            let rr = [ox + 6.0, rows_y + (index as f32) * 15.0, ow - 12.0, 14.0];
+            if punchy_point_in_rect(cx, cy, rr) {
+                // The row's left third steps a slider down (the
+                // sibling overlay's convention); anything else
+                // steps up / toggles.
+                let dir = if cx < ox + ow / 3.0 { -1 } else { 1 };
+                if let Ok(mut glue) = GLUE.lock() {
+                    glue.menu_cursor = index;
+                }
+                let mut config = crate::game::punchy::current_config();
+                if overlay_activate(&mut config, setting, dir) {
+                    self.punchy_save_config(config);
+                }
+                return;
+            }
+        }
+    }
+
+    /// native_hud: draw the menu overlay while it is open — the
+    /// panel, tab strip and rows of the current page, painted with
+    /// the host's HUD batch helpers (the facilities Hold My Items'
+    /// overlay uses). Text resolves through the mod's lang file;
+    /// the host's HUD text draws with its default font (the menu's
+    /// bitmap font providers have no per-draw selection at this
+    /// hook — see STAGE5_NOTES.md).
+    pub(crate) fn punchy_menu_draw(&mut self, batch: &mut horizon_client::hud::HudBatch) {
+        use crate::game::punchy::client::config::legacy_config_screen::{
+            PAGE_TABS, row_label, tab_label,
+        };
+        if !self.punchy_menu_open() {
+            return;
+        }
+        self.punchy_load_config();
+        let lang = punchy_lang();
+        let config = crate::game::punchy::current_config();
+        let (tab, rows) = self.punchy_menu_rows();
+        let cursor = GLUE.lock().map(|g| g.menu_cursor).unwrap_or(0);
+        let (ox, oy, ow, oh, rows_y) = punchy_menu_layout(rows.len());
+        let [cx, cy] = self.cursor();
+
+        let bg = 0xBB101014;
+        let header_bg = 0xCC181820;
+        let border = 0xFF8892A4;
+        let accent = 0xFFF2B01E;
+        let text_col = 0xFFFFFFFF;
+        let muted = 0xFFB8C0CE;
+
+        self.native_fill(batch, [ox, oy, ow, oh], bg);
+        self.native_fill(batch, [ox, oy, ow, 18.0], header_bg);
+        self.native_fill(batch, [ox, oy, ow, 1.0], border);
+        self.native_fill(batch, [ox, oy + oh - 1.0, ow, 1.0], border);
+        self.native_fill(batch, [ox, oy, 1.0, oh], border);
+        self.native_fill(batch, [ox + ow - 1.0, oy, 1.0, oh], border);
+
+        let title = crate::game::punchy::client::menu::api::text::Text::t(
+            "punchy.menu.row.help.about",
+            "Punchy",
+        );
+        self.native_text(
+            batch,
+            &lang.resolve(&title),
+            [ox + 8.0, oy + 5.0],
+            accent,
+            true,
+        );
+        let close_rect = [ox + ow - 22.0, oy + 3.0, 16.0, 13.0];
+        let close_hover = punchy_point_in_rect(cx, cy, close_rect);
+        self.native_fill(
+            batch,
+            close_rect,
+            if close_hover { 0xFFAA2E28 } else { 0xFF4A2024 },
+        );
+        self.native_text(
+            batch,
+            "X",
+            [close_rect[0] + 5.0, close_rect[1] + 3.0],
+            text_col,
+            true,
+        );
+
+        // The tab strip.
+        let tab_y = oy + 33.0;
+        for (index, t) in PAGE_TABS.iter().enumerate() {
+            let tr = [ox + 6.0 + (index as f32) * 66.0, tab_y, 63.0, 14.0];
+            let active = *t == tab;
+            let hover = punchy_point_in_rect(cx, cy, tr);
+            self.native_fill(
+                batch,
+                tr,
+                if active {
+                    0xFF3A3F4A
+                } else if hover {
+                    0xFF2A2E36
+                } else {
+                    0xFF1C1F26
+                },
+            );
+            self.native_text(
+                batch,
+                &tab_label(lang, *t),
+                [tr[0] + 4.0, tr[1] + 3.0],
+                if active { accent } else { muted },
+                true,
+            );
+        }
+
+        // The rows: the cursor row is highlighted; a row's value is
+        // part of its label (the settings-row format).
+        for (index, setting) in rows.iter().enumerate() {
+            let ry = rows_y + (index as f32) * 15.0;
+            let rr = [ox + 6.0, ry, ow - 12.0, 14.0];
+            if index == cursor || punchy_point_in_rect(cx, cy, rr) {
+                self.native_fill(batch, rr, 0x33FFFFFF);
+            }
+            self.native_text(
+                batch,
+                &row_label(lang, &config, setting),
+                [ox + 10.0, ry + 3.0],
+                text_col,
+                true,
+            );
         }
     }
 

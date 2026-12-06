@@ -44,6 +44,7 @@ impl TriggerableStateMachine {
             &type_key,
             hand,
             snap.main_arm,
+            &snap.main_hand.id,
         ) else {
             return;
         };

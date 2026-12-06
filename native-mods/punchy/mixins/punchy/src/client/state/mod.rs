@@ -231,6 +231,10 @@ pub struct EngineCtx<'a> {
     pub current_time: f32,
     /// The manager's `ANIMATION_SPEED` setting.
     pub animation_speed: f32,
+    /// Stage 5: the live tuning data, for the resolver's custom-entry
+    /// step (Java reads the tuning config the same way). `None` in
+    /// tests that drive machines without an engine.
+    pub tuning: Option<&'a crate::config::punchy_tuning_config::TuningData>,
 }
 
 impl EngineCtx<'_> {

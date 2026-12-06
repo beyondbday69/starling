@@ -13,6 +13,7 @@
 //! hand/camera hooks.
 
 pub mod client;
+pub mod config;
 
 use client::animation::data::animation_clip::AnimationClip;
 use std::collections::HashMap;
@@ -74,10 +75,14 @@ pub fn ensure_engine(first_person_json: &str, third_person_json: &str) {
     ENGINE.with(|engine| {
         if engine.borrow().is_none() {
             let builtin = parse_builtin(first_person_json, third_person_json);
-            *engine.borrow_mut() = Some(client::engine::PunchyEngine::with_animations(
+            let mut built = client::engine::PunchyEngine::with_animations(
                 builtin.first_person,
                 builtin.third_person,
-            ));
+            );
+            // Stage 5: a config loaded before the engine existed
+            // applies now.
+            built.apply_config(current_config(), current_tuning());
+            *engine.borrow_mut() = Some(built);
         }
     });
 }
@@ -111,6 +116,51 @@ pub fn engine_frame(
 /// The engine's one-line debug state, for the debug chat command.
 pub fn engine_debug_state() -> Option<String> {
     ENGINE.with(|engine| engine.borrow().as_ref().map(|engine| engine.debug_state()))
+}
+
+// Stage 5: the live config + tuning pair. The glue loads them at
+// startup (the config from the per-mod setting store, the tuning
+// from the bundled template / the mod's data dir), the settings and
+// menu glue reads and writes them here, and every change is applied
+// to the shared engine so the resolver chain, the boat driver and
+// the replay read the real values.
+thread_local! {
+    static CONFIG: std::cell::RefCell<config::punchy_config::PunchyConfig> =
+        std::cell::RefCell::new(config::punchy_config::PunchyConfig::default());
+    static TUNING: std::cell::RefCell<config::punchy_tuning_config::TuningData> =
+        std::cell::RefCell::new(config::punchy_tuning_config::TuningData::default());
+}
+
+/// The live config (Java's defaults until the glue loads one).
+pub fn current_config() -> config::punchy_config::PunchyConfig {
+    CONFIG.with(|config| config.borrow().clone())
+}
+
+/// The live tuning data (empty until the glue loads it).
+pub fn current_tuning() -> config::punchy_tuning_config::TuningData {
+    TUNING.with(|tuning| tuning.borrow().clone())
+}
+
+/// Store a new config + tuning pair and apply it to the shared
+/// engine (built or not — `ensure_engine` applies the stored pair
+/// when it builds the engine after this call).
+pub fn set_config(
+    config: config::punchy_config::PunchyConfig,
+    tuning: config::punchy_tuning_config::TuningData,
+) {
+    CONFIG.with(|stored| *stored.borrow_mut() = config.clone());
+    TUNING.with(|stored| *stored.borrow_mut() = tuning.clone());
+    ENGINE.with(|engine| {
+        if let Some(engine) = engine.borrow_mut().as_mut() {
+            engine.apply_config(config, tuning);
+        }
+    });
+}
+
+/// Store a new config, keeping the current tuning data.
+pub fn set_config_only(config: config::punchy_config::PunchyConfig) {
+    let tuning = current_tuning();
+    set_config(config, tuning);
 }
 
 // Stage 3: the player geometry the arm posing composes against, and
