@@ -1,0 +1,43 @@
+{
+  "items": [
+    "minecraft:white_candle"
+  ],
+  "geo": "punchycake:punchy/model_parts_items/geo/punchy_birthday_candle.geo.json",
+  "texture": "punchycake:item/punchy_birthday_cake",
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    }
+  }
+}

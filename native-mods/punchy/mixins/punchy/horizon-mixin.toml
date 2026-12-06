@@ -1,0 +1,26 @@
+[mod]
+id = "punchy"
+version = "3.2b"
+priority = 100
+
+[compatibility]
+horizon_revision = "c9d474dd9116e84c243f8992d75c11314df56f06"
+
+# The ported module tree (src/ mirrors the Java packages of Punchy 3.2b).
+[[module]]
+id = "runtime"
+file = "crates/horizon-client/src/game.rs"
+name = "punchy"
+source = "src/lib.rs"
+
+# Stage 1: registration only, so the mod appears in Options > Mods and loads its
+# bundled animation files once at startup. The other hook files (settings, click,
+# key, frame, tick, hand, camera) land with their stages; see STAGE1_NOTES.md.
+[[injection]]
+id = "list"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_mods"
+helper = "list.rs"
+bindings = [
+  { name = "mods", ty = "&mut Vec<crate::game::native_hooks::NativeMod>", value = "&mut *mods" },
+]

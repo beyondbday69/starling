@@ -1,0 +1,135 @@
+{
+  "animationssounds/load_bow": {
+    "sounds": [
+      "punchy:animationssounds/load_bow"
+    ]
+  },
+  "animationssounds/pancada_chaves": {
+    "sounds": [
+      "punchy:animationssounds/pancada_chaves"
+    ]
+  },
+  "animationssounds/firstspinv2": {
+    "sounds": [
+      "punchy:animationssounds/firstspinv2"
+    ]
+  },
+  "animationssounds/lastspinv2": {
+    "sounds": [
+      "punchy:animationssounds/lastspinv2"
+    ]
+  },
+  "animationssounds/move3": {
+    "sounds": [
+      "punchy:animationssounds/move3"
+    ]
+  },
+  "animationssounds/spin2": {
+    "sounds": [
+      "punchy:animationssounds/spin2"
+    ]
+  },
+  "animationssounds/sword-attack2": {
+    "sounds": [
+      "punchy:animationssounds/sword-attack2"
+    ]
+  },
+  "animationssounds/diamond": {
+    "sounds": [
+      "punchy:animationssounds/diamond"
+    ]
+  },
+  "animationssounds/hitrockv2": {
+    "sounds": [
+      "punchy:animationssounds/hitrockv2"
+    ]
+  },
+  "animationssounds/move1": {
+    "sounds": [
+      "punchy:animationssounds/move1"
+    ]
+  },
+  "animationssounds/move2": {
+    "sounds": [
+      "punchy:animationssounds/move2"
+    ]
+  },
+  "animationssounds/move32": {
+    "sounds": [
+      "punchy:animationssounds/move3"
+    ]
+  },
+  "animationssounds/move4": {
+    "sounds": [
+      "punchy:animationssounds/move4"
+    ]
+  },
+  "animationssounds/punchy_cake_candle": {
+    "sounds": [
+      {
+        "name": "minecraft:block.candle.place",
+        "type": "event"
+      }
+    ]
+  },
+  "animationssounds/punchy_cake_ignite": {
+    "sounds": [
+      {
+        "name": "minecraft:item.flintandsteel.use",
+        "type": "event"
+      }
+    ]
+  },
+  "animationssounds/punchy_cake_blow": {
+    "sounds": [
+      {
+        "name": "minecraft:block.candle.extinguish",
+        "type": "event"
+      }
+    ]
+  },
+  "animationssounds/punchy_cake_cheer": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.player.levelup",
+        "type": "event",
+        "volume": 0.6
+      }
+    ]
+  },
+  "animationssounds/punchy_gift_drop": {
+    "sounds": [
+      {
+        "name": "punchy:animationssounds/punchy_gift_drop"
+      }
+    ]
+  },
+  "animationssounds/punchy_gift_hop": {
+    "sounds": [
+      {
+        "name": "punchy:animationssounds/punchy_gift_hop"
+      }
+    ]
+  },
+  "animationssounds/punchy_gift_lid": {
+    "sounds": [
+      {
+        "name": "punchy:animationssounds/punchy_gift_lid"
+      }
+    ]
+  },
+  "animationssounds/punchy_gift_note": {
+    "sounds": [
+      {
+        "name": "punchy:animationssounds/punchy_gift_note"
+      }
+    ]
+  },
+  "animationssounds/punchy_gift_reveal": {
+    "sounds": [
+      {
+        "name": "punchy:animationssounds/punchy_gift_reveal"
+      }
+    ]
+  }
+}

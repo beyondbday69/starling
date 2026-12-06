@@ -1,0 +1,246 @@
+{
+  "items": [
+    "minecraft:cake"
+  ],
+  "geo": "punchycake:punchy/model_parts_items/geo/punchy_birthday_cake.geo.json",
+  "texture": "punchycake:item/punchy_birthday_cake",
+  "animations": [
+    "punchycake:punchy/model_parts_items/animations/punchy_cake_item.animation.json"
+  ],
+  "modelPartsAnimation": [
+    {
+      "type": "idle",
+      "animation": "punchy_cake_item_idle"
+    },
+    {
+      "type": "hand_in",
+      "animation": "punchy_cake_item_hand_in"
+    },
+    {
+      "type": "hand_out",
+      "animation": "punchy_cake_item_hand_out"
+    },
+    {
+      "type": "useItem",
+      "animation": "punchy_cake_item_place"
+    },
+    {
+      "type": "inspect",
+      "animation": "punchy_cake_item_inspect"
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    }
+  },
+  "bone_emission": {
+    "flame_1": 100,
+    "wick_lit_1": 15,
+    "flame_2": 100,
+    "wick_lit_2": 15,
+    "flame_3": 100,
+    "wick_lit_3": 15
+  },
+  "particles": [
+    {
+      "type": "minecraft:small_flame",
+      "count": 5,
+      "life": 0.45,
+      "size": 0.05,
+      "spread": [
+        0.03,
+        0.02,
+        0.03
+      ],
+      "velocity": [
+        0,
+        0.015,
+        0
+      ],
+      "fullbright": true,
+      "bone": "wick_1",
+      "on_animation": "punchy_cake_item_hand_in@3.77"
+    },
+    {
+      "type": "minecraft:small_flame",
+      "count": 5,
+      "life": 0.45,
+      "size": 0.05,
+      "spread": [
+        0.03,
+        0.02,
+        0.03
+      ],
+      "velocity": [
+        0,
+        0.015,
+        0
+      ],
+      "fullbright": true,
+      "bone": "wick_3",
+      "on_animation": "punchy_cake_item_hand_in@4.34"
+    },
+    {
+      "type": "minecraft:small_flame",
+      "count": 5,
+      "life": 0.45,
+      "size": 0.05,
+      "spread": [
+        0.03,
+        0.02,
+        0.03
+      ],
+      "velocity": [
+        0,
+        0.015,
+        0
+      ],
+      "fullbright": true,
+      "bone": "wick_2",
+      "on_animation": "punchy_cake_item_hand_in@6.72"
+    },
+    {
+      "type": "minecraft:smoke",
+      "count": 4,
+      "life": 1.0,
+      "size": 0.07,
+      "spread": [
+        0.01,
+        0.01,
+        0.01
+      ],
+      "velocity": [
+        0,
+        0.025,
+        0
+      ],
+      "bone": "wick_1",
+      "on_animation": "punchy_cake_item_inspect@0.89"
+    },
+    {
+      "type": "minecraft:small_flame",
+      "count": 5,
+      "life": 0.45,
+      "size": 0.05,
+      "spread": [
+        0.03,
+        0.02,
+        0.03
+      ],
+      "velocity": [
+        0,
+        0.015,
+        0
+      ],
+      "fullbright": true,
+      "bone": "wick_1",
+      "on_animation": "punchy_cake_item_inspect@2.45"
+    },
+    {
+      "type": "minecraft:smoke",
+      "count": 4,
+      "life": 1.0,
+      "size": 0.07,
+      "spread": [
+        0.01,
+        0.01,
+        0.01
+      ],
+      "velocity": [
+        0,
+        0.025,
+        0
+      ],
+      "bone": "wick_2",
+      "on_animation": "punchy_cake_item_inspect@0.92"
+    },
+    {
+      "type": "minecraft:small_flame",
+      "count": 5,
+      "life": 0.45,
+      "size": 0.05,
+      "spread": [
+        0.03,
+        0.02,
+        0.03
+      ],
+      "velocity": [
+        0,
+        0.015,
+        0
+      ],
+      "fullbright": true,
+      "bone": "wick_2",
+      "on_animation": "punchy_cake_item_inspect@2.33"
+    },
+    {
+      "type": "minecraft:smoke",
+      "count": 4,
+      "life": 1.0,
+      "size": 0.07,
+      "spread": [
+        0.01,
+        0.01,
+        0.01
+      ],
+      "velocity": [
+        0,
+        0.025,
+        0
+      ],
+      "bone": "wick_3",
+      "on_animation": "punchy_cake_item_inspect@0.95"
+    },
+    {
+      "type": "minecraft:small_flame",
+      "count": 5,
+      "life": 0.45,
+      "size": 0.05,
+      "spread": [
+        0.03,
+        0.02,
+        0.03
+      ],
+      "velocity": [
+        0,
+        0.015,
+        0
+      ],
+      "fullbright": true,
+      "bone": "wick_3",
+      "on_animation": "punchy_cake_item_inspect@2.57"
+    }
+  ]
+}

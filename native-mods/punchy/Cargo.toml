@@ -1,0 +1,20 @@
+[package]
+name = "horizon-mod-punchy"
+version = "3.2.0"
+edition = "2024"
+license = "LicenseRef-All-Rights-Reserved"
+publish = false
+description = "Punchy 3.2b for Horizon, a native mod: first-person animations (hand, item and tool posing, third-person set, config menu). Ported stage by stage from the Fabric mod; see STAGE1_NOTES.md."
+
+# The mod's logic and its tests: the same module tree the bundle adds to the game.
+[lib]
+path = "mixins/punchy/src/lib.rs"
+
+# Standalone workspace: the logic has no engine dependency, so its tests run without a
+# Horizon build. serde_json and log are already dependencies of horizon-client, which
+# the injected module uses.
+[workspace]
+
+[dependencies]
+serde_json = "1.0.151"
+log = "0.4"

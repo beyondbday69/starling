@@ -1,0 +1,106 @@
+{
+  "itemSpecific": {
+    "minecraft:cake": {
+      "kind": "BLOCK",
+      "armKind": "BLOCK",
+      "transforms": {
+        "right": {
+          "scale": 1.0,
+          "offX": 0.0,
+          "offY": 0.0,
+          "offZ": 0.0,
+          "rotX": 0.0,
+          "rotY": 0.0,
+          "rotZ": 0.0,
+          "pivotX": 0.0,
+          "pivotY": 0.0,
+          "pivotZ": 0.0
+        },
+        "left": {
+          "scale": 1.0,
+          "offX": -0.0,
+          "offY": 0.0,
+          "offZ": 0.0,
+          "rotX": 0.0,
+          "rotY": -0.0,
+          "rotZ": -0.0,
+          "pivotX": 0.0,
+          "pivotY": 0.0,
+          "pivotZ": 0.0
+        }
+      },
+      "customAnimation": [
+        {
+          "type": "hand_in",
+          "var_1": "hand_in_punchy_cake"
+        },
+        {
+          "type": "hand_out",
+          "var_1": "hand_out_punchy_cake"
+        },
+        {
+          "type": "hand_out",
+          "key": "placed",
+          "var_1": "hand_out_punchy_cake_placed",
+          "block_detection": {
+            "block": "minecraft:cake",
+            "radius": 3
+          }
+        },
+        {
+          "type": "inspect",
+          "name": "punchy_cake_inspect"
+        },
+        {
+          "type": "interaction",
+          "animation": "punchy_cake_place"
+        }
+      ]
+    },
+    "minecraft:barrel|birthday": {
+      "kind": "BLOCK",
+      "armKind": "BLOCK",
+      "transforms": {
+        "right": {
+          "scale": 1.0,
+          "offX": 0.0,
+          "offY": 0.0,
+          "offZ": 0.0,
+          "rotX": 0.0,
+          "rotY": 0.0,
+          "rotZ": 0.0,
+          "pivotX": 0.0,
+          "pivotY": 0.0,
+          "pivotZ": 0.0
+        },
+        "left": {
+          "scale": 1.0,
+          "offX": -0.0,
+          "offY": 0.0,
+          "offZ": 0.0,
+          "rotX": 0.0,
+          "rotY": -0.0,
+          "rotZ": -0.0,
+          "pivotX": 0.0,
+          "pivotY": 0.0,
+          "pivotZ": 0.0
+        }
+      },
+      "customAnimation": [
+        {
+          "type": "hand_in",
+          "var_1": "hand_in_punchy_gift"
+        },
+        {
+          "type": "hand_out",
+          "var_1": "hand_out_punchy_gift"
+        },
+        {
+          "type": "inspect",
+          "name": "punchy_gift_inspect"
+        }
+      ],
+      "renamed": "Birthday"
+    }
+  }
+}

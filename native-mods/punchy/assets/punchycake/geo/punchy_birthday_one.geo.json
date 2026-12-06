@@ -1,0 +1,321 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.punchy_birthday_one",
+        "texture_width": 64,
+        "texture_height": 64,
+        "visible_bounds_width": 1,
+        "visible_bounds_height": 1,
+        "visible_bounds_offset": [
+          0,
+          0.25,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "candle_root",
+          "pivot": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "candle",
+          "parent": "candle_root",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -3.0,
+                -11,
+                -1.0
+              ],
+              "size": [
+                6.0,
+                2,
+                2.0
+              ],
+              "uv": {
+                "south": {
+                  "uv": [
+                    12,
+                    28
+                  ],
+                  "uv_size": [
+                    -6,
+                    2
+                  ]
+                },
+                "east": {
+                  "uv": [
+                    32,
+                    2
+                  ],
+                  "uv_size": [
+                    -2,
+                    2
+                  ]
+                },
+                "north": {
+                  "uv": [
+                    34,
+                    7
+                  ],
+                  "uv_size": [
+                    -6,
+                    2
+                  ]
+                },
+                "west": {
+                  "uv": [
+                    32,
+                    4
+                  ],
+                  "uv_size": [
+                    -2,
+                    2
+                  ]
+                },
+                "up": {
+                  "uv": [
+                    34,
+                    9
+                  ],
+                  "uv_size": [
+                    -6,
+                    2
+                  ]
+                }
+              }
+            },
+            {
+              "origin": [
+                -1.0,
+                -9,
+                -1.0
+              ],
+              "size": [
+                2.0,
+                7,
+                2.0
+              ],
+              "uv": {
+                "south": {
+                  "uv": [
+                    2,
+                    28
+                  ],
+                  "uv_size": [
+                    -2,
+                    7
+                  ]
+                },
+                "east": {
+                  "uv": [
+                    30,
+                    0
+                  ],
+                  "uv_size": [
+                    -2,
+                    7
+                  ]
+                },
+                "north": {
+                  "uv": [
+                    4,
+                    28
+                  ],
+                  "uv_size": [
+                    -2,
+                    7
+                  ]
+                },
+                "west": {
+                  "uv": [
+                    6,
+                    28
+                  ],
+                  "uv_size": [
+                    -2,
+                    7
+                  ]
+                },
+                "up": {
+                  "uv": [
+                    8,
+                    30
+                  ],
+                  "uv_size": [
+                    -2,
+                    2
+                  ]
+                }
+              }
+            },
+            {
+              "origin": [
+                -3.0,
+                -5,
+                -1.0
+              ],
+              "size": [
+                2.0,
+                2,
+                2.0
+              ],
+              "uv": {
+                "south": {
+                  "uv": [
+                    8,
+                    30
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "east": {
+                  "uv": [
+                    30,
+                    18
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "north": {
+                  "uv": [
+                    10,
+                    30
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "up": {
+                  "uv": [
+                    30,
+                    20
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "down": {
+                  "uv": [
+                    30,
+                    22
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "wick",
+          "parent": "candle",
+          "pivot": [
+            0,
+            -2,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -0.5,
+                -2,
+                0.0
+              ],
+              "size": [
+                1.0,
+                1,
+                0.0
+              ],
+              "uv": {
+                "south": {
+                  "uv": [
+                    25,
+                    31
+                  ],
+                  "uv_size": [
+                    -1,
+                    1
+                  ]
+                },
+                "north": {
+                  "uv": [
+                    26,
+                    31
+                  ],
+                  "uv_size": [
+                    -1,
+                    1
+                  ]
+                }
+              }
+            },
+            {
+              "origin": [
+                -0.5,
+                -2,
+                0.0
+              ],
+              "size": [
+                1.0,
+                1,
+                0.0
+              ],
+              "pivot": [
+                -0.0,
+                -1.5,
+                0.0
+              ],
+              "rotation": [
+                0,
+                90,
+                0
+              ],
+              "uv": {
+                "south": {
+                  "uv": [
+                    26,
+                    31
+                  ],
+                  "uv_size": [
+                    1,
+                    1
+                  ]
+                },
+                "north": {
+                  "uv": [
+                    27,
+                    31
+                  ],
+                  "uv_size": [
+                    1,
+                    1
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

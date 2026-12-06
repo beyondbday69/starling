@@ -1,0 +1,94 @@
+{
+  "items": [
+    "minecraft:barrel"
+  ],
+  "customName": "Birthday",
+  "geo": "punchycake:punchy/model_parts_items/geo/punchy_gift.geo.json",
+  "texture": "punchycake:item/punchy_gift",
+  "animations": [
+    "punchycake:punchy/model_parts_items/animations/punchy_gift_item.animation.json"
+  ],
+  "modelPartsAnimation": [
+    {
+      "type": "idle",
+      "animation": "punchy_gift_item_idle"
+    },
+    {
+      "type": "hand_in",
+      "animation": "punchy_gift_item_hand_in"
+    },
+    {
+      "type": "hand_out",
+      "animation": "punchy_gift_item_hand_out"
+    },
+    {
+      "type": "inspect",
+      "animation": "punchy_gift_item_inspect"
+    }
+  ],
+  "bone_physics": {
+    "lid": {
+      "creature": true,
+      "fall_translation_percent": 2500,
+      "impact_translation_percent": 300,
+      "fall_inclination_percent": 250,
+      "impact_inclination_percent": 120
+    }
+  },
+  "particles": [
+    {
+      "type": "minecraft:happy_villager",
+      "bone": "lid",
+      "count": 10,
+      "life": 0.8,
+      "size": 0.06,
+      "spread": [
+        0.12,
+        0.04,
+        0.12
+      ],
+      "velocity": [
+        0,
+        0.03,
+        0
+      ],
+      "on_animation": "punchy_gift_item_inspect@1.35"
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    }
+  }
+}
