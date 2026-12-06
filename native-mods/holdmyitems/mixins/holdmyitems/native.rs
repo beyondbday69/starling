@@ -11,8 +11,6 @@ use super::runtime::{
 };
 use crate::block_entity_render::{diffuse_lights, vertex_light};
 use crate::first_person::{self, Hand};
-use crate::game::holdmyitems_punchy as punchy;
-use crate::game::holdmyitems_punchy_loader as punchy_loader;
 use crate::game::maps;
 use crate::game::native_hooks::{NativeColoredLight, NativeMod, NativeShake};
 use crate::game::{Dim, Game, Screen};
@@ -31,30 +29,29 @@ use std::time::Duration;
 const BUNDLED_RESOURCEPACK: &[u8] = crate::native_data!("holdmyitems", "holdmyitems-pack.zip");
 const BUNDLED_PACK_FILENAME: &str = "holdmyitems-pack.zip";
 const BUNDLED_PACK_ID: &str = "file/holdmyitems-pack.zip";
-const BUNDLED_PUNCHY_ANIM: &[u8] = crate::native_data!("holdmyitems", "player.animation.json");
-const BUNDLED_PUNCHY_GEO: &[u8] = crate::native_data!("holdmyitems", "player.geo.json");
-const BUNDLED_TUNING_TEMPLATE: &[u8] = crate::native_data!("holdmyitems", "tuning_template.json");
-const BUNDLED_CUSTOM_BINDINGS: &[u8] = crate::native_data!("holdmyitems", "custom_bindings.json");
 
 #[derive(Default)]
 struct State {
     config: Option<LoadedConfig>,
     scripts_loaded: bool,
-    punchy_loaded: bool,
     pack_ensured: bool,
     inspect_down: bool,
+    overlay_open: bool,
+    overlay_tab: usize,
+    overlay_cursor: usize,
     overlay_closed_esc: bool,
     left_continued: bool,
     right_continued: bool,
     last_partial: f32,
     hmi: HmiState,
-    punchy: punchy::PunchyEngine,
-    punchy_catalog: punchy_loader::AnimationCatalog,
     /// Pre-baked local-space map vertices (`Mat4::IDENTITY`) for mainhand/offhand maps,
     /// refreshed each frame in `holdmyitems_frame(&mut self)` so `holdmyitems_render_hands(&self)`
     /// can pose and emit them without needing `&mut self`.
     cached_maps: [Option<(i32, Vec<Vertex>)>; 2],
-    cached_prop_states: std::collections::HashMap<(u32, &'static str, &'static str), Option<horizon_world::registry::BlockStateId>>,
+    cached_prop_states: std::collections::HashMap<
+        (u32, &'static str, &'static str),
+        Option<horizon_world::registry::BlockStateId>,
+    >,
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
@@ -126,244 +123,7 @@ fn load_bundled_scripts(game: &Game<'_>, state: &mut State) {
     }
 }
 
-fn collect_dir_files_recursive(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut sub: Vec<std::path::PathBuf> = entries.filter_map(|e| e.ok().map(|x| x.path())).collect();
-    sub.sort();
-    for path in sub {
-        if path.is_dir() {
-            collect_dir_files_recursive(&path, out);
-        } else if path.is_file() {
-            out.push(path);
-        }
-    }
-}
-
-fn ingest_pack_json_entry(
-    state: &mut State,
-    bindings: &mut punchy_loader::CustomBindings,
-    rel_name: &str,
-    text: &str,
-) {
-    let low = rel_name.replace('\\', "/").to_ascii_lowercase();
-    let fname = low.rsplit('/').next().unwrap_or(&low);
-    if fname == "custom_bindings.json" {
-        if let Ok(parsed) = punchy_loader::parse_custom_bindings_json(text) {
-            bindings.merge(parsed);
-        }
-        return;
-    }
-    if fname == "tuning_template.json"
-        || low.contains("/compat/")
-        || low.starts_with("compat/")
-        || low.contains("/definitions/")
-        || low.starts_with("definitions/")
-    {
-        let _ = state.punchy_catalog.tuning.ingest_json(text);
-        let _ = state.punchy.ingest_tuning_json(text);
-        return;
-    }
-    if fname.ends_with(".geo.json") {
-        if let Ok(rig) = punchy::clip::GeoRig::parse_geo_json(text)
-            && !rig.bones.is_empty()
-        {
-            state.punchy.geo_rig = rig;
-        }
-        return;
-    }
-    if fname.ends_with(".json") {
-        if let Err(err) = state.punchy.merge_animation_json(text) {
-            eprintln!("Custom animation load error ({rel_name}): {err}");
-        } else {
-            let _ = state.punchy_catalog.ingest_animation_json(rel_name, text, true);
-        }
-    }
-}
-
-fn ensure_punchy_loaded(game: &Game<'_>, state: &mut State) {
-    if state.punchy_loaded {
-        return;
-    }
-    state.punchy_loaded = true;
-    state.punchy.reset_assets();
-    state.punchy_catalog.clear();
-    let built_dir = game.native_built_data(hmi::ID);
-    let data_dir = game.native_data_dir(hmi::ID);
-
-    let read_asset = |name: &str, embedded: &'static [u8]| -> Option<String> {
-        if let Ok(text) = std::fs::read_to_string(data_dir.join(name)) {
-            return Some(text);
-        }
-        if let Some(dir) = &built_dir
-            && let Ok(text) = std::fs::read_to_string(dir.join(name))
-        {
-            return Some(text);
-        }
-        std::str::from_utf8(embedded).ok().map(str::to_owned)
-    };
-
-    if let (Some(anim), Some(geo)) = (
-        read_asset("player.animation.json", BUNDLED_PUNCHY_ANIM),
-        read_asset("player.geo.json", BUNDLED_PUNCHY_GEO),
-    ) {
-        if let Err(err) = state.punchy.load_assets(&anim, &geo) {
-            eprintln!("Hold My Items Punchy asset load error: {err}");
-        } else {
-            let _ = state.punchy_catalog.ingest_animation_json("bundled:punchy", &anim, false);
-        }
-    }
-
-    if let Some(tuning_src) = read_asset("tuning_template.json", BUNDLED_TUNING_TEMPLATE) {
-        let _ = state.punchy_catalog.tuning.ingest_json(&tuning_src);
-        let _ = state.punchy.ingest_tuning_json(&tuning_src);
-    }
-
-    let mut merged_bindings = punchy_loader::CustomBindings::default();
-    if let Ok(bundled_bind) = std::str::from_utf8(BUNDLED_CUSTOM_BINDINGS)
-        && let Ok(parsed) = punchy_loader::parse_custom_bindings_json(bundled_bind)
-    {
-        merged_bindings.merge(parsed);
-    }
-    if let Some(dir) = &built_dir
-        && let Ok(t) = std::fs::read_to_string(dir.join("custom_bindings.json"))
-        && let Ok(parsed) = punchy_loader::parse_custom_bindings_json(&t)
-    {
-        merged_bindings.merge(parsed);
-    }
-
-    // Recursively load custom animation packs, tuning/compat/definitions JSONs, and `.zip` packs
-    let mut scan_dirs = vec![
-        data_dir.join("animations"),
-        data_dir.join("compat"),
-        data_dir.join("definitions"),
-        data_dir.join("packs"),
-    ];
-    if let Some(dir) = &built_dir {
-        scan_dirs.push(dir.join("animations"));
-        scan_dirs.push(dir.join("compat"));
-        scan_dirs.push(dir.join("definitions"));
-        scan_dirs.push(dir.join("packs"));
-    }
-    for dir in scan_dirs {
-        let mut paths = Vec::new();
-        collect_dir_files_recursive(&dir, &mut paths);
-        let is_compat = dir.file_name().and_then(|s| s.to_str()) == Some("compat");
-        let is_defs = dir.file_name().and_then(|s| s.to_str()) == Some("definitions");
-        for path in paths {
-            let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-            if ext == "zip" {
-                if let Ok(bytes) = std::fs::read(&path)
-                    && let Ok(entries) = punchy_loader::extract_json_files_from_zip(&bytes)
-                {
-                    for (entry_path, entry_text) in entries {
-                        ingest_pack_json_entry(state, &mut merged_bindings, &entry_path, &entry_text);
-                    }
-                }
-                continue;
-            }
-            if ext != "json" {
-                continue;
-            }
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                let tag = if is_compat {
-                    format!("compat/{fname}")
-                } else if is_defs {
-                    format!("definitions/{fname}")
-                } else {
-                    path.to_string_lossy().into_owned()
-                };
-                ingest_pack_json_entry(state, &mut merged_bindings, &tag, &text);
-            }
-        }
-    }
-
-    // Also load `.zip` packs dropped directly into `data_dir` (excluding HMI resourcepack zip)
-    if let Ok(top_entries) = std::fs::read_dir(&data_dir) {
-        let mut zips: Vec<std::path::PathBuf> = top_entries
-            .filter_map(|e| e.ok().map(|x| x.path()))
-            .filter(|p| {
-                p.is_file()
-                    && p.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-                    && p.file_name().and_then(|s| s.to_str()) != Some(BUNDLED_PACK_FILENAME)
-            })
-            .collect();
-        zips.sort();
-        for zp in zips {
-            if let Ok(bytes) = std::fs::read(&zp)
-                && let Ok(entries) = punchy_loader::extract_json_files_from_zip(&bytes)
-            {
-                for (entry_path, entry_text) in entries {
-                    ingest_pack_json_entry(state, &mut merged_bindings, &entry_path, &entry_text);
-                }
-            }
-        }
-    }
-
-    if let Ok(custom_text) = std::fs::read_to_string(data_dir.join("custom_animations.json")) {
-        if state.punchy.merge_animation_json(&custom_text).is_ok() {
-            let _ = state.punchy_catalog.ingest_animation_json("custom_animations.json", &custom_text, true);
-        }
-    }
-
-    for bind_path in [
-        data_dir.join("custom_bindings.json"),
-        data_dir.join("animations").join("custom_bindings.json"),
-    ] {
-        if let Ok(bind_text) = std::fs::read_to_string(&bind_path) {
-            match punchy_loader::parse_custom_bindings_json(&bind_text) {
-                Ok(bindings) => merged_bindings.merge(bindings),
-                Err(err) => eprintln!("Custom bindings parse error: {err}"),
-            }
-        }
-    }
-
-    state.punchy_catalog.bindings = merged_bindings.clone();
-    state.punchy.set_custom_bindings(
-        merged_bindings.actions,
-        merged_bindings.items,
-        merged_bindings.speeds,
-        merged_bindings.disabled.into_iter().collect(),
-    );
-}
-
-fn to_punchy_use_kind(kind: UseKind) -> punchy::PunchyUseKind {
-    match kind {
-        UseKind::None => punchy::PunchyUseKind::None,
-        UseKind::Eat => punchy::PunchyUseKind::Food,
-        UseKind::Drink => punchy::PunchyUseKind::Drink,
-        UseKind::Bow => punchy::PunchyUseKind::Bow,
-        UseKind::Crossbow => punchy::PunchyUseKind::Crossbow,
-        UseKind::Block => punchy::PunchyUseKind::Block,
-        UseKind::Trident => punchy::PunchyUseKind::Trident,
-        UseKind::Spear => punchy::PunchyUseKind::Spear,
-        UseKind::Spyglass => punchy::PunchyUseKind::Spyglass,
-        UseKind::TootHorn => punchy::PunchyUseKind::TootHorn,
-        UseKind::Brush => punchy::PunchyUseKind::Brush,
-    }
-}
-
-fn to_punchy_settings(cfg: &Config) -> punchy::PunchySettings {
-    punchy::PunchySettings {
-        animation_speed: cfg.punchy_anim_speed.clamp(0.5, 7.0),
-        camera_animations: cfg.punchy_camera_animations && cfg.camera_shake,
-        custom_walk: cfg.punchy_walk_bob,
-        sprint_swing: cfg.punchy_sprint_swing,
-        swim_animations: cfg.punchy_swim_anim,
-        show_empty_offhand: cfg.punchy_show_empty_offhand,
-        arm_physics: cfg.punchy_arm_physics,
-        block_render_3d: cfg.block_render_3d,
-        x_offset: cfg.x_offset,
-        y_offset: cfg.y_offset,
-        z_offset: cfg.z_offset,
-    }
-}
-
-fn punchy_on_off_color(v: bool) -> (&'static str, u32) {
+fn on_off_color(v: bool) -> (&'static str, u32) {
     if v {
         ("[ON]", 0x55FF55)
     } else {
@@ -371,55 +131,30 @@ fn punchy_on_off_color(v: bool) -> (&'static str, u32) {
     }
 }
 
-fn punchy_ui_rows(cfg: &Config, tab: usize) -> Vec<(&'static str, String, u32)> {
-    match tab % 4 {
+fn overlay_rows(cfg: &Config, tab: usize) -> Vec<(&'static str, String, u32)> {
+    match tab % 3 {
         0 => {
-            let (m_lbl, m_col) = if cfg.punchy_mode {
-                ("[PUNCHY!]", 0xF2B01E)
-            } else {
-                ("[HMI 5.2.1]", 0x55FFFF)
-            };
-            let (b_lbl, b_col) = punchy_on_off_color(cfg.block_render_3d);
-            let (p_lbl, p_col) = punchy_on_off_color(cfg.hand_particles);
-            let (l_lbl, l_col) = punchy_on_off_color(cfg.dynamic_lights);
-            let (c_lbl, c_col) = punchy_on_off_color(cfg.camera_shake);
-            let (s_lbl, s_col) = punchy_on_off_color(cfg.switch_sounds);
-            let (e_lbl, e_col) = punchy_on_off_color(cfg.enchanted_outlines);
+            let (b_lbl, b_col) = on_off_color(cfg.block_render_3d);
+            let (p_lbl, p_col) = on_off_color(cfg.hand_particles);
+            let (l_lbl, l_col) = on_off_color(cfg.dynamic_lights);
+            let (c_lbl, c_col) = on_off_color(cfg.camera_shake);
+            let (s_lbl, s_col) = on_off_color(cfg.switch_sounds);
             vec![
-                ("Animation Engine", m_lbl.to_owned(), m_col),
                 ("3D Held Blocks", b_lbl.to_owned(), b_col),
                 ("Hand Glow Particles", p_lbl.to_owned(), p_col),
                 ("Dynamic Hand Light", l_lbl.to_owned(), l_col),
                 ("Camera Shake/Motion", c_lbl.to_owned(), c_col),
                 ("Switch & Bell Sounds", s_lbl.to_owned(), s_col),
-                ("Enchanted Outlines", e_lbl.to_owned(), e_col),
             ]
         }
         1 => {
-            let (m_lbl, m_col) = punchy_on_off_color(cfg.punchy_mode);
-            let (cam_lbl, cam_col) = punchy_on_off_color(cfg.punchy_camera_animations);
-            let (walk_lbl, walk_col) = punchy_on_off_color(cfg.punchy_walk_bob);
-            let (spr_lbl, spr_col) = punchy_on_off_color(cfg.punchy_sprint_swing);
-            let (off_lbl, off_col) = punchy_on_off_color(cfg.punchy_show_empty_offhand);
-            let (ui_lbl, ui_col) = punchy_on_off_color(cfg.punchy_custom_ui);
+            let (cmb_lbl, cmb_col) = on_off_color(cfg.sword_counter_attack);
             vec![
-                ("Punchy! FPA Mode", m_lbl.to_owned(), m_col),
-                ("Anim Speed", format!("< {:.2}x >", cfg.punchy_anim_speed), 0xFFE8A3),
-                ("Camera Animations", cam_lbl.to_owned(), cam_col),
-                ("Walk Bob & Lean", walk_lbl.to_owned(), walk_col),
-                ("Sprint Swing Blend", spr_lbl.to_owned(), spr_col),
-                ("Show Empty Offhand", off_lbl.to_owned(), off_col),
-                ("Custom HUD Style", ui_lbl.to_owned(), ui_col),
-            ]
-        }
-        2 => {
-            let (phys_lbl, phys_col) = punchy_on_off_color(cfg.punchy_arm_physics);
-            let (swim_lbl, swim_col) = punchy_on_off_color(cfg.punchy_swim_anim);
-            let (cmb_lbl, cmb_col) = punchy_on_off_color(cfg.sword_counter_attack);
-            vec![
-                ("Base Swing Ticks", format!("< {}t >", cfg.swing_speed), 0xFFE8A3),
-                ("Arm Physics Lag", phys_lbl.to_owned(), phys_col),
-                ("Swim Animations", swim_lbl.to_owned(), swim_col),
+                (
+                    "Base Swing Ticks",
+                    format!("< {}t >", cfg.swing_speed),
+                    0xFFE8A3,
+                ),
                 ("Sword Counter Combo", cmb_lbl.to_owned(), cmb_col),
                 ("Offset X", format!("< {:+.2} >", cfg.x_offset), 0xD4D4D4),
                 ("Offset Y", format!("< {:+.2} >", cfg.y_offset), 0xD4D4D4),
@@ -427,63 +162,43 @@ fn punchy_ui_rows(cfg: &Config, tab: usize) -> Vec<(&'static str, String, u32)> 
             ]
         }
         _ => {
-            let (b_lbl, b_col) = punchy_on_off_color(cfg.block_render_3d);
-            let (e_lbl, e_col) = punchy_on_off_color(cfg.enchanted_outlines);
-            let (l_lbl, l_col) = punchy_on_off_color(cfg.dynamic_lights);
-            let (o_lbl, o_col) = punchy_on_off_color(cfg.punchy_show_empty_offhand);
+            let (b_lbl, b_col) = on_off_color(cfg.block_render_3d);
+            let (l_lbl, l_col) = on_off_color(cfg.dynamic_lights);
             vec![
                 ("3D Held Blocks", b_lbl.to_owned(), b_col),
-                ("Enchanted Outlines", e_lbl.to_owned(), e_col),
                 ("Dynamic Hand Light", l_lbl.to_owned(), l_col),
-                ("Show Empty Offhand", o_lbl.to_owned(), o_col),
                 ("Reset Defaults", "[RESET]".to_owned(), 0xC23B30),
             ]
         }
     }
 }
 
-fn punchy_ui_activate(cfg: &mut Config, tab: usize, cursor: usize, dir: i32) -> bool {
+fn overlay_activate(cfg: &mut Config, tab: usize, cursor: usize, dir: i32) -> bool {
     let step = if dir < 0 { -1.0_f32 } else { 1.0_f32 };
-    match tab % 4 {
+    match tab % 3 {
         0 => match cursor {
-            0 => cfg.punchy_mode = !cfg.punchy_mode,
-            1 => cfg.block_render_3d = !cfg.block_render_3d,
-            2 => cfg.hand_particles = !cfg.hand_particles,
-            3 => cfg.dynamic_lights = !cfg.dynamic_lights,
-            4 => cfg.camera_shake = !cfg.camera_shake,
-            5 => cfg.switch_sounds = !cfg.switch_sounds,
-            6 => cfg.enchanted_outlines = !cfg.enchanted_outlines,
+            0 => cfg.block_render_3d = !cfg.block_render_3d,
+            1 => cfg.hand_particles = !cfg.hand_particles,
+            2 => cfg.dynamic_lights = !cfg.dynamic_lights,
+            3 => cfg.camera_shake = !cfg.camera_shake,
+            4 => cfg.switch_sounds = !cfg.switch_sounds,
             _ => return false,
         },
         1 => match cursor {
-            0 => cfg.punchy_mode = !cfg.punchy_mode,
-            1 => cfg.punchy_anim_speed = (cfg.punchy_anim_speed + step * 0.25).clamp(0.5, 7.0),
-            2 => cfg.punchy_camera_animations = !cfg.punchy_camera_animations,
-            3 => cfg.punchy_walk_bob = !cfg.punchy_walk_bob,
-            4 => cfg.punchy_sprint_swing = !cfg.punchy_sprint_swing,
-            5 => cfg.punchy_show_empty_offhand = !cfg.punchy_show_empty_offhand,
-            6 => cfg.punchy_custom_ui = !cfg.punchy_custom_ui,
-            _ => return false,
-        },
-        2 => match cursor {
             0 => {
                 let next = (cfg.swing_speed as i32 + dir * 2).clamp(4, 24);
                 cfg.swing_speed = next as u32;
             }
-            1 => cfg.punchy_arm_physics = !cfg.punchy_arm_physics,
-            2 => cfg.punchy_swim_anim = !cfg.punchy_swim_anim,
-            3 => cfg.sword_counter_attack = !cfg.sword_counter_attack,
-            4 => cfg.x_offset = (cfg.x_offset + step * 0.02).clamp(-0.5, 0.5),
-            5 => cfg.y_offset = (cfg.y_offset + step * 0.02).clamp(-0.5, 0.5),
-            6 => cfg.z_offset = (cfg.z_offset + step * 0.02).clamp(-0.5, 0.5),
+            1 => cfg.sword_counter_attack = !cfg.sword_counter_attack,
+            2 => cfg.x_offset = (cfg.x_offset + step * 0.02).clamp(-0.5, 0.5),
+            3 => cfg.y_offset = (cfg.y_offset + step * 0.02).clamp(-0.5, 0.5),
+            4 => cfg.z_offset = (cfg.z_offset + step * 0.02).clamp(-0.5, 0.5),
             _ => return false,
         },
         _ => match cursor {
             0 => cfg.block_render_3d = !cfg.block_render_3d,
-            1 => cfg.enchanted_outlines = !cfg.enchanted_outlines,
-            2 => cfg.dynamic_lights = !cfg.dynamic_lights,
-            3 => cfg.punchy_show_empty_offhand = !cfg.punchy_show_empty_offhand,
-            4 => *cfg = Config::default(),
+            1 => cfg.dynamic_lights = !cfg.dynamic_lights,
+            2 => *cfg = Config::default(),
             _ => return false,
         },
     }
@@ -557,62 +272,8 @@ impl Game<'_> {
         self.native_mod_key(hmi::ID, hmi::INSPECT_KEY, hmi::INSPECT_KEY_DEFAULT)
     }
 
-    fn punchy_menu_key_name(&self) -> String {
-        self.native_mod_key(hmi::ID, hmi::PUNCHY_MENU_KEY, hmi::PUNCHY_MENU_KEY_DEFAULT)
-    }
-
-    fn to_punchy_snapshot(
-        &self,
-        input: &PlayerFrameInput,
-        main_flags: &ItemFlags,
-        off_flags: &ItemFlags,
-    ) -> punchy::PunchySnapshot {
-        let main_trident_loyalty = self
-            .held()
-            .is_some_and(|s| s.enchantment_level("minecraft:loyalty") > 0);
-        let off_trident_loyalty = self
-            .offhand
-            .as_ref()
-            .is_some_and(|s| s.enchantment_level("minecraft:loyalty") > 0);
-        let use_swing = self.use_held() && !self.attack_held() && !input.block_breaking;
-        punchy::PunchySnapshot {
-            main_hand_right: !self.settings.main_hand_left,
-            speed: input.speed,
-            y_speed: input.y_speed,
-            pitch: input.pitch,
-            yaw: input.yaw,
-            on_ground: input.on_ground,
-            sneaking: input.sneaking,
-            sprinting: self.player.as_ref().is_some_and(|p| p.sprinting),
-            swimming: input.swimming,
-            crawling: input.crawling,
-            climbing: input.climbing,
-            touching_water: input.touching_water,
-            using_item: input.using_item,
-            active_main_hand: input.active_main_hand,
-            inspect_held: input.inspect_held,
-            block_breaking: input.block_breaking,
-            main_item_id: main_flags.id.clone(),
-            off_item_id: off_flags.id.clone(),
-            main_use_kind: to_punchy_use_kind(main_flags.use_kind),
-            off_use_kind: to_punchy_use_kind(off_flags.use_kind),
-            main_is_block: main_flags.is_block,
-            off_is_block: off_flags.is_block,
-            main_equip: input.main_equip_progress,
-            off_equip: input.off_equip_progress,
-            use_swing,
-            fishing_hook_out: self.hook.is_some(),
-            main_trident_loyalty,
-            off_trident_loyalty,
-            main_charged_crossbow: main_flags.is_charged_crossbow,
-            off_charged_crossbow: off_flags.is_charged_crossbow,
-            main_should_translate: false,
-            off_should_translate: false,
-            main_render_as_block: main_flags.is_block,
-            off_render_as_block: off_flags.is_block,
-            main_apply_block_rot: main_flags.is_block,
-            off_apply_block_rot: off_flags.is_block,
-        }
+    fn overlay_key_name(&self) -> String {
+        self.native_mod_key(hmi::ID, hmi::OVERLAY_KEY, hmi::OVERLAY_KEY_DEFAULT)
     }
 
     fn classify_stack(&self, stack: Option<&ItemStack>, partial: f32) -> ItemFlags {
@@ -806,20 +467,11 @@ impl Game<'_> {
             Hand::Off => self.offhand.as_ref(),
         };
         let flags = self.classify_stack(stack, 0.0);
-        let main_flags = self.classify_stack(self.held(), 0.0);
-        let off_flags = self.classify_stack(self.offhand.as_ref(), 0.0);
-        let inspect_down = with_state(|s| s.inspect_down);
         let breaking = self.is_hmi_breaking_block();
-        let frame_input = self.build_frame_input(0.0, inspect_down, breaking);
-        let mut punchy_snap = self.to_punchy_snapshot(&frame_input, &main_flags, &off_flags);
         let is_main = hand == Hand::Main;
-        if is_main && self.used_hand() == Some(Hand::Off) {
-            punchy_snap.use_swing = false;
-        }
         let left_now = self.attack_held() || breaking || (is_main && self.clicks.destroying.active);
         let right_now = self.use_held();
         with_state(|s| {
-            ensure_punchy_loaded(self, s);
             let continuous_hold = if is_main {
                 let cont = breaking || (left_now && s.left_continued);
                 s.left_continued = left_now;
@@ -832,11 +484,7 @@ impl Game<'_> {
             if is_main {
                 s.hmi.block_breaking = breaking;
             }
-            if cfg.punchy_mode {
-                s.punchy.on_swing(is_main, &punchy_snap, continuous_hold);
-            } else {
-                s.hmi.on_swing_ex(is_main, &flags, &cfg, continuous_hold);
-            }
+            s.hmi.on_swing_ex(is_main, &flags, &cfg, continuous_hold);
         });
     }
 
@@ -880,7 +528,6 @@ impl Game<'_> {
         };
         let need_pack_check = with_state(|s| {
             load_bundled_scripts(self, s);
-            ensure_punchy_loaded(self, s);
             let check = !s.pack_ensured;
             s.pack_ensured = true;
             check
@@ -935,18 +582,10 @@ impl Game<'_> {
         let main_flags = self.classify_stack(self.held(), partial);
         let off_flags = self.classify_stack(self.offhand.as_ref(), partial);
         let input = self.build_frame_input(partial, inspect_down, breaking);
-        let punchy_snap = self.to_punchy_snapshot(&input, &main_flags, &off_flags);
-        let punchy_cfg = to_punchy_settings(&cfg);
 
         let sounds = with_state(|s| {
-            if cfg.punchy_mode {
-                s.punchy.step_frame(dt, partial, &punchy_snap, &punchy_cfg);
-                s.hmi.particles.clear();
-                Vec::new()
-            } else {
-                s.hmi
-                    .step_frame(dt, partial, &main_flags, &off_flags, &input, &cfg)
-            }
+            s.hmi
+                .step_frame(dt, partial, &main_flags, &off_flags, &input, &cfg)
         });
         for snd in sounds {
             self.audio
@@ -1021,8 +660,6 @@ impl Game<'_> {
         let items = self.visible_hand_items();
         let main_flags = self.classify_stack(items[0].as_ref(), partial);
         let off_flags = self.classify_stack(items[1].as_ref(), partial);
-        let mut punchy_snap = self.to_punchy_snapshot(&input, &main_flags, &off_flags);
-        let punchy_cfg = to_punchy_settings(&cfg);
         let used_hand = self.used_hand();
 
         for (i, (hand, item_opt)) in Hand::BOTH.into_iter().zip(items.iter()).enumerate() {
@@ -1038,48 +675,15 @@ impl Game<'_> {
             };
 
             let eval = with_state(|s| {
-                if cfg.punchy_mode {
-                    punchy_snap.main_should_translate =
-                        main_flags.should_translate_item(&s.hmi.overrides);
-                    punchy_snap.off_should_translate =
-                        off_flags.should_translate_item(&s.hmi.overrides);
-                    punchy_snap.main_render_as_block =
-                        cfg.block_render_3d && main_flags.should_render_as_block(&s.hmi.overrides);
-                    punchy_snap.off_render_as_block =
-                        cfg.block_render_3d && off_flags.should_render_as_block(&s.hmi.overrides);
-                    punchy_snap.main_apply_block_rot =
-                        main_flags.should_apply_block_rotation(&s.hmi.overrides);
-                    punchy_snap.off_apply_block_rot =
-                        off_flags.should_apply_block_rotation(&s.hmi.overrides);
-                    let p_out = s.punchy.evaluate_hand(
-                        main_hand,
-                        right_arm,
-                        &this_flags.id,
-                        to_punchy_use_kind(other_flags.use_kind),
-                        partial,
-                        &punchy_snap,
-                        &punchy_cfg,
-                    );
-                    HandEvaluation {
-                        arm_pose: Mat4f(p_out.arm_pose),
-                        item_pose: Mat4f(p_out.item_pose),
-                        render_as_3d_block: cfg.block_render_3d
-                            && this_flags.should_render_as_block(&s.hmi.overrides),
-                        render_arm: p_out.render_arm,
-                        effective_empty: p_out.effective_empty,
-                        animator: ModelPartAnimator::default(),
-                    }
-                } else {
-                    s.hmi.evaluate_hand(
-                        main_hand,
-                        right_arm,
-                        this_flags,
-                        other_flags,
-                        partial,
-                        &input,
-                        &cfg,
-                    )
-                }
+                s.hmi.evaluate_hand(
+                    main_hand,
+                    right_arm,
+                    this_flags,
+                    other_flags,
+                    partial,
+                    &input,
+                    &cfg,
+                )
             });
 
             // Combined block emission light (HeldItemRendererMixin line 482)
@@ -1311,40 +915,7 @@ impl Game<'_> {
                 };
                 let state = self.resolve_item(stack, context, Some(&owner), seed);
                 let world_pose = to_world * item_view_mat;
-                let before_item = out.len();
                 self.submit_item_hmi(&state, world_pose, packed_light, &eval.animator, out);
-                let after_item = out.len();
-
-                if this_flags.is_enchanted_tool()
-                    && cfg.enchanted_outlines
-                    && after_item > before_item
-                {
-                    let quad_count = (after_item - before_item) / 4;
-                    out.reserve(after_item - before_item);
-                    for q in 0..quad_count {
-                        let base = before_item + q * 4;
-                        let p0 = glam::Vec3::from_array(out[base].pos);
-                        let p1 = glam::Vec3::from_array(out[base + 1].pos);
-                        let p2 = glam::Vec3::from_array(out[base + 2].pos);
-                        let p3 = glam::Vec3::from_array(out[base + 3].pos);
-                        let center = (p0 + p1 + p2 + p3) * 0.25;
-                        let normal = (p1 - p0).cross(p2 - p0).normalize_or_zero();
-                        let outline_color = 0x90_FF_50_B8;
-                        let outline_light = vertex_light(0xFF);
-                        for idx in 0..4 {
-                            let mut v = out[base + idx];
-                            let p = glam::Vec3::from_array(v.pos);
-                            let outward = p - center;
-                            let dilated = p + outward * 0.06 + normal * 0.002;
-                            v.pos = dilated.to_array();
-                            v.color = outline_color;
-                            v.light = outline_light;
-                            v.layer = crate::gfx::TRANSLUCENT_ITEM_OVERLAY;
-                            v.normal = [0, 0, 0, 0];
-                            out.push(v);
-                        }
-                    }
-                }
 
                 self.emit_hmi_particles(
                     main_hand,
@@ -1375,7 +946,9 @@ impl Game<'_> {
         key: &'static str,
         val: &'static str,
     ) -> Option<horizon_world::registry::BlockStateId> {
-        if let Some(cached) = with_state(|s| s.cached_prop_states.get(&(state.0, key, val)).copied()) {
+        if let Some(cached) =
+            with_state(|s| s.cached_prop_states.get(&(state.0, key, val)).copied())
+        {
             return cached;
         }
         let reg = self.pack.assets.registry;
@@ -1467,7 +1040,8 @@ impl Game<'_> {
                 let g = (p.tint_rgb >> 8) & 0xFF;
                 let b = p.tint_rgb & 0xFF;
                 let color = (a_byte << 24) | (b << 16) | (g << 8) | r;
-                let light = if p.blend == ParticleBlend::Additive || p.sprite == "particle/firefly" {
+                let light = if p.blend == ParticleBlend::Additive || p.sprite == "particle/firefly"
+                {
                     vertex_light(0xFF)
                 } else {
                     packed_light
@@ -1503,14 +1077,7 @@ impl Game<'_> {
         let Some(cfg) = active_config(self) else {
             return;
         };
-        let punchy_cfg = to_punchy_settings(&cfg);
-        let (pitch, yaw, roll, offset) = with_state(|s| {
-            if cfg.punchy_mode {
-                s.punchy.camera_shake(&punchy_cfg)
-            } else {
-                s.hmi.camera_shake(&cfg)
-            }
-        });
+        let (pitch, yaw, roll, offset) = with_state(|s| s.hmi.camera_shake(&cfg));
         shake.pitch += pitch;
         shake.yaw += yaw;
         shake.roll += roll;
@@ -1541,7 +1108,7 @@ impl Game<'_> {
     }
 
     #[inline]
-    fn punchy_panel_box(row_count: usize) -> (f32, f32, f32, f32) {
+    fn overlay_panel_box(row_count: usize) -> (f32, f32, f32, f32) {
         let x = 14.0_f32;
         let y = 14.0_f32;
         let w = 296.0_f32;
@@ -1556,7 +1123,7 @@ impl Game<'_> {
 
     #[inline]
     pub(crate) fn holdmyitems_overlay_open(&self) -> bool {
-        enabled(self) && with_state(|s| s.punchy.ui_open)
+        enabled(self) && with_state(|s| s.overlay_open)
     }
 
     pub(crate) fn holdmyitems_consume_escape(&mut self) -> bool {
@@ -1570,8 +1137,8 @@ impl Game<'_> {
         let Some(name) = horizon_client::keybinds::key_name(key) else {
             return false;
         };
-        let menu_key = self.punchy_menu_key_name();
-        let was_open = with_state(|s| s.punchy.ui_open);
+        let menu_key = self.overlay_key_name();
+        let was_open = with_state(|s| s.overlay_open);
         if name == menu_key {
             self.holdmyitems_key(name, true);
             return true;
@@ -1583,7 +1150,19 @@ impl Game<'_> {
         let short = lower.strip_prefix("key.keyboard.").unwrap_or(&lower);
         if matches!(
             short,
-            "escape" | "tab" | "up" | "down" | "left" | "right" | "w" | "s" | "a" | "d" | "enter" | "keypad.enter" | "space"
+            "escape"
+                | "tab"
+                | "up"
+                | "down"
+                | "left"
+                | "right"
+                | "w"
+                | "s"
+                | "a"
+                | "d"
+                | "enter"
+                | "keypad.enter"
+                | "space"
         ) {
             self.holdmyitems_key(name, true);
             return true;
@@ -1596,7 +1175,8 @@ impl Game<'_> {
         button: winit::event::MouseButton,
         pressed: bool,
     ) -> bool {
-        if !pressed || button != winit::event::MouseButton::Left || !self.holdmyitems_overlay_open() {
+        if !pressed || button != winit::event::MouseButton::Left || !self.holdmyitems_overlay_open()
+        {
             return false;
         }
         let Some(mut cfg) = active_config(self) else {
@@ -1604,10 +1184,10 @@ impl Game<'_> {
         };
         let [cx, cy] = self.cursor();
         let (tab, row_count) = with_state(|s| {
-            let tab = s.punchy.ui_tab.min(3);
-            (tab, punchy_ui_rows(&cfg, tab).len())
+            let tab = s.overlay_tab.min(2);
+            (tab, overlay_rows(&cfg, tab).len())
         });
-        let (ox, oy, ow, oh) = Self::punchy_panel_box(row_count);
+        let (ox, oy, ow, oh) = Self::overlay_panel_box(row_count);
         if !Self::point_in_rect(cx, cy, [ox, oy, ow, oh]) {
             return false;
         }
@@ -1615,7 +1195,7 @@ impl Game<'_> {
         let close_rect = [ox + ow - 22.0, oy + 3.0, 16.0, 13.0];
         if Self::point_in_rect(cx, cy, close_rect) {
             with_state(|s| {
-                s.punchy.ui_open = false;
+                s.overlay_open = false;
                 s.overlay_closed_esc = false;
             });
             if self.screen == Screen::Playing && self.focused && !self.pause {
@@ -1626,30 +1206,34 @@ impl Game<'_> {
 
         let mut save_cfg = false;
         let tab_y = oy + 33.0;
-        for idx in 0..hmi::PUNCHY_TAB_NAMES.len() {
+        for idx in 0..hmi::TAB_NAMES.len() {
             let tr = [ox + 6.0 + (idx as f32) * 71.0, tab_y, 68.0, 14.0];
             if Self::point_in_rect(cx, cy, tr) {
                 with_state(|s| {
-                    s.punchy.ui_tab = idx;
-                    s.punchy.ui_cursor = 0;
+                    s.overlay_tab = idx;
+                    s.overlay_cursor = 0;
                 });
-                cfg.punchy_ui_tab = idx;
+                cfg.ui_tab = idx;
                 save_cfg = true;
                 break;
             }
         }
 
         if !save_cfg {
-            let rows = punchy_ui_rows(&cfg, tab);
+            let rows = overlay_rows(&cfg, tab);
             let rows_y = oy + 55.0;
             for (idx, (_label, pill, _col)) in rows.iter().enumerate() {
                 let rr = [ox + 6.0, rows_y + (idx as f32) * 15.0, ow - 12.0, 14.0];
                 if Self::point_in_rect(cx, cy, rr) {
-                    let dir = if pill.contains('<') && cx < ox + 232.0 { -1 } else { 1 };
+                    let dir = if pill.contains('<') && cx < ox + 232.0 {
+                        -1
+                    } else {
+                        1
+                    };
                     with_state(|s| {
-                        s.punchy.ui_cursor = idx;
+                        s.overlay_cursor = idx;
                     });
-                    save_cfg = punchy_ui_activate(&mut cfg, tab, idx, dir);
+                    save_cfg = overlay_activate(&mut cfg, tab, idx, dir);
                     break;
                 }
             }
@@ -1662,12 +1246,12 @@ impl Game<'_> {
         true
     }
 
-    /// `native_key`: tracks Inspect (`key.holdmyitems.inspect`, C) and Punchy! Custom UI (`P`, arrows, Tab, Enter).
+    /// `native_key`: tracks Inspect (`key.holdmyitems.inspect`, C) and the HMI overlay (`P`, arrows, Tab, Enter).
     pub(crate) fn holdmyitems_key(&mut self, key: &str, pressed: bool) {
         if !enabled(self) {
             with_state(|s| {
                 s.inspect_down = false;
-                s.punchy.ui_open = false;
+                s.overlay_open = false;
                 s.overlay_closed_esc = false;
             });
             return;
@@ -1678,12 +1262,11 @@ impl Game<'_> {
         if !pressed {
             return;
         }
-        if key == self.punchy_menu_key_name() {
+        if key == self.overlay_key_name() {
             let now_open = with_state(|s| {
-                ensure_punchy_loaded(self, s);
-                s.punchy.ui_open = !s.punchy.ui_open;
+                s.overlay_open = !s.overlay_open;
                 s.overlay_closed_esc = false;
-                s.punchy.ui_open
+                s.overlay_open
             });
             if self.screen == Screen::Playing {
                 if now_open {
@@ -1694,7 +1277,7 @@ impl Game<'_> {
             }
             return;
         }
-        let ui_open = with_state(|s| s.punchy.ui_open);
+        let ui_open = with_state(|s| s.overlay_open);
         if !ui_open {
             return;
         }
@@ -1706,36 +1289,36 @@ impl Game<'_> {
         let mut save_cfg = false;
         let mut closed_via_esc = false;
         with_state(|s| {
-            let tab = s.punchy.ui_tab.min(3);
-            let row_count = punchy_ui_rows(&cfg, tab).len().max(1);
+            let tab = s.overlay_tab.min(2);
+            let row_count = overlay_rows(&cfg, tab).len().max(1);
             match short {
                 "escape" => {
-                    s.punchy.ui_open = false;
+                    s.overlay_open = false;
                     s.overlay_closed_esc = true;
                     closed_via_esc = true;
                 }
                 "tab" => {
-                    let next_tab = (tab + 1) % 4;
-                    s.punchy.ui_tab = next_tab;
-                    s.punchy.ui_cursor = 0;
-                    cfg.punchy_ui_tab = next_tab;
+                    let next_tab = (tab + 1) % 3;
+                    s.overlay_tab = next_tab;
+                    s.overlay_cursor = 0;
+                    cfg.ui_tab = next_tab;
                     save_cfg = true;
                 }
                 "up" | "w" => {
-                    s.punchy.ui_cursor = if s.punchy.ui_cursor == 0 {
+                    s.overlay_cursor = if s.overlay_cursor == 0 {
                         row_count - 1
                     } else {
-                        s.punchy.ui_cursor - 1
+                        s.overlay_cursor - 1
                     };
                 }
                 "down" | "s" => {
-                    s.punchy.ui_cursor = (s.punchy.ui_cursor + 1) % row_count;
+                    s.overlay_cursor = (s.overlay_cursor + 1) % row_count;
                 }
                 "left" | "a" => {
-                    save_cfg = punchy_ui_activate(&mut cfg, tab, s.punchy.ui_cursor, -1);
+                    save_cfg = overlay_activate(&mut cfg, tab, s.overlay_cursor, -1);
                 }
                 "right" | "d" | "enter" | "keypad.enter" | "space" => {
-                    save_cfg = punchy_ui_activate(&mut cfg, tab, s.punchy.ui_cursor, 1);
+                    save_cfg = overlay_activate(&mut cfg, tab, s.overlay_cursor, 1);
                 }
                 _ => {}
             }
@@ -1762,7 +1345,7 @@ impl Game<'_> {
         }
     }
 
-    /// Draws the Punchy! x Hold My Items overlay over any active screen (`Playing`, `Options`, `Paused`)
+    /// Draws the Hold My Items overlay over any active screen (`Playing`, `Options`, `Paused`)
     /// with clickable tabs, row toggles/steppers, and `[X]` close button.
     pub(crate) fn holdmyitems_overlay_draw(&mut self, batch: &mut HudBatch) {
         if !self.holdmyitems_overlay_open() {
@@ -1771,22 +1354,14 @@ impl Game<'_> {
         let Some(cfg) = active_config(self) else {
             return;
         };
-        let (tab, cursor, clip_label, clip_count) = with_state(|s| {
-            ensure_punchy_loaded(self, s);
-            (
-                s.punchy.ui_tab.min(3),
-                s.punchy.ui_cursor,
-                s.punchy.active_clip_label(),
-                s.punchy.clips.len(),
-            )
-        });
-        let rows = punchy_ui_rows(&cfg, tab);
-        let (ox, oy, ow, oh) = Self::punchy_panel_box(rows.len());
+        let (tab, cursor) = with_state(|s| (s.overlay_tab.min(2), s.overlay_cursor));
+        let rows = overlay_rows(&cfg, tab);
+        let (ox, oy, ow, oh) = Self::overlay_panel_box(rows.len());
         let [cx, cy] = self.cursor();
 
-        let bg = if cfg.punchy_custom_ui { 0xDD11141C } else { 0xBB101014 };
-        let header_bg = if cfg.punchy_custom_ui { 0xEE1D2230 } else { 0xCC181820 };
-        let border = if cfg.punchy_custom_ui { 0xFFF2B01E } else { 0xFF8892A4 };
+        let bg = 0xBB101014;
+        let header_bg = 0xCC181820;
+        let border = 0xFF8892A4;
         let gold = 0xFFF2B01E_u32;
         let gold_soft = 0xFFFFE8A3_u32;
         let muted = 0xFFB8C0CE_u32;
@@ -1799,7 +1374,7 @@ impl Game<'_> {
         self.native_fill(batch, [ox, oy, 1.0, oh], border);
         self.native_fill(batch, [ox + ow - 1.0, oy, 1.0, oh], border);
 
-        self.native_text(batch, "PUNCHY! x HOLD MY ITEMS", [ox + 8.0, oy + 5.0], gold, true);
+        self.native_text(batch, "HOLD MY ITEMS", [ox + 8.0, oy + 5.0], gold, true);
         let close_rect = [ox + ow - 22.0, oy + 3.0, 16.0, 13.0];
         let close_hover = Self::point_in_rect(cx, cy, close_rect);
         self.native_fill(
@@ -1807,23 +1382,24 @@ impl Game<'_> {
             close_rect,
             if close_hover { 0xFFAA2E28 } else { 0xFF4A2024 },
         );
-        self.native_text(batch, "X", [close_rect[0] + 5.0, close_rect[1] + 3.0], 0xFFFFFFFF, true);
-
-        let mode_text = if cfg.punchy_mode {
-            format!("Engine: PUNCHY! FPA ({clip_count} clips)  |  {clip_label}")
-        } else {
-            "Engine: HOLD MY ITEMS 5.2.3 (Classic)".to_owned()
-        };
         self.native_text(
             batch,
-            &mode_text,
+            "X",
+            [close_rect[0] + 5.0, close_rect[1] + 3.0],
+            0xFFFFFFFF,
+            true,
+        );
+
+        self.native_text(
+            batch,
+            "Hold My Items 5.2.3",
             [ox + 8.0, oy + 21.0],
-            if cfg.punchy_mode { gold_soft } else { 0xFF55FFFF },
+            0xFF55FFFF,
             true,
         );
 
         let tab_y = oy + 33.0;
-        for (idx, name) in hmi::PUNCHY_TAB_NAMES.iter().enumerate() {
+        for (idx, name) in hmi::TAB_NAMES.iter().enumerate() {
             let tr = [ox + 6.0 + (idx as f32) * 71.0, tab_y, 68.0, 14.0];
             let active = idx == tab;
             let hovered = Self::point_in_rect(cx, cy, tr);
@@ -1875,7 +1451,11 @@ impl Game<'_> {
         }
 
         let footer_y = rows_y + (rows.len() as f32) * 15.0 + 4.0;
-        self.native_fill(batch, [ox + 6.0, footer_y - 2.0, ow - 12.0, 1.0], 0x44FFFFFF);
+        self.native_fill(
+            batch,
+            [ox + 6.0, footer_y - 2.0, ow - 12.0, 1.0],
+            0x44FFFFFF,
+        );
         self.native_text(
             batch,
             "Click/Tap or Tab/Arrows  |  P / Esc / X: Close",
@@ -1903,48 +1483,16 @@ impl Game<'_> {
             "reload" => {
                 with_state(|s| {
                     s.scripts_loaded = false;
-                    s.punchy_loaded = false;
-                    s.punchy.reset_assets();
-                    s.punchy_catalog.clear();
                 });
                 let fresh = read_config(self);
                 apply_config(fresh);
-                self.native_chat("§a[Hold My Items] Reloaded config.json, Lua overrides, and Punchy! assets.");
-            }
-            "punchy" => {
-                let mut cfg = active_config(self).unwrap_or_default();
-                match parts.next() {
-                    Some("on" | "true" | "1") => cfg.punchy_mode = true,
-                    Some("off" | "false" | "0") => cfg.punchy_mode = false,
-                    Some("speed") => {
-                        if let Some(spd) = parts.next().and_then(|v| v.parse::<f32>().ok()) {
-                            cfg.punchy_anim_speed = spd.clamp(0.5, 7.0);
-                        } else {
-                            self.native_chat("§cUsage: /hmi punchy speed <0.5..7.0>");
-                            return;
-                        }
-                    }
-                    _ => cfg.punchy_mode = !cfg.punchy_mode,
-                }
-                self.native_set_setting(hmi::ID, hmi::CONFIG_FILE, &cfg.to_json());
-                apply_config(Ok(cfg.clone()));
-                let clip_count = with_state(|s| {
-                    ensure_punchy_loaded(self, s);
-                    s.punchy.clips.len()
-                });
-                self.native_chat(&format!(
-                    "§6[Hold My Items] Punchy! FPA Mode toggled {} §7(speed {:.2}x, {} clips loaded).",
-                    if cfg.punchy_mode { "ON" } else { "OFF" },
-                    cfg.punchy_anim_speed,
-                    clip_count,
-                ));
+                self.native_chat("§a[Hold My Items] Reloaded config.json and Lua overrides.");
             }
             "ui" => {
                 let open = with_state(|s| {
-                    ensure_punchy_loaded(self, s);
-                    s.punchy.ui_open = !s.punchy.ui_open;
+                    s.overlay_open = !s.overlay_open;
                     s.overlay_closed_esc = false;
-                    s.punchy.ui_open
+                    s.overlay_open
                 });
                 if self.screen == Screen::Playing {
                     if open {
@@ -1954,90 +1502,9 @@ impl Game<'_> {
                     }
                 }
                 self.native_chat(&format!(
-                    "§6[Punchy! UI] Custom HUD overlay toggled {}.",
+                    "§6[Hold My Items] Custom HUD overlay toggled {}.",
                     if open { "ON" } else { "OFF" }
                 ));
-            }
-            "anim" => {
-                let sub2 = parts.next().unwrap_or("stats");
-                let main_hand_right = !self.settings.main_hand_left;
-                match sub2 {
-                    "list" => {
-                        let filter = parts.next().unwrap_or("").to_ascii_lowercase();
-                        let matches: Vec<String> = with_state(|s| {
-                            ensure_punchy_loaded(self, s);
-                            s.punchy_catalog
-                                .clips
-                                .keys()
-                                .filter(|k| filter.is_empty() || k.to_ascii_lowercase().contains(&filter))
-                                .take(15)
-                                .cloned()
-                                .collect()
-                        });
-                        if matches.is_empty() {
-                            self.native_chat("§c[Punchy Loader] No animations matched that filter.");
-                        } else {
-                            self.native_chat(&format!("§6[Punchy Loader] Clips: §f{}", matches.join(", ")));
-                        }
-                    }
-                    "info" => {
-                        let Some(clip_name) = parts.next() else {
-                            self.native_chat("§cUsage: /hmi anim info <clip_name>");
-                            return;
-                        };
-                        let desc = with_state(|s| {
-                            ensure_punchy_loaded(self, s);
-                            s.punchy_catalog.describe_clip(clip_name)
-                        });
-                        match desc {
-                            Some(txt) => self.native_chat(&format!("§6[Punchy Loader] §f{txt}")),
-                            None => self.native_chat(&format!("§c[Punchy Loader] Unknown clip '{clip_name}'.")),
-                        }
-                    }
-                    "play" => {
-                        let Some(clip_name) = parts.next() else {
-                            self.native_chat("§cUsage: /hmi anim play <clip_name> [main|off] [loop]");
-                            return;
-                        };
-                        let arg2 = parts.next().unwrap_or("main");
-                        let arg3 = parts.next().unwrap_or("");
-                        let is_off = arg2.eq_ignore_ascii_case("off") || arg3.eq_ignore_ascii_case("off");
-                        let looping = arg2.eq_ignore_ascii_case("loop") || arg3.eq_ignore_ascii_case("loop");
-                        let ok = with_state(|s| {
-                            ensure_punchy_loaded(self, s);
-                            s.punchy.play_clip_by_name(clip_name, !is_off, main_hand_right, looping)
-                        });
-                        if ok {
-                            self.native_chat(&format!(
-                                "§a[Punchy Loader] Playing '{clip_name}' on {} hand{}.",
-                                if is_off { "OFF" } else { "MAIN" },
-                                if looping { " (loop)" } else { "" }
-                            ));
-                        } else {
-                            self.native_chat(&format!("§c[Punchy Loader] Clip '{clip_name}' not found."));
-                        }
-                    }
-                    "stop" => {
-                        with_state(|s| s.punchy.stop_all_clips(0.0));
-                        self.native_chat("§e[Punchy Loader] Stopped all active clips.");
-                    }
-                    _ => {
-                        let sum = with_state(|s| {
-                            ensure_punchy_loaded(self, s);
-                            s.punchy_catalog.summary()
-                        });
-                        self.native_chat(&format!(
-                            "§6[Punchy Loader] §f{} clips §7| SplitHands: {} | DualHanded: {} | RightOnly: {} | LeftOnly: {} | CustomOverrides: {} | Sources: {} | Cmds: /hmi anim list [q], info <clip>, play <clip> [main|off] [loop], stop",
-                            sum.total_clips,
-                            sum.split_hands,
-                            sum.dual_handed,
-                            sum.right_only,
-                            sum.left_only,
-                            sum.custom_override_count,
-                            sum.sources.join(", "),
-                        ));
-                    }
-                }
             }
             "inspect" => {
                 let now = with_state(|s| {
@@ -2069,16 +1536,6 @@ impl Game<'_> {
                     self.native_chat("§cUsage: /hmi speed <4..24>");
                 }
             }
-            "outline" => {
-                let mut cfg = active_config(self).unwrap_or_default();
-                cfg.enchanted_outlines = !cfg.enchanted_outlines;
-                self.native_set_setting(hmi::ID, hmi::CONFIG_FILE, &cfg.to_json());
-                apply_config(Ok(cfg.clone()));
-                self.native_chat(&format!(
-                    "§e[Hold My Items] Enchanted tool outlines toggled {}.",
-                    if cfg.enchanted_outlines { "ON" } else { "OFF" }
-                ));
-            }
             "offset" => {
                 let x = parts.next().and_then(|v| v.parse::<f32>().ok());
                 let y = parts.next().and_then(|v| v.parse::<f32>().ok());
@@ -2101,9 +1558,7 @@ impl Game<'_> {
             _ => {
                 let cfg = active_config(self).unwrap_or_default();
                 self.native_chat(&format!(
-                    "§b[Hold My Items 5.2.3] §6Mode: {} ({:.2}x) §7| 3D Blocks: {} | Lights: {} | Speed: {}t | Commands: /hmi punchy [on|off|speed], /hmi ui, /hmi anim [list|info|play|stop], /hmi reload, /hmi inspect, /hmi outline, /hmi speed <ticks>, /hmi offset <x> <y> <z>, /hmi reset",
-                    if cfg.punchy_mode { "Punchy! FPA" } else { "HMI 5.2.3" },
-                    cfg.punchy_anim_speed,
+                    "§b[Hold My Items 5.2.3] §7| 3D Blocks: {} | Lights: {} | Speed: {}t | Commands: /hmi ui, /hmi reload, /hmi inspect, /hmi speed <ticks>, /hmi offset <x> <y> <z>, /hmi reset",
                     if cfg.block_render_3d { "ON" } else { "OFF" },
                     if cfg.dynamic_lights { "ON" } else { "OFF" },
                     cfg.swing_speed,
@@ -2112,7 +1567,7 @@ impl Game<'_> {
         }
     }
 
-    /// `native_mods`: lists Hold My Items 5.2.1 + Punchy! in `Options > Mods`.
+    /// `native_mods`: lists Hold My Items in `Options > Mods`.
     pub(crate) fn holdmyitems_mod_entry() -> NativeMod {
         NativeMod {
             id: hmi::ID.to_owned(),
@@ -2125,11 +1580,26 @@ impl Game<'_> {
                     hmi::INSPECT_KEY_DEFAULT.to_owned(),
                 ],
                 [
-                    hmi::PUNCHY_MENU_KEY.to_owned(),
-                    hmi::PUNCHY_MENU_KEY_LABEL.to_owned(),
-                    hmi::PUNCHY_MENU_KEY_DEFAULT.to_owned(),
+                    hmi::OVERLAY_KEY.to_owned(),
+                    hmi::OVERLAY_KEY_LABEL.to_owned(),
+                    hmi::OVERLAY_KEY_DEFAULT.to_owned(),
                 ],
             ],
+        }
+    }
+
+    /// Opens the in-world HMI HUD overlay, closing into `Screen::Playing` if in a world.
+    fn open_hmi_overlay(&mut self) {
+        with_state(|s| {
+            s.overlay_open = true;
+            s.overlay_closed_esc = false;
+        });
+        if self.player.is_some() {
+            self.settings.save(&Self::options_path());
+            self.pause = false;
+            self.dragging = false;
+            self.set_screen(Screen::Playing);
+            self.capture(false);
         }
     }
 
@@ -2143,24 +1613,11 @@ impl Game<'_> {
         match hmi::settings_click(&loaded_config(self), button) {
             Some(SettingsEffect::Save(cfg)) => {
                 self.native_set_setting(hmi::ID, hmi::CONFIG_FILE, &cfg.to_json());
-                with_state(|s| s.punchy.ui_tab = cfg.punchy_ui_tab.min(3));
+                with_state(|s| s.overlay_tab = cfg.ui_tab.min(2));
                 apply_config(Ok(cfg));
             }
             Some(SettingsEffect::Reload) => apply_config(read_config(self)),
-            Some(SettingsEffect::ToggleUi) => {
-                with_state(|s| {
-                    ensure_punchy_loaded(self, s);
-                    s.punchy.ui_open = true;
-                    s.overlay_closed_esc = false;
-                });
-                if self.player.is_some() {
-                    self.settings.save(&Self::options_path());
-                    self.pause = false;
-                    self.dragging = false;
-                    self.set_screen(Screen::Playing);
-                    self.capture(false);
-                }
-            }
+            Some(SettingsEffect::ToggleUi) => self.open_hmi_overlay(),
             None => {}
         }
     }

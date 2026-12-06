@@ -20,18 +20,6 @@ file = "crates/horizon-client/src/game.rs"
 name = "holdmyitems_native"
 source = "native.rs"
 
-[[module]]
-id = "punchy"
-file = "crates/horizon-client/src/game.rs"
-name = "holdmyitems_punchy"
-source = "punchy.rs"
-
-[[module]]
-id = "punchy_loader"
-file = "crates/horizon-client/src/game.rs"
-name = "holdmyitems_punchy_loader"
-source = "punchy_loader.rs"
-
 # Names the other built-in features this bundle asks for (sound physics, camera
 # overhaul). No injection: the client reads the feature ids out of the sources.
 [[module]]
