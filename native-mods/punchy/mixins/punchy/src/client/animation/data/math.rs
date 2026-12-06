@@ -87,6 +87,54 @@ impl Vec3 {
         Self::new(self.x * other.x, self.y * other.y, self.z * other.z)
     }
 
+    /// JOML `Vector3f.dot`.
+    pub fn dot(self, other: Self) -> f32 {
+        self.x * other.x + self.y * other.y + self.z * other.z
+    }
+
+    /// JOML `Vector3f.cross`.
+    pub fn cross(self, other: Self) -> Self {
+        Self::new(
+            self.y * other.z - self.z * other.y,
+            self.z * other.x - self.x * other.z,
+            self.x * other.y - self.y * other.x,
+        )
+    }
+
+    /// JOML `Vector3f.length`.
+    pub fn length(self) -> f32 {
+        (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
+    }
+
+    /// JOML `Vector3f.lengthSquared`.
+    pub fn length_squared(self) -> f32 {
+        self.x * self.x + self.y * self.y + self.z * self.z
+    }
+
+    /// JOML `Vector3f.normalize`: a zero vector stays zero (JOML would
+    /// produce NaNs; the boat math only normalizes non-zero directions
+    /// and a finite result keeps a degenerate frame from poisoning a
+    /// pose).
+    pub fn normalize(self) -> Self {
+        let len = self.length();
+        if len == 0.0 || !len.is_finite() {
+            return Self::ZERO;
+        }
+        self.scale(1.0 / len)
+    }
+
+    /// JOML `Vector3f.rotateX`: rotate about the X axis (radians).
+    pub fn rotate_x(self, angle_rad: f32) -> Self {
+        let (s, c) = angle_rad.sin_cos();
+        Self::new(self.x, c * self.y - s * self.z, s * self.y + c * self.z)
+    }
+
+    /// JOML `Vector3f.rotateY`: rotate about the Y axis (radians).
+    pub fn rotate_y(self, angle_rad: f32) -> Self {
+        let (s, c) = angle_rad.sin_cos();
+        Self::new(c * self.x + s * self.z, self.y, -s * self.x + c * self.z)
+    }
+
     /// JOML `Vector3f.lerp`: linear interpolation toward `other`.
     pub fn lerp(self, other: Self, t: f32) -> Self {
         Self::new(
@@ -216,6 +264,34 @@ impl Quat {
             z: a * self.z + b * end.z,
             w: a * self.w + b * end.w,
         }
+    }
+
+    /// JOML `Quaternionf.rotationTo(from, to)`: the shortest-arc
+    /// rotation taking direction `from` to direction `to` (both assumed
+    /// normalized, as JOML assumes).
+    pub fn rotation_to(from: Vec3, to: Vec3) -> Self {
+        let dot = from.dot(to);
+        if dot >= 1.0 - 1.0e-6 {
+            return Self::IDENTITY;
+        }
+        if dot <= -1.0 + 1.0e-6 {
+            // Opposite directions: rotate PI about any perpendicular axis.
+            let mut axis = Vec3::new(1.0, 0.0, 0.0).cross(from);
+            if axis.length_squared() < 1.0e-6 {
+                axis = Vec3::new(0.0, 1.0, 0.0).cross(from);
+            }
+            return Self::from_axis_angle(axis.normalize(), std::f32::consts::PI);
+        }
+        let axis = from.cross(to);
+        let s = ((1.0 + dot) * 2.0).sqrt();
+        let inv_s = 1.0 / s;
+        Self {
+            x: axis.x * inv_s,
+            y: axis.y * inv_s,
+            z: axis.z * inv_s,
+            w: s * 0.5,
+        }
+        .normalize()
     }
 
     /// Builds a quaternion from a pure rotation matrix given by its three

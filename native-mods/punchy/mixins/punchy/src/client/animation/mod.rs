@@ -12,5 +12,6 @@ pub mod key_easing;
 pub mod keyframe_channels;
 pub mod pose_handler;
 pub mod punchy_animation_manager;
+pub mod punchy_third_person_animation_manager;
 pub mod sound_names;
 pub mod timeline_crossfade;

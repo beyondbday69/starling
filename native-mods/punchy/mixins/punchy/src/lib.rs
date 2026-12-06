@@ -74,7 +74,10 @@ pub fn ensure_engine(first_person_json: &str, third_person_json: &str) {
     ENGINE.with(|engine| {
         if engine.borrow().is_none() {
             let builtin = parse_builtin(first_person_json, third_person_json);
-            *engine.borrow_mut() = Some(client::engine::PunchyEngine::new(builtin.first_person));
+            *engine.borrow_mut() = Some(client::engine::PunchyEngine::with_animations(
+                builtin.first_person,
+                builtin.third_person,
+            ));
         }
     });
 }
@@ -120,6 +123,13 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
     static LAST_POSES: std::cell::RefCell<Option<client::render::punchy_player_renderer::FramePose>> =
         const { std::cell::RefCell::new(None) };
+    // Stage 4a: the last frame's third-person pose matrices, computed
+    // from the TP manager alongside the first-person frame pose.
+    // Stored (and reported by the debug command through the engine)
+    // up to the pose-application boundary — Stage 4b's render-pose
+    // hook is what will consume them.
+    static LAST_TP_POSES: std::cell::RefCell<std::collections::HashMap<String, client::animation::data::mat4::Mat4>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// Parse and store the player geometry (`player.geo.json`), once.
@@ -146,6 +156,14 @@ pub fn engine_frame_pose(
     main_arm: client::state::Arm,
 ) -> Option<client::render::punchy_player_renderer::FramePose> {
     let poses = engine_frame(dt_seconds, partial_ticks);
+    // Stage 4a: compute and store the third-person pose for this
+    // frame too (up to the application boundary).
+    ENGINE.with(|engine| {
+        if let Some(engine) = engine.borrow().as_ref() {
+            let tp = engine.third_person_frame(partial_ticks);
+            LAST_TP_POSES.with(|last| *last.borrow_mut() = tp);
+        }
+    });
     let pose = PLAYER_GEO.with(|geo| {
         geo.borrow().as_ref().map(|geo| {
             client::render::punchy_player_renderer::FramePose::build(geo, &poses, main_arm)
@@ -153,6 +171,12 @@ pub fn engine_frame_pose(
     })?;
     LAST_POSES.with(|last| *last.borrow_mut() = Some(pose.clone()));
     Some(pose)
+}
+
+/// The last frame's third-person pose matrices by bone name (Stage
+/// 4a: stored for the debug surface and the Stage 4b boundary).
+pub fn last_third_person_pose() -> HashMap<String, client::animation::data::mat4::Mat4> {
+    LAST_TP_POSES.with(|last| last.borrow().clone())
 }
 
 /// The pose the frame hook last built (this frame's, when called

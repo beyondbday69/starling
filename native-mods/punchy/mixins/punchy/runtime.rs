@@ -394,7 +394,44 @@ impl<'a> crate::game::Game<'a> {
         snap.gliding = p.fall_flying;
         snap.riptide = p.auto_spin_attack_ticks > 0;
         snap.screen_open = self.pause;
+        snap.first_person = self.camera_type.is_first_person();
+        // Riding (Stage 4a): the host tracks the ridden vehicle's
+        // entity id, and its vehicle lists expose the same surface
+        // the Java machines read from the vehicle entity — the boat's
+        // paddle state / rowing time / input keys, and any mount's
+        // kind and speed. Everything the boat and riding machines
+        // read is live from here; see STAGE4_NOTES.md.
         snap.riding = RideKind::None;
+        if let Some(vehicle_id) = self.riding {
+            if let Some(boat) = self.boats.iter().find(|b| b.id == vehicle_id) {
+                snap.riding = RideKind::Boat;
+                snap.boat_paddle_left = boat.paddle_state(0);
+                snap.boat_paddle_right = boat.paddle_state(1);
+                snap.boat_rowing_time = [boat.rowing_time(0, 1.0), boat.rowing_time(1, 1.0)];
+                snap.boat_input = boat.input;
+                snap.mount_speed =
+                    (boat.velocity.x * boat.velocity.x + boat.velocity.z * boat.velocity.z)
+                        .sqrt() as f32;
+            } else if let Some(cart) = self.carts.iter().find(|c| c.id == vehicle_id) {
+                snap.riding = RideKind::Minecart;
+                snap.mount_speed =
+                    (cart.velocity.x * cart.velocity.x + cart.velocity.z * cart.velocity.z)
+                        .sqrt() as f32;
+            } else if let Some(mob) = self.mobs.iter().find(|m| m.id == vehicle_id) {
+                snap.riding = match mob.kind.id.as_str() {
+                    "minecraft:horse"
+                    | "minecraft:donkey"
+                    | "minecraft:mule"
+                    | "minecraft:skeleton_horse"
+                    | "minecraft:zombie_horse"
+                    | "minecraft:camel" => RideKind::Horse,
+                    _ => RideKind::Other,
+                };
+                snap.mount_speed =
+                    (mob.velocity.x * mob.velocity.x + mob.velocity.z * mob.velocity.z).sqrt()
+                        as f32;
+            }
+        }
 
         if let Ok(mut glue) = GLUE.lock() {
             // Attack press edge -> the tick's swing/attack events.

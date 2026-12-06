@@ -194,6 +194,72 @@ impl Mat4 {
         Self { m: inv }
     }
 
+    /// JOML `transformPosition`: apply the full matrix to a point.
+    pub fn transform_position(&self, v: Vec3) -> Vec3 {
+        let m = &self.m;
+        let w = m[3] * v.x + m[7] * v.y + m[11] * v.z + m[15];
+        let inv_w = if w == 0.0 { 1.0 } else { 1.0 / w };
+        Vec3::new(
+            (m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12]) * inv_w,
+            (m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13]) * inv_w,
+            (m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14]) * inv_w,
+        )
+    }
+
+    /// JOML `transformDirection`: apply only the 3×3 part (no
+    /// translation, no renormalisation).
+    pub fn transform_direction(&self, v: Vec3) -> Vec3 {
+        let m = &self.m;
+        Vec3::new(
+            m[0] * v.x + m[4] * v.y + m[8] * v.z,
+            m[1] * v.x + m[5] * v.y + m[9] * v.z,
+            m[2] * v.x + m[6] * v.y + m[10] * v.z,
+        )
+    }
+
+    /// JOML `setTranslation`: replace only the translation column.
+    pub fn set_translation(&mut self, t: Vec3) {
+        self.m[12] = t.x;
+        self.m[13] = t.y;
+        self.m[14] = t.z;
+    }
+
+    /// JOML `set(translation, quaternion, scale)`: overwrite with a TRS
+    /// composition.
+    pub fn set_trs(&mut self, translation: Vec3, rotation: Quat, scale: Vec3) {
+        *self = Self::from_trs(translation, rotation, scale);
+    }
+
+    /// JOML `translate(x, y, z)` (local-space post-multiply).
+    pub fn translate_local(self, t: Vec3) -> Self {
+        self.mul(Self::translation(t))
+    }
+
+    /// JOML `rotate(quaternion)` (local-space post-multiply).
+    pub fn rotate_local(self, q: Quat) -> Self {
+        self.mul(Self::from_trs(Vec3::ZERO, q, Vec3::ONE))
+    }
+
+    /// JOML `rotateX(angle)` (local-space post-multiply).
+    pub fn rotate_local_x(self, angle_rad: f32) -> Self {
+        self.rotate_local(Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), angle_rad))
+    }
+
+    /// JOML `rotateY(angle)` (local-space post-multiply).
+    pub fn rotate_local_y(self, angle_rad: f32) -> Self {
+        self.rotate_local(Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), angle_rad))
+    }
+
+    /// JOML `rotateZ(angle)` (local-space post-multiply).
+    pub fn rotate_local_z(self, angle_rad: f32) -> Self {
+        self.rotate_local(Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), angle_rad))
+    }
+
+    /// JOML `scale(x, y, z)` (local-space post-multiply).
+    pub fn scale_local(self, s: Vec3) -> Self {
+        self.mul(Self::scaling(s))
+    }
+
     /// JOML `getTranslation`.
     pub fn get_translation(&self) -> Vec3 {
         Vec3::new(self.m[12], self.m[13], self.m[14])

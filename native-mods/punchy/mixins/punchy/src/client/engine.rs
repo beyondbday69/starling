@@ -15,6 +15,9 @@ use super::animation::data::animation_clip::AnimationClip;
 use super::animation::data::mat4::Mat4;
 use super::animation::item_animation_manager::ItemAnimationManager;
 use super::animation::punchy_animation_manager::{ClipRegistry, PunchyAnimationManager};
+use super::animation::punchy_third_person_animation_manager::PunchyThirdPersonAnimationManager;
+use super::boat::BoatDriver;
+use super::replay::ReplayHands;
 use super::state::attack_state_machine::AttackStateMachine;
 use super::state::boat_rowing_state_machine::BoatRowingStateMachine;
 use super::state::bow_state_machine::BowStateMachine;
@@ -89,6 +92,16 @@ pub struct PunchyEngine {
     pub items: ItemAnimationManager,
     pub coordinator: AnimationIntentCoordinator,
     pub machines: StateMachines,
+    /// Stage 4a: the third-person animation manager (its own clip set
+    /// and handler, synced with the first-person handler per tick).
+    pub third_person: PunchyThirdPersonAnimationManager,
+    /// Stage 4a: the boat driver and its rigs (ticked after the state
+    /// machines, as Java's separate driver tick).
+    pub boat: BoatDriver,
+    /// Stage 4a: the viewed-player replay entry point. Held ready but
+    /// not driven: no hook yet supplies a viewed-player snapshot
+    /// (that is the Stage 4b render entry — see STAGE4_NOTES.md).
+    pub replay: ReplayHands,
     /// Engine wall clock in seconds (advanced by ticks and frames);
     /// feeds the inspect sound and the item manager's nanosecond
     /// clock, which Java reads from the system clock.
@@ -98,11 +111,26 @@ pub struct PunchyEngine {
 
 impl PunchyEngine {
     pub fn new(clips: HashMap<String, AnimationClip>) -> Self {
+        Self::with_animations(clips, HashMap::new())
+    }
+
+    /// The engine over both bundled clip sets (Stage 4a: the
+    /// third-person set now reaches the third-person manager instead
+    /// of being counted and dropped).
+    pub fn with_animations(
+        first_person: HashMap<String, AnimationClip>,
+        third_person: HashMap<String, AnimationClip>,
+    ) -> Self {
         Self {
-            manager: PunchyAnimationManager::new(ClipRegistry::from_clips(clips)),
+            manager: PunchyAnimationManager::new(ClipRegistry::from_clips(first_person)),
             items: ItemAnimationManager::new(),
             coordinator: AnimationIntentCoordinator::new(),
             machines: StateMachines::default(),
+            third_person: PunchyThirdPersonAnimationManager::new(ClipRegistry::from_clips(
+                third_person,
+            )),
+            boat: BoatDriver::new(),
+            replay: ReplayHands::new(),
             wall_seconds: 0.0,
             last_main_arm: super::state::Arm::Right,
         }
@@ -125,6 +153,13 @@ impl PunchyEngine {
             if self.manager.swim_handler.is_playing() {
                 self.manager.swim_handler.stop();
             }
+            // The boat driver still takes its leave path with no
+            // player (Java's driver tick runs and leaves), and the
+            // third-person sync blends out against the stopped
+            // first-person handler.
+            self.boat.tick(snap, &mut self.manager);
+            let speed = self.manager.animation_speed;
+            self.third_person.tick(&self.manager.pose_handler, speed);
             return;
         }
         self.coordinator.begin_tick();
@@ -191,6 +226,13 @@ impl PunchyEngine {
         self.manager
             .inspect_sound
             .flushed(self.wall_seconds, playback);
+        // Stage 4a, after the machines: the boat driver (Java ticks
+        // it from its own mixin; it plays the oar clips directly on
+        // the swim handler, over whatever the machines put there) and
+        // the third-person sync.
+        self.boat.tick(snap, &mut self.manager);
+        let speed = self.manager.animation_speed;
+        self.third_person.tick(&self.manager.pose_handler, speed);
     }
 
     /// Apply one winning intent to the handlers.
@@ -282,6 +324,19 @@ impl PunchyEngine {
         self.manager.pose_handler.current_clip_name()
     }
 
+    /// Stage 4a: the third-person handler's pose matrices for this
+    /// frame (computed from the TP manager; stored by the glue for
+    /// the debug surface — application to the player model is Stage
+    /// 4b).
+    pub fn third_person_frame(&self, partial_ticks: f32) -> HashMap<String, Mat4> {
+        self.third_person.pose_matrices(partial_ticks)
+    }
+
+    /// The third-person handler's current clip (debug/tests).
+    pub fn third_person_clip_name(&self) -> Option<&str> {
+        self.third_person.pose_handler.current_clip_name()
+    }
+
     /// A one-line dump of the engine's current state, for the debug
     /// chat command: current clips, times, and the machines with
     /// something to say.
@@ -310,6 +365,20 @@ impl PunchyEngine {
             self.machines.bow.is_drawing(),
             self.machines.spear.stage(),
             self.machines.idle.idle_ticks(),
+        ) + &format!(
+            " tp={} tp_playing={} tp_manual={} boat_holds={}/{} boat_rows={}/{} boat_clip={} boat_stowed={}",
+            self.third_person
+                .pose_handler
+                .current_clip_name()
+                .unwrap_or("-"),
+            self.third_person.pose_handler.is_playing(),
+            self.third_person.manual_clip_name().unwrap_or("-"),
+            self.boat.hands().holds(0),
+            self.boat.hands().holds(1),
+            self.boat.hands().rows(0),
+            self.boat.hands().rows(1),
+            self.boat.playing_clip_name().unwrap_or("-"),
+            self.boat.stowed(),
         )
     }
 

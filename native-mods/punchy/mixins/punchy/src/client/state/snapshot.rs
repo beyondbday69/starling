@@ -281,6 +281,20 @@ pub struct PlayerSnapshot {
     pub boat_paddle_right: bool,
     /// Mount speed for the riding machines' `anim_speed_` expressions.
     pub mount_speed: f32,
+    /// Stage 4a: the camera is in first person (Java's
+    /// `options.getCameraType().isFirstPerson()`, which `BoatDriver`
+    /// gates on). The glue reads the host's camera type.
+    pub first_person: bool,
+    /// Stage 4a: the ridden boat's `rowingTime(side, 1.0)` per side
+    /// (index 0 = left paddle, 1 = right), the phase source
+    /// `BoatDriver.steer` locks the rowing rig to. Zero when not in a
+    /// boat.
+    pub boat_rowing_time: [f32; 2],
+    /// Stage 4a: the ridden boat's input keys `[left, right, up, down]`
+    /// (the host boat's `input` array, Java's `options.keyLeft/...` as
+    /// the boat captured them). `BoatDriver`'s reverse-steering branch
+    /// reads `down`. All false when not in a boat.
+    pub boat_input: [bool; 4],
 
     // Body / environment, for the ambient machines.
     pub health_ratio: f32,
@@ -348,6 +362,9 @@ impl Default for PlayerSnapshot {
             boat_paddle_left: false,
             boat_paddle_right: false,
             mount_speed: 0.0,
+            first_person: false,
+            boat_rowing_time: [0.0, 0.0],
+            boat_input: [false; 4],
             health_ratio: 1.0,
             food_ratio: 1.0,
             in_desert: false,

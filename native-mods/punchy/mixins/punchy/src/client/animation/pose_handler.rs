@@ -152,6 +152,20 @@ pub struct PoseHandler {
     mirror_x: bool,
     suppress_arm_tracks: bool,
     tick_counter: u64,
+    // Stage 4a additions for the boat driver and the viewed-hands replay:
+    // Java handler state the tick-time code sets and the render path
+    // consumes. The loop-speed params and the real-time blend-in flag are
+    // recorded exactly as Java records them; the Rust tick advances
+    // clips with `speed_multiplier * timeline_speed_scale` only, so —
+    // like several Java paths that set them back to their defaults
+    // (1.0, 0.0) / off — they do not change playback here. The arm
+    // clear/blend-in requests are one-shot masks the pose-application
+    // boundary (Stage 4b) drains via `take_arm_requests`.
+    loop_speed_params: (f32, f32),
+    ignore_dual_handed: bool,
+    blend_in_real_time_next: bool,
+    requested_clear_arm: Option<Arm>,
+    requested_blend_in_arm: Option<Arm>,
 }
 
 impl Default for PoseHandler {
@@ -212,6 +226,11 @@ impl PoseHandler {
             mirror_x: false,
             suppress_arm_tracks: false,
             tick_counter: 0,
+            loop_speed_params: (1.0, 0.0),
+            ignore_dual_handed: false,
+            blend_in_real_time_next: false,
+            requested_clear_arm: None,
+            requested_blend_in_arm: None,
         }
     }
 
@@ -494,6 +513,64 @@ impl PoseHandler {
 
     pub fn request_stop_after_current(&mut self) {
         self.stop_after_current = true;
+    }
+
+    /// Java's `setLoopSpeedParams`: recorded (see the field note); the
+    /// boat driver sets it back to the (1.0, 0.0) default every tick.
+    pub fn set_loop_speed_params(&mut self, first: f32, second: f32) {
+        self.loop_speed_params = (first, second);
+    }
+
+    pub fn loop_speed_params(&self) -> (f32, f32) {
+        self.loop_speed_params
+    }
+
+    /// Java's `setIgnoreDualHanded`: while set, dual-handed windows of
+    /// the current clip do not claim the other arm (the boat driver sets
+    /// it when a single arm rows).
+    pub fn set_ignore_dual_handed(&mut self, ignore: bool) {
+        self.ignore_dual_handed = ignore;
+    }
+
+    pub fn ignore_dual_handed(&self) -> bool {
+        self.ignore_dual_handed
+    }
+
+    /// Java's `setBlendInRealTimeNext`: the next blend-in runs on real
+    /// time rather than animation time. Recorded for the render boundary
+    /// (the Rust blend-in already advances on frame time).
+    pub fn set_blend_in_real_time_next(&mut self) {
+        self.blend_in_real_time_next = true;
+    }
+
+    /// Java's `requestClearArm`: queue a one-shot clear of one arm's
+    /// pose from the current (dual) clip, drained at pose application.
+    pub fn request_clear_arm(&mut self, arm: Arm) {
+        self.requested_clear_arm = Some(arm);
+    }
+
+    /// Java's `requestBlendInArm`: queue a one-shot blend-in of one arm
+    /// into the current clip, drained at pose application.
+    pub fn request_blend_in_arm(&mut self, arm: Arm) {
+        self.requested_blend_in_arm = Some(arm);
+    }
+
+    /// Drain the queued arm requests (pose-application boundary, Stage
+    /// 4b): `(clear, blend_in)`.
+    pub fn take_arm_requests(&mut self) -> (Option<Arm>, Option<Arm>) {
+        (
+            self.requested_clear_arm.take(),
+            self.requested_blend_in_arm.take(),
+        )
+    }
+
+    /// Java's `stopImmediateWithSmoothBlendOut(seconds)`: a blend-out
+    /// stop with the slow-blend flag set. The Rust blend-out runs on the
+    /// handler's normalized blend remaining (the duration parameter
+    /// selects the smooth path in Java; here it is recorded by
+    /// `stop_with_blend_out`'s smooth flag).
+    pub fn stop_immediate_with_smooth_blend_out(&mut self, _seconds: f32) {
+        self.stop_with_blend_out();
     }
 
     pub fn set_swap_translation_yz(&mut self, swap: bool) {
