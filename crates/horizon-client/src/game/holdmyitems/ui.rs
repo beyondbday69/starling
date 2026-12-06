@@ -1,4 +1,4 @@
-//! Jacaranda-style settings screen for Hold My Items 5.2.3 + Punchy! FPA.
+//! Jacaranda-style settings screen for Hold My Items 5.2.3.
 //!
 //! Reuses `jacaranda::core::ui` (`Ui`, `Form`, `Theme`, `paint`) and
 //! `jacaranda::mc::ui::gfx::GfxImpl` so Hold My Items renders with the exact
@@ -35,14 +35,9 @@ use super::{
 /// Cap per-frame animation delta so a stall does not jump scroll/button easing.
 const MAX_STEP: f32 = 0.1;
 
-const TABS_FULL: [&str; 4] = [
-    "Viewmodel & Offsets",
-    "General & Effects",
-    "Punchy! FPA",
-    "Actions",
-];
+const TABS_FULL: [&str; 3] = ["Viewmodel & Offsets", "General & Effects", "Actions"];
 
-const TABS_COMPACT: [&str; 4] = ["Viewmodel", "General", "Punchy!", "Actions"];
+const TABS_COMPACT: [&str; 3] = ["Viewmodel", "General", "Actions"];
 
 /// Modal Jacaranda-styled configuration screen for Hold My Items.
 pub(in crate::game) struct HmiScreen {
@@ -68,7 +63,7 @@ impl HmiScreen {
         Self {
             parent,
             ui: Ui::new(),
-            tab: current.punchy_ui_tab.min(3),
+            tab: current.ui_tab.min(2),
             saved: current.clone(),
             config: current,
             dirty: false,
@@ -166,57 +161,11 @@ impl HmiScreen {
         let title = "Hold My Items 5.2.3";
         paint::heading(g, title, x0 + 10, y0 + 9, t.ink_1);
 
-        let chip_x = x0 + 10 + paint::heading_width(g, title) + 10;
-        let mode_label = if self.config.punchy_mode {
-            "Punchy! FPA"
-        } else {
-            "HMI 5.2.3"
-        };
-        let chip_w = g.text_width(mode_label) + 14;
         let close_w = 18;
         let close_x = x1 - 8 - close_w;
         let theme_label = if theme::dark() { "Light" } else { "Dark" };
         let theme_w = 42.max(g.text_width(theme_label) + 14);
         let theme_x = close_x - 6 - theme_w;
-
-        if chip_x + chip_w + 8 <= theme_x {
-            let chip_y = y0 + 6;
-            let chip_h = 16;
-            let hot = self
-                .ui
-                .hover(chip_x, chip_y, chip_x + chip_w, chip_y + chip_h);
-            let bevel = if self.config.punchy_mode {
-                t.accent
-            } else {
-                t.light.with_face(if hot { t.j50 } else { t.chip })
-            };
-            paint::bevel(
-                g,
-                chip_x,
-                chip_y,
-                chip_x + chip_w,
-                chip_y + chip_h,
-                bevel,
-                1,
-                false,
-            );
-            let ink = if self.config.punchy_mode {
-                theme::Theme::INK_ON_ACCENT
-            } else {
-                t.ink_2
-            };
-            paint::ink(g, mode_label, chip_x + 7, chip_y + 4, ink);
-            if hot {
-                self.ui.tooltip("Click to switch animation mode.");
-            }
-            if self
-                .ui
-                .click(chip_x, chip_y, chip_x + chip_w, chip_y + chip_h)
-            {
-                self.config.punchy_mode = !self.config.punchy_mode;
-                self.mark_changed();
-            }
-        }
 
         if self.ui.button(
             g,
@@ -255,10 +204,10 @@ impl HmiScreen {
             None,
             self.tab as i32,
         );
-        let next_tab = chosen.clamp(0, 3) as usize;
+        let next_tab = chosen.clamp(0, 2) as usize;
         if next_tab != self.tab {
             self.tab = next_tab;
-            self.config.punchy_ui_tab = next_tab;
+            self.config.ui_tab = next_tab;
             self.mark_changed();
         }
 
@@ -273,7 +222,6 @@ impl HmiScreen {
         match self.tab {
             0 => self.draw_viewmodel_tab(&mut form, g, &mut changed),
             1 => self.draw_general_tab(&mut form, g, &mut changed),
-            2 => self.draw_punchy_tab(&mut form, g, &mut changed),
             _ => self.draw_actions_tab(&mut form, g, &mut changed),
         }
 
@@ -422,112 +370,6 @@ impl HmiScreen {
             &mut self.config.sword_counter_attack,
             changed,
         );
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Enchanted Tool Outlines",
-            "Highlight enchanted held tools with a subtle outline.",
-            &mut self.config.enchanted_outlines,
-            changed,
-        );
-    }
-
-    fn draw_punchy_tab(&mut self, f: &mut Form, g: &mut dyn Gfx, changed: &mut bool) {
-        f.heading(g, "Animation Engine");
-        let mode = f.segmented(
-            &mut self.ui,
-            g,
-            "Animation Mode",
-            &["Hold My Items 5.2.3", "Punchy! FPA"],
-            i32::from(self.config.punchy_mode),
-            Some("Switch between classic Hold My Items 5.2.3 and Punchy! first-person animations."),
-        );
-        let punchy_on = mode == 1;
-        if punchy_on != self.config.punchy_mode {
-            self.config.punchy_mode = punchy_on;
-            *changed = true;
-        }
-
-        slider_f32(
-            f,
-            &mut self.ui,
-            g,
-            "Punchy! Anim Speed",
-            0.25,
-            2.50,
-            1.0,
-            0.05,
-            "%.2fx",
-            "Playback speed multiplier for Punchy! animations (0.25x to 2.50x).",
-            &mut self.config.punchy_anim_speed,
-            changed,
-        );
-
-        f.heading(g, "Punchy! Features");
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Punchy! Custom HUD UI",
-            "Use the styled Punchy! theme for the in-world HUD overlay.",
-            &mut self.config.punchy_custom_ui,
-            changed,
-        );
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Camera Animations",
-            "Apply Punchy! first-person camera tilts and impact motion.",
-            &mut self.config.punchy_camera_animations,
-            changed,
-        );
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Walk Bob & Lean",
-            "Procedural arm sway and body lean while moving.",
-            &mut self.config.punchy_walk_bob,
-            changed,
-        );
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Sprint Swing",
-            "Blend sprint posture into held item animations.",
-            &mut self.config.punchy_sprint_swing,
-            changed,
-        );
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Swim Animations",
-            "Animate arms and held items while swimming.",
-            &mut self.config.punchy_swim_anim,
-            changed,
-        );
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Arm Physics Lag",
-            "Add springy inertia to arms when turning the camera.",
-            &mut self.config.punchy_arm_physics,
-            changed,
-        );
-        toggle_bool(
-            f,
-            &mut self.ui,
-            g,
-            "Show Empty Offhand",
-            "Render the empty offhand arm in first-person view.",
-            &mut self.config.punchy_show_empty_offhand,
-            changed,
-        );
     }
 
     fn draw_actions_tab(&mut self, f: &mut Form, g: &mut dyn Gfx, changed: &mut bool) {
@@ -535,10 +377,10 @@ impl HmiScreen {
         if f.button(
             &mut self.ui,
             g,
-            "Punchy! In-World Overlay",
+            "In-World Overlay",
             "Open Overlay",
             false,
-            Some("Closes this window and opens the compact in-world Punchy! HUD overlay."),
+            Some("Closes this window and opens the compact in-world HUD overlay."),
         ) {
             if self.dirty {
                 self.saved = self.config.clone();
@@ -555,10 +397,10 @@ impl HmiScreen {
             "Reset All Defaults",
             "Reset All",
             false,
-            Some("Restores all Hold My Items and Punchy! settings to their defaults."),
+            Some("Restores all Hold My Items settings to their defaults."),
         ) {
             self.config = Config::default();
-            self.config.punchy_ui_tab = self.tab;
+            self.config.ui_tab = self.tab;
             *changed = true;
         }
 
@@ -581,7 +423,7 @@ impl HmiScreen {
             .button(g, "footer/reset", x0 + 10, by, 60, bh, "Reset", false)
         {
             self.config = Config::default();
-            self.config.punchy_ui_tab = self.tab;
+            self.config.ui_tab = self.tab;
             self.mark_changed();
         }
 
@@ -749,7 +591,7 @@ impl Game<'_> {
         let parent = screen.parent();
         if open_overlay {
             self.hmi_screen = None;
-            self.open_punchy_overlay();
+            self.open_hmi_overlay();
         } else if !open {
             self.hmi_screen = None;
             self.set_screen(parent);

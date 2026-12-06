@@ -4,15 +4,16 @@
 use std::collections::HashMap;
 
 pub const ID: &str = "holdmyitems";
-pub const TITLE: &str = "Hold My Items 5.2.3 + Punchy!";
-pub const DESCRIPTION: &str = "First-person hand & item physics, 3D block/item poses, Punchy! FPA animation engine toggle, and custom tabbed UI.";
+pub const TITLE: &str = "Hold My Items 5.2.3";
+pub const DESCRIPTION: &str =
+    "First-person hand & item physics, 3D block/item poses, and custom tabbed UI.";
 pub const CONFIG_FILE: &str = "config.json";
 pub const INSPECT_KEY: &str = "inspect";
 pub const INSPECT_KEY_LABEL: &str = "Inspect Held Item";
 pub const INSPECT_KEY_DEFAULT: &str = "key.keyboard.c";
-pub const PUNCHY_MENU_KEY: &str = "punchy_menu";
-pub const PUNCHY_MENU_KEY_LABEL: &str = "Open Punchy! Custom UI";
-pub const PUNCHY_MENU_KEY_DEFAULT: &str = "key.keyboard.p";
+pub const OVERLAY_KEY: &str = "overlay";
+pub const OVERLAY_KEY_LABEL: &str = "Open Hold My Items Overlay";
+pub const OVERLAY_KEY_DEFAULT: &str = "key.keyboard.p";
 
 pub const COMMAND_HMI: &str = "hmi";
 pub const COMMAND_HOLDMYITEMS: &str = "holdmyitems";
@@ -416,17 +417,7 @@ pub struct Config {
     pub camera_shake: bool,
     pub switch_sounds: bool,
     pub sword_counter_attack: bool,
-    pub enchanted_outlines: bool,
-    pub punchy_mode: bool,
-    pub punchy_anim_speed: f32,
-    pub punchy_camera_animations: bool,
-    pub punchy_walk_bob: bool,
-    pub punchy_sprint_swing: bool,
-    pub punchy_swim_anim: bool,
-    pub punchy_show_empty_offhand: bool,
-    pub punchy_arm_physics: bool,
-    pub punchy_custom_ui: bool,
-    pub punchy_ui_tab: usize,
+    pub ui_tab: usize,
 }
 
 impl Default for Config {
@@ -442,17 +433,7 @@ impl Default for Config {
             camera_shake: true,
             switch_sounds: true,
             sword_counter_attack: true,
-            enchanted_outlines: true,
-            punchy_mode: false,
-            punchy_anim_speed: 1.0,
-            punchy_camera_animations: true,
-            punchy_walk_bob: true,
-            punchy_sprint_swing: true,
-            punchy_swim_anim: true,
-            punchy_show_empty_offhand: false,
-            punchy_arm_physics: true,
-            punchy_custom_ui: true,
-            punchy_ui_tab: 0,
+            ui_tab: 0,
         }
     }
 }
@@ -481,17 +462,7 @@ impl Config {
                 "  \"camera_shake\": {},\n",
                 "  \"switch_sounds\": {},\n",
                 "  \"sword_counter_attack\": {},\n",
-                "  \"enchanted_outlines\": {},\n",
-                "  \"punchy_mode\": {},\n",
-                "  \"punchy_anim_speed\": {:.2},\n",
-                "  \"punchy_camera_animations\": {},\n",
-                "  \"punchy_walk_bob\": {},\n",
-                "  \"punchy_sprint_swing\": {},\n",
-                "  \"punchy_swim_anim\": {},\n",
-                "  \"punchy_show_empty_offhand\": {},\n",
-                "  \"punchy_arm_physics\": {},\n",
-                "  \"punchy_custom_ui\": {},\n",
-                "  \"punchy_ui_tab\": {}\n",
+                "  \"ui_tab\": {}\n",
                 "}}\n"
             ),
             self.x_offset,
@@ -504,17 +475,7 @@ impl Config {
             self.camera_shake,
             self.switch_sounds,
             self.sword_counter_attack,
-            self.enchanted_outlines,
-            self.punchy_mode,
-            self.punchy_anim_speed,
-            self.punchy_camera_animations,
-            self.punchy_walk_bob,
-            self.punchy_sprint_swing,
-            self.punchy_swim_anim,
-            self.punchy_show_empty_offhand,
-            self.punchy_arm_physics,
-            self.punchy_custom_ui,
-            self.punchy_ui_tab,
+            self.ui_tab,
         )
     }
 
@@ -581,44 +542,11 @@ impl Config {
                 "sword_counter_attack" | "swordCounterAttack" => {
                     cfg.sword_counter_attack = parse_bool(v)?;
                 }
-                "enchanted_outlines" | "enchantedOutlines" => {
-                    cfg.enchanted_outlines = parse_bool(v)?;
-                }
-                "punchy_mode" | "punchyMode" => {
-                    cfg.punchy_mode = parse_bool(v)?;
-                }
-                "punchy_anim_speed" | "punchyAnimSpeed" => {
-                    cfg.punchy_anim_speed = v
-                        .parse::<f32>()
-                        .map_err(|_| format!("invalid punchy_anim_speed: {v}"))?
-                        .clamp(0.5, 7.0);
-                }
-                "punchy_camera_animations" | "punchyCameraAnimations" => {
-                    cfg.punchy_camera_animations = parse_bool(v)?;
-                }
-                "punchy_walk_bob" | "punchyWalkBob" => {
-                    cfg.punchy_walk_bob = parse_bool(v)?;
-                }
-                "punchy_sprint_swing" | "punchySprintSwing" => {
-                    cfg.punchy_sprint_swing = parse_bool(v)?;
-                }
-                "punchy_swim_anim" | "punchySwimAnim" => {
-                    cfg.punchy_swim_anim = parse_bool(v)?;
-                }
-                "punchy_show_empty_offhand" | "punchyShowEmptyOffhand" => {
-                    cfg.punchy_show_empty_offhand = parse_bool(v)?;
-                }
-                "punchy_arm_physics" | "punchyArmPhysics" => {
-                    cfg.punchy_arm_physics = parse_bool(v)?;
-                }
-                "punchy_custom_ui" | "punchyCustomUi" => {
-                    cfg.punchy_custom_ui = parse_bool(v)?;
-                }
-                "punchy_ui_tab" | "punchyUiTab" => {
-                    cfg.punchy_ui_tab = v
+                "ui_tab" | "uiTab" => {
+                    cfg.ui_tab = v
                         .parse::<usize>()
-                        .map_err(|_| format!("invalid punchy_ui_tab: {v}"))?
-                        .min(3);
+                        .map_err(|_| format!("invalid ui_tab: {v}"))?
+                        .min(2);
                 }
                 _ => {}
             }
@@ -639,21 +567,18 @@ fn on_off(v: bool) -> &'static str {
     if v { "ON" } else { "OFF" }
 }
 
-pub const PUNCHY_TAB_NAMES: [&str; 4] = ["General", "Punchy!", "Motion", "Items"];
+pub const TAB_NAMES: [&str; 3] = ["General", "Motion", "Items"];
 
 fn tab_strip(active: usize) -> String {
-    let mut parts = [String::new(), String::new(), String::new(), String::new()];
-    for (i, name) in PUNCHY_TAB_NAMES.iter().enumerate() {
+    let mut parts = [String::new(), String::new(), String::new()];
+    for (i, name) in TAB_NAMES.iter().enumerate() {
         parts[i] = if i == active {
             format!("[{name}]")
         } else {
             (*name).to_owned()
         };
     }
-    format!(
-        "Tab: {}  {}  {}  {}",
-        parts[0], parts[1], parts[2], parts[3]
-    )
+    format!("Tab: {}  {}  {}", parts[0], parts[1], parts[2])
 }
 
 fn cycle_offset(c: &mut Config) {
@@ -672,36 +597,12 @@ fn cycle_offset(c: &mut Config) {
     }
 }
 
-fn cycle_punchy_speed(speed: f32) -> f32 {
-    if speed < 1.25 {
-        1.5
-    } else if speed < 1.75 {
-        2.0
-    } else if speed < 2.25 {
-        2.5
-    } else if speed < 2.75 {
-        3.0
-    } else if speed < 3.5 {
-        4.0
-    } else {
-        1.0
-    }
-}
-
 pub fn settings_labels(loaded: &LoadedConfig) -> Vec<String> {
     let Ok(c) = loaded else {
         return vec!["Reload config.json: Fix syntax error".to_owned()];
     };
-    let engine_label = if c.punchy_mode {
-        "Punchy! FPA (3.2b)"
-    } else {
-        "Hold My Items 5.2.3"
-    };
-    let mut out = vec![
-        format!("Animation Mode: {engine_label}"),
-        tab_strip(c.punchy_ui_tab.min(3)),
-    ];
-    match c.punchy_ui_tab.min(3) {
+    let mut out = vec![tab_strip(c.ui_tab.min(2))];
+    match c.ui_tab.min(2) {
         0 => {
             out.push(format!("3D Held Blocks: {}", on_off(c.block_render_3d)));
             out.push(format!(
@@ -724,57 +625,16 @@ pub fn settings_labels(loaded: &LoadedConfig) -> Vec<String> {
                 "Alternating Sword Combos: {}",
                 on_off(c.sword_counter_attack)
             ));
-            out.push(format!(
-                "Enchanted Tool Outlines: {}",
-                on_off(c.enchanted_outlines)
-            ));
         }
         1 => {
-            out.push(format!("Punchy! Mode Toggle: {}", on_off(c.punchy_mode)));
-            out.push(format!(
-                "Punchy! Custom HUD UI: {}",
-                on_off(c.punchy_custom_ui)
-            ));
-            out.push(format!("Punchy! Anim Speed: {:.2}x", c.punchy_anim_speed));
-            out.push(format!(
-                "Punchy! Camera Animations: {}",
-                on_off(c.punchy_camera_animations)
-            ));
-            out.push(format!(
-                "Punchy! Walk Bob & Lean: {}",
-                on_off(c.punchy_walk_bob)
-            ));
-            out.push(format!(
-                "Punchy! Sprint Swing: {}",
-                on_off(c.punchy_sprint_swing)
-            ));
-            out.push(format!(
-                "Punchy! Show Empty Offhand: {}",
-                on_off(c.punchy_show_empty_offhand)
-            ));
-        }
-        2 => {
             out.push(format!("Base Swing Speed: {} ticks", c.swing_speed));
             out.push(format!(
                 "Viewmodel Offset: X {:+.2} / Y {:+.2} / Z {:+.2}",
                 c.x_offset, c.y_offset, c.z_offset
             ));
-            out.push(format!(
-                "Punchy! Arm Physics Lag: {}",
-                on_off(c.punchy_arm_physics)
-            ));
-            out.push(format!(
-                "Punchy! Swim Animations: {}",
-                on_off(c.punchy_swim_anim)
-            ));
-            out.push(format!("Punchy! Anim Speed: {:.2}x", c.punchy_anim_speed));
         }
         _ => {
             out.push(format!("3D Held Blocks: {}", on_off(c.block_render_3d)));
-            out.push(format!(
-                "Enchanted Tool Outlines: {}",
-                on_off(c.enchanted_outlines)
-            ));
             out.push(format!(
                 "Dynamic Hand Lighting: {}",
                 on_off(c.dynamic_lights)
@@ -783,13 +643,9 @@ pub fn settings_labels(loaded: &LoadedConfig) -> Vec<String> {
                 "Alternating Sword Combos: {}",
                 on_off(c.sword_counter_attack)
             ));
-            out.push(format!(
-                "Punchy! Show Empty Offhand: {}",
-                on_off(c.punchy_show_empty_offhand)
-            ));
         }
     }
-    out.push("Punchy! Custom Overlay [P]: Open".to_owned());
+    out.push("Custom Overlay [P]: Open".to_owned());
     out.push("Reset Hold My Items Defaults: Reset".to_owned());
     out
 }
@@ -798,19 +654,16 @@ pub fn settings_click(loaded: &LoadedConfig, button: usize) -> Option<SettingsEf
     let Ok(mut c) = loaded.clone() else {
         return (button == 0).then_some(SettingsEffect::Reload);
     };
-    let tab = c.punchy_ui_tab.min(3);
+    let tab = c.ui_tab.min(2);
     let tab_len = match tab {
-        0 | 1 => 7,
-        _ => 5,
+        0 => 6,
+        1 => 2,
+        _ => 3,
     };
-    let ui_btn = 2 + tab_len;
+    let ui_btn = 1 + tab_len;
     let reset_btn = ui_btn + 1;
     if button == 0 {
-        c.punchy_mode = !c.punchy_mode;
-        return Some(SettingsEffect::Save(c));
-    }
-    if button == 1 {
-        c.punchy_ui_tab = (tab + 1) % 4;
+        c.ui_tab = (tab + 1) % 3;
         return Some(SettingsEffect::Save(c));
     }
     if button == ui_btn {
@@ -818,10 +671,10 @@ pub fn settings_click(loaded: &LoadedConfig, button: usize) -> Option<SettingsEf
     }
     if button == reset_btn {
         let mut reset = Config::default();
-        reset.punchy_ui_tab = tab;
+        reset.ui_tab = tab;
         return Some(SettingsEffect::Save(reset));
     }
-    let idx = button - 2;
+    let idx = button - 1;
     match tab {
         0 => match idx {
             0 => c.block_render_3d = !c.block_render_3d,
@@ -830,20 +683,9 @@ pub fn settings_click(loaded: &LoadedConfig, button: usize) -> Option<SettingsEf
             3 => c.camera_shake = !c.camera_shake,
             4 => c.switch_sounds = !c.switch_sounds,
             5 => c.sword_counter_attack = !c.sword_counter_attack,
-            6 => c.enchanted_outlines = !c.enchanted_outlines,
             _ => return None,
         },
         1 => match idx {
-            0 => c.punchy_mode = !c.punchy_mode,
-            1 => c.punchy_custom_ui = !c.punchy_custom_ui,
-            2 => c.punchy_anim_speed = cycle_punchy_speed(c.punchy_anim_speed),
-            3 => c.punchy_camera_animations = !c.punchy_camera_animations,
-            4 => c.punchy_walk_bob = !c.punchy_walk_bob,
-            5 => c.punchy_sprint_swing = !c.punchy_sprint_swing,
-            6 => c.punchy_show_empty_offhand = !c.punchy_show_empty_offhand,
-            _ => return None,
-        },
-        2 => match idx {
             0 => {
                 c.swing_speed = match c.swing_speed {
                     6 => 8,
@@ -854,17 +696,12 @@ pub fn settings_click(loaded: &LoadedConfig, button: usize) -> Option<SettingsEf
                 };
             }
             1 => cycle_offset(&mut c),
-            2 => c.punchy_arm_physics = !c.punchy_arm_physics,
-            3 => c.punchy_swim_anim = !c.punchy_swim_anim,
-            4 => c.punchy_anim_speed = cycle_punchy_speed(c.punchy_anim_speed),
             _ => return None,
         },
         _ => match idx {
             0 => c.block_render_3d = !c.block_render_3d,
-            1 => c.enchanted_outlines = !c.enchanted_outlines,
-            2 => c.dynamic_lights = !c.dynamic_lights,
-            3 => c.sword_counter_attack = !c.sword_counter_attack,
-            4 => c.punchy_show_empty_offhand = !c.punchy_show_empty_offhand,
+            1 => c.dynamic_lights = !c.dynamic_lights,
+            2 => c.sword_counter_attack = !c.sword_counter_attack,
             _ => return None,
         },
     }
@@ -4514,33 +4351,27 @@ mod tests {
         cfg.x_offset = 0.05;
         cfg.swing_speed = 12;
         cfg.dynamic_lights = false;
-        cfg.punchy_mode = true;
-        cfg.punchy_anim_speed = 2.5;
-        cfg.punchy_ui_tab = 1;
+        cfg.ui_tab = 1;
         let json = cfg.to_json();
         let parsed = Config::from_json(&json).expect("valid config json");
         assert_eq!(parsed, cfg);
 
         let labels_tab1 = settings_labels(&Ok(cfg.clone()));
-        assert_eq!(labels_tab1.len(), 11);
-        assert!(
-            labels_tab1
-                .iter()
-                .any(|l| l == "Punchy! Custom Overlay [P]: Open")
-        );
+        assert_eq!(labels_tab1.len(), 5);
+        assert!(labels_tab1.iter().any(|l| l == "Custom Overlay [P]: Open"));
         if let Some(SettingsEffect::Save(updated)) = settings_click(&Ok(cfg.clone()), 0) {
-            assert!(!updated.punchy_mode);
+            assert_eq!(updated.ui_tab, 2);
         } else {
-            panic!("expected Save effect for mode toggle");
+            panic!("expected Save effect for tab cycle");
         }
-        if let Some(SettingsEffect::ToggleUi) = settings_click(&Ok(cfg.clone()), 9) {
+        if let Some(SettingsEffect::ToggleUi) = settings_click(&Ok(cfg.clone()), 3) {
         } else {
             panic!("expected ToggleUi effect");
         }
-        cfg.punchy_ui_tab = 0;
+        cfg.ui_tab = 0;
         let labels_tab0 = settings_labels(&Ok(cfg.clone()));
-        assert_eq!(labels_tab0.len(), 11);
-        if let Some(SettingsEffect::Save(updated)) = settings_click(&Ok(cfg), 4) {
+        assert_eq!(labels_tab0.len(), 9);
+        if let Some(SettingsEffect::Save(updated)) = settings_click(&Ok(cfg), 3) {
             assert!(updated.dynamic_lights);
         } else {
             panic!("expected Save effect for dynamic_lights");
