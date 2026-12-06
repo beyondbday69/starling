@@ -19,6 +19,12 @@
 // HUD menu overlay (draw + key/mouse drive, the Hold My Items
 // overlay pattern), and the rebindable inspect / open-menu keys
 // (declared in list.rs, read through `native_mod_key`).
+// Stage 6 adds: the bundled sound pack registration (the merged
+// sounds.json + the 22 .oggs, enabled like Hold My Items' pack)
+// and the per-tick playback drain — the engine's decided sounds
+// resolve against the client's resources and play through
+// `Game::play_local_sound`, with the started handles kept so a
+// reset can stop them (Java's active-sound list).
 
 use crate::game::punchy::client::animation::data::mat4::Mat4 as PunchyMat4;
 use crate::game::punchy::client::render::render_pipelines_bridge::is_identity_delta;
@@ -63,6 +69,61 @@ static GLUE: std::sync::Mutex<GlueState> = std::sync::Mutex::new(GlueState {
     using_ticks: 0,
     fall_distance: 0.0,
 });
+
+/// Stage 6: the bundled sound pack (pack.mcmeta + the merged
+/// sounds.json + the 22 animation-sound .oggs), written into the
+/// packs folder and enabled like Hold My Items' bundled pack, so
+/// the client's sound system knows `punchy:animationssounds/*`.
+const PUNCHY_PACK: &[u8] = crate::native_data!("punchy", "punchy-pack.zip");
+const PUNCHY_PACK_FILENAME: &str = "punchy-pack.zip";
+const PUNCHY_PACK_ID: &str = "file/punchy-pack.zip";
+
+/// Stage 6 glue state for playback: the pack is ensured once, the
+/// client's defined sound events are cached on first use (the
+/// host's `sound_events` builds a fresh list per call), and the
+/// handles of the plays this mod started are kept so a reset can
+/// stop them (Java's `ACTIVE_ANIMATION_SOUNDS`).
+#[derive(Default)]
+struct SoundGlue {
+    pack_ensured: bool,
+    sound_events: Option<std::collections::HashSet<String>>,
+    active_sounds: Vec<crate::mod_api::SoundRef>,
+}
+
+static SOUND_GLUE: std::sync::Mutex<SoundGlue> = std::sync::Mutex::new(SoundGlue {
+    pack_ensured: false,
+    sound_events: None,
+    active_sounds: Vec::new(),
+});
+
+/// Stage 6: Java's `SoundSource` lookup for a category name
+/// (case-insensitive, against the source's name, its plural and its
+/// enum name); Master when nothing matches.
+fn punchy_sound_source(category: Option<&str>) -> crate::mod_api::SoundSource {
+    use crate::mod_api::SoundSource;
+    let Some(category) = category else {
+        return SoundSource::Master;
+    };
+    let name = category.trim().to_ascii_lowercase();
+    for (source, names) in [
+        (SoundSource::Master, ["master", "masters"][..].as_ref()),
+        (SoundSource::Music, ["music", "musics"].as_ref()),
+        (SoundSource::Records, ["record", "records"].as_ref()),
+        (SoundSource::Weather, ["weather", "weathers"].as_ref()),
+        (SoundSource::Blocks, ["block", "blocks"].as_ref()),
+        (SoundSource::Hostile, ["hostile", "hostiles"].as_ref()),
+        (SoundSource::Neutral, ["neutral", "neutrals"].as_ref()),
+        (SoundSource::Players, ["player", "players"].as_ref()),
+        (SoundSource::Ambient, ["ambient", "ambients"].as_ref()),
+        (SoundSource::Voice, ["voice", "voices"].as_ref()),
+        (SoundSource::Ui, ["ui", "uis"].as_ref()),
+    ] {
+        if names.iter().any(|n| *n == name) {
+            return source;
+        }
+    }
+    SoundSource::Master
+}
 
 /// Stage 5: the mod's lang table (the bundled `en_us.json`, staged
 /// in the bundle's `data/` like the animation files), parsed once.
@@ -233,6 +294,126 @@ impl<'a> crate::game::Game<'a> {
         punchy_ensure_engine();
         let snapshot = self.punchy_snapshot();
         crate::game::punchy::engine_tick(&snapshot);
+        self.punchy_play_sounds();
+    }
+
+    /// Stage 6: register the bundled sound pack once (the same
+    /// bundled-pack pattern Hold My Items uses): write the zip into
+    /// the packs folder when it changed, enable it in the settings
+    /// and reload the packs when it was not already live.
+    fn punchy_ensure_sound_pack(&mut self) {
+        let dir = crate::game::packs::packs_dir();
+        let path = dir.join(PUNCHY_PACK_FILENAME);
+        let needs_write = std::fs::metadata(&path)
+            .map(|m| m.len() != PUNCHY_PACK.len() as u64)
+            .unwrap_or(true);
+        if needs_write && std::fs::write(&path, PUNCHY_PACK).is_err() {
+            return;
+        }
+        let mut added = false;
+        if !self
+            .settings
+            .resource_packs
+            .iter()
+            .any(|p| p == PUNCHY_PACK_ID)
+        {
+            self.settings.resource_packs.push(PUNCHY_PACK_ID.to_string());
+            self.settings.save(&Self::options_path());
+            added = true;
+        }
+        if needs_write || added {
+            let live = self
+                .pack
+                .packs
+                .iter()
+                .any(|p| p.id == PUNCHY_PACK_ID || p.path == path);
+            if !live {
+                self.reload_packs();
+            }
+        }
+    }
+
+    /// Stage 6: play what the engine's last tick decided. The scan's
+    /// plays resolve against the client's resources (Java's
+    /// `McClipSounds.play`): file sounds play the
+    /// `punchy:animationssounds/<name>` events the bundled pack
+    /// registers, at the 0.25 base volume; event sounds play at
+    /// base 1. Plays Java tracks are kept by handle so the scan's
+    /// stop request (a new playback, a cut-short clip) stops them;
+    /// a natural finish only forgets the handles.
+    fn punchy_play_sounds(&mut self) {
+        use crate::game::punchy::client::api::mc_clip_sounds;
+        let (tracked, untracked, (stop, forget)) =
+            crate::game::punchy::engine_take_sound_plays();
+        let mut glue = match SOUND_GLUE.lock() {
+            Ok(glue) => glue,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if !glue.pack_ensured {
+            glue.pack_ensured = true;
+            drop(glue);
+            self.punchy_ensure_sound_pack();
+            glue = match SOUND_GLUE.lock() {
+                Ok(glue) => glue,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+        }
+        if stop {
+            for sound in glue.active_sounds.drain(..) {
+                self.sound_stop(sound);
+            }
+        } else if forget {
+            glue.active_sounds.clear();
+        }
+        if tracked.is_empty() && untracked.is_empty() {
+            return;
+        }
+        if glue.sound_events.is_none() {
+            glue.sound_events = Some(
+                self.sound_events()
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect(),
+            );
+        }
+        let events = glue.sound_events.clone().unwrap_or_default();
+        let event_defined = |id: &str| events.contains(id);
+        // Java checks the .ogg resource for a file sound; the
+        // bundled pack registers one event per shipped .ogg (the
+        // Stage 6 verification ties sounds.json to the .ogg set),
+        // so the event-defined check is the same fact here.
+        let file_available = |_: &str| false;
+        let eye = self.eye_position().unwrap_or_default();
+        let mut play_one = |pending: &crate::game::punchy::client::animation::punchy_animation_manager::PendingPlay,
+                            game: &mut Self|
+         -> Option<crate::mod_api::SoundRef> {
+            let resolved = mc_clip_sounds::resolve(
+                &pending.play,
+                pending.scale,
+                event_defined,
+                file_available,
+            )?;
+            let play = if resolved.positional {
+                crate::mod_api::SoundPlay::at(
+                    &resolved.event_id,
+                    punchy_sound_source(resolved.category.as_deref()),
+                    eye,
+                )
+            } else {
+                crate::mod_api::SoundPlay::ui(&resolved.event_id)
+            }
+            .with_volume(resolved.volume)
+            .with_pitch(resolved.pitch);
+            game.play_local_sound(&play, 0)
+        };
+        for pending in &tracked {
+            if let Some(started) = play_one(pending, self) {
+                glue.active_sounds.push(started);
+            }
+        }
+        for pending in &untracked {
+            let _ = play_one(pending, self);
+        }
     }
 
     /// native_frame: advance the engine's handlers and build the

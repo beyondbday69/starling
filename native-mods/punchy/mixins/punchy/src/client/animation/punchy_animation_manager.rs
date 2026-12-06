@@ -17,6 +17,7 @@ use super::data::animation_clip::AnimationClip;
 use super::inspect_sound::InspectSound;
 use super::pose_handler::PoseHandler;
 use super::sound_names;
+use crate::client::api::clip_sounds::{self, Play};
 use crate::client::state::{Arm, Hand};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -259,9 +260,40 @@ pub struct PunchyAnimationManager {
     equip_overrides: [EquipOverrideState; 2],
     sound_cursor: AnimationSoundCursor,
     pub inspect_sound: InspectSound,
-    /// Sound effect names the last `update_sound_effects` scan produced,
-    /// in play order; Stage 6 turns these into playback.
-    pending_sounds: Vec<String>,
+    /// Stage 6: the live config's inspect volume (Java's
+    /// `PunchyConfig.inspectVolume()`), applied by the engine when a
+    /// config is applied; 1.0 until then.
+    pub inspect_volume: f32,
+    /// Stage 6: the state for the pitch-range random draw in
+    /// `ClipSounds.decide` (Java draws from `ThreadLocalRandom`; this
+    /// is a small xorshift so the scan stays allocation-free).
+    pitch_rng: u64,
+    /// Sounds the last `update_sound_effects` scan decided, in play
+    /// order, with the caller's volume scale of their moment (the
+    /// inspect volume for the inspect playback, else 1). The glue
+    /// resolves and plays them (Stage 6).
+    pending_plays: Vec<PendingPlay>,
+    /// Stage 6: Java's `stopActiveAnimationSounds` moments since the
+    /// last drain — a new playback started, or the scan reset while
+    /// a clip was cut short. The glue stops the plays it started.
+    stop_active_requested: bool,
+    /// Stage 6: Java's natural-finish reset: the active list is
+    /// cleared *without* stopping, so finished sounds ring out and
+    /// the glue just forgets their handles.
+    forget_active_requested: bool,
+    /// Stage 6: decided plays that Java does not track in its
+    /// active list (`playModelPartAnimationSound` passes a null
+    /// list): they play but a later reset never stops them.
+    pending_untracked_plays: Vec<PendingPlay>,
+}
+
+/// One decided clip sound awaiting playback (Stage 6): Java's
+/// `ClipSounds.Play` plus the `scale` argument of
+/// `McClipSounds.play` at its moment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingPlay {
+    pub play: Play,
+    pub scale: f32,
 }
 
 fn arm_index(arm: Arm) -> usize {
@@ -284,7 +316,12 @@ impl PunchyAnimationManager {
             equip_overrides: Default::default(),
             sound_cursor: AnimationSoundCursor::new(),
             inspect_sound: InspectSound::new(),
-            pending_sounds: Vec::new(),
+            inspect_volume: 1.0,
+            pitch_rng: 0x9E37_79B9_7F4A_7C15,
+            pending_plays: Vec::new(),
+            stop_active_requested: false,
+            forget_active_requested: false,
+            pending_untracked_plays: Vec::new(),
         }
     }
 
@@ -437,14 +474,17 @@ impl PunchyAnimationManager {
     }
 
     /// Java's `updateSoundEffects`: advance the sound cursor over the
-    /// current clip and collect the sound names in the newly entered
-    /// spans. Playback itself is Stage 6; the names are queued in
-    /// `pending_sounds` (and logged, as the Java path resolves them to
-    /// sound events).
+    /// current clip and decide the sounds in the newly entered spans
+    /// (Java's `playSoundsAtTime` / `playSoundsBetween` feeding
+    /// `playAnimationSound`). The decided plays queue in
+    /// `pending_plays`; the glue resolves and plays them (Stage 6).
     pub fn update_sound_effects(&mut self) {
         if !self.sound_enabled {
+            // Java's resetSoundEffects(client): stop the active
+            // sounds and reset the cursor.
             self.sound_cursor.reset();
-            self.pending_sounds.clear();
+            self.pending_plays.clear();
+            self.stop_active_requested = true;
             return;
         }
         let Some(clip) = self.pose_handler.current_clip().cloned() else {
@@ -452,8 +492,14 @@ impl PunchyAnimationManager {
             return;
         };
         if !self.pose_handler.is_playing() {
-            if !self.pose_handler.did_current_clip_finish_naturally() {
+            // Java's resetSoundEffects(client, !didFinishNaturally):
+            // a clip cut short stops its sounds; one that finished
+            // naturally lets them ring out (the list is only cleared).
+            if self.pose_handler.did_current_clip_finish_naturally() {
+                self.forget_active_requested = true;
+            } else {
                 self.sound_cursor.reset();
+                self.stop_active_requested = true;
             }
             return;
         }
@@ -464,6 +510,11 @@ impl PunchyAnimationManager {
             self.pose_handler.current_time(),
             clip.length(),
         );
+        if step.new_playback {
+            // Java stops the previous playback's sounds before the
+            // new playback's first range is scanned.
+            self.stop_active_requested = true;
+        }
         for range in &step.ranges {
             if range.include_start {
                 self.collect_sounds_at(&clip, range.start);
@@ -486,15 +537,76 @@ impl PunchyAnimationManager {
         }
     }
 
+    /// Java's `playAnimationSound`: the inspect volume scales (and
+    /// can mute) the sounds of the inspect playback; the name is
+    /// then decided by `ClipSounds.decide` against the current clip
+    /// and the handler's active arm.
     fn push_sound(&mut self, name: &str) {
-        if sound_names::playable(Some(name)) && !name.trim().is_empty() {
-            self.pending_sounds.push(name.trim().to_string());
+        if !sound_names::playable(Some(name)) || name.trim().is_empty() {
+            return;
+        }
+        let mut scale = 1.0_f32;
+        if self.inspect_sound.playing(self.pose_handler.playback_id()) {
+            scale = self.inspect_volume;
+            if scale <= 0.001 {
+                return;
+            }
+        }
+        let left_arm = self.pose_handler.active_arm() == Some(Arm::Left);
+        let roll = self.pitch_roll();
+        if let Some(play) = clip_sounds::decide(name.trim(), left_arm, roll) {
+            self.pending_plays.push(PendingPlay { play, scale });
         }
     }
 
-    /// Drain the queued sound names (Stage 6 playback / tests).
-    pub fn take_pending_sounds(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.pending_sounds)
+    /// The next pitch-range draw in [-1, 1] (xorshift64; Java draws
+    /// from `ThreadLocalRandom`, so any uniform draw matches).
+    fn pitch_roll(&mut self) -> f64 {
+        let mut x = self.pitch_rng;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.pitch_rng = x;
+        // Top 53 bits into [0, 1), then into [-1, 1).
+        ((x >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+    }
+
+    /// Drain the decided plays of the last scan (Stage 6 glue /
+    /// tests), in play order.
+    pub fn take_pending_plays(&mut self) -> Vec<PendingPlay> {
+        std::mem::take(&mut self.pending_plays)
+    }
+
+    /// Drain the stop/forget requests of the last scans: `stop`
+    /// (Java's `stopActiveAnimationSounds`) and `forget` (the
+    /// natural-finish list clear). Both false when nothing was
+    /// requested.
+    pub fn take_sound_control(&mut self) -> (bool, bool) {
+        (
+            std::mem::take(&mut self.stop_active_requested),
+            std::mem::take(&mut self.forget_active_requested),
+        )
+    }
+
+    /// Java's `playModelPartAnimationSound`: a sound from a model
+    /// part's own animation (the bedrock item manager's scan),
+    /// decided with no clip context and played at scale 1, outside
+    /// the active-sound tracking (Java passes a null active list,
+    /// so a later reset never stops these).
+    pub fn play_model_part_sound(&mut self, name: &str) {
+        if !sound_names::playable(Some(name)) || name.trim().is_empty() {
+            return;
+        }
+        let roll = self.pitch_roll();
+        if let Some(play) = clip_sounds::decide(name.trim(), false, roll) {
+            self.pending_untracked_plays
+                .push(PendingPlay { play, scale: 1.0 });
+        }
+    }
+
+    /// Drain the untracked plays (`playModelPartAnimationSound`).
+    pub fn take_untracked_plays(&mut self) -> Vec<PendingPlay> {
+        std::mem::take(&mut self.pending_untracked_plays)
     }
 }
 

@@ -118,6 +118,22 @@ pub fn engine_debug_state() -> Option<String> {
     ENGINE.with(|engine| engine.borrow().as_ref().map(|engine| engine.debug_state()))
 }
 
+/// Stage 6: drain the sounds the engine's last tick decided —
+/// (tracked plays, untracked model-part plays, (stop, forget)) —
+/// for the glue to resolve against the client's resources and play
+/// through the host's local-sound path. Empty before the engine
+/// exists.
+pub fn engine_take_sound_plays() -> (
+    Vec<client::animation::punchy_animation_manager::PendingPlay>,
+    Vec<client::animation::punchy_animation_manager::PendingPlay>,
+    (bool, bool),
+) {
+    ENGINE.with(|engine| match engine.borrow_mut().as_mut() {
+        Some(engine) => engine.take_sound_plays(),
+        None => (Vec::new(), Vec::new(), (false, false)),
+    })
+}
+
 // Stage 5: the live config + tuning pair. The glue loads them at
 // startup (the config from the per-mod setting store, the tuning
 // from the bundled template / the mod's data dir), the settings and

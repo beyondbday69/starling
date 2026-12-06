@@ -14,7 +14,9 @@ use super::animation::animation_intent_coordinator::AnimationIntentCoordinator;
 use super::animation::data::animation_clip::AnimationClip;
 use super::animation::data::mat4::Mat4;
 use super::animation::item_animation_manager::ItemAnimationManager;
-use super::animation::punchy_animation_manager::{ClipRegistry, PunchyAnimationManager};
+use super::animation::punchy_animation_manager::{
+    ClipRegistry, PendingPlay, PunchyAnimationManager,
+};
 use super::animation::punchy_third_person_animation_manager::PunchyThirdPersonAnimationManager;
 use super::boat::BoatDriver;
 use super::replay::ReplayHands;
@@ -155,6 +157,9 @@ impl PunchyEngine {
     /// data the resolver chain consults.
     pub fn apply_config(&mut self, config: PunchyConfig, tuning: TuningData) {
         self.manager.set_animation_speed(config.animation_speed);
+        // Stage 6: the inspect sound's volume scale (Java's
+        // `PunchyConfig.inspectVolume()`).
+        self.manager.inspect_volume = config.inspect_volume_effective();
         self.boat.config_mod_enabled = config.enable_mod;
         self.boat.config_boat_animations_disabled =
             config.disable_boat_first_person_animations || !config.enable_mod;
@@ -261,12 +266,16 @@ impl PunchyEngine {
         if let Some(winner) = self.coordinator.flush() {
             self.apply(winner, snap);
         }
-        self.manager.update_item_overrides();
-        self.manager.update_sound_effects();
+        // Java's coordinator flush marks the inspect playback
+        // (`InspectSound.flushed`) before the sound scan runs, so
+        // the inspect playback's own sounds already scale by the
+        // inspect volume on its first tick (Stage 6).
         let playback = self.manager.pose_handler.playback_id();
         self.manager
             .inspect_sound
             .flushed(self.wall_seconds, playback);
+        self.manager.update_item_overrides();
+        self.manager.update_sound_effects();
         // Stage 4a, after the machines: the boat driver (Java ticks
         // it from its own mixin; it plays the oar clips directly on
         // the swim handler, over whatever the machines put there) and
@@ -364,6 +373,17 @@ impl PunchyEngine {
     /// The current clip on the primary handler (debug/tests).
     pub fn current_clip_name(&self) -> Option<&str> {
         self.manager.pose_handler.current_clip_name()
+    }
+
+    /// Stage 6: drain the sounds the last tick's scan decided
+    /// (tracked plays, untracked model-part plays, and the
+    /// stop/forget control pair), for the glue to resolve and play.
+    pub fn take_sound_plays(&mut self) -> (Vec<PendingPlay>, Vec<PendingPlay>, (bool, bool)) {
+        (
+            self.manager.take_pending_plays(),
+            self.manager.take_untracked_plays(),
+            self.manager.take_sound_control(),
+        )
     }
 
     /// Stage 4a: the third-person handler's pose matrices for this

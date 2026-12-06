@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod animation;
+pub mod api;
 pub mod bedrockitems;
 pub mod boat;
 pub mod config;
