@@ -275,7 +275,10 @@ impl Default for SpatialGuiConfig {
     fn default() -> Self {
         Self {
             // General
-            enabled: true,
+            // Disabled by default on this fork: the 3D GUI native mod
+            // (gui3d) owns the 3D inventory; the built-in spatial GUI
+            // stays off unless a user turns it on in settings.
+            enabled: false,
             view_mode: ViewMode::FirstPerson,
             pause_game_in_singleplayer: false,
             hide_hud: true,
