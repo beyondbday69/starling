@@ -1,0 +1,17 @@
+[package]
+name = "horizon-mod-gui3d"
+version = "1.0.0"
+edition = "2024"
+license = "LicenseRef-All-Rights-Reserved"
+publish = false
+description = "3D GUI for Horizon, a native mod: renders the inventory screen as a floating 3D panel in front of the camera. Inventory only, by design."
+
+# The mod's logic and its tests: the same module tree the bundle adds to the game.
+[lib]
+path = "mixins/gui3d/src/lib.rs"
+
+# Standalone workspace: the logic has no engine dependency, so its tests run without a
+# Horizon build.
+[workspace]
+
+[dependencies]
