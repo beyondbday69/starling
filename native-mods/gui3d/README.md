@@ -26,6 +26,6 @@ single-file module; regenerate it with `tools/amalgamate.py` after any
 Stages:
 
 1. Engine core: config, 3D math, panel projection + inverse input mapping. ✅
-2. Glue: inventory open/close detection, panel rendering, input remapping.
+2. Glue: inventory open/close detection, panel rendering, input remapping. ✅
 3. Mod-menu settings (tilt, distance, parallax).
 4. APK build.

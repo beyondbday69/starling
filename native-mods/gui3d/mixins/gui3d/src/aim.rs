@@ -111,6 +111,20 @@ pub fn aimed_slot(
     slot_at(crosshair_gui(viewport, camera_pos, camera, panel)?)
 }
 
+/// The menu-order index of a slot, as the game's container clicks
+/// address them: 0 craft result, 1..5 crafting grid, 5..9 armour,
+/// 9..36 main inventory, 36..45 hotbar, 45 offhand.
+pub fn menu_slot_index(slot: SlotRef) -> usize {
+    match slot {
+        SlotRef::CraftResult => 0,
+        SlotRef::CraftInput(i) => 1 + i as usize,
+        SlotRef::Armor(i) => 5 + i as usize,
+        SlotRef::Main(i) => 9 + i as usize,
+        SlotRef::Hotbar(i) => 36 + i as usize,
+        SlotRef::Offhand => 45,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +149,19 @@ mod tests {
         assert_eq!(slot_at((25.0, 92.0)), None); // 2px gap between slots
         assert_eq!(slot_at((88.0, 83.0)), None); // panel centre, no slot
         assert_eq!(slot_at((200.0, 90.0)), None); // off the panel
+    }
+
+    #[test]
+    fn menu_indices_match_the_vanilla_menu_order() {
+        assert_eq!(menu_slot_index(SlotRef::CraftResult), 0);
+        assert_eq!(menu_slot_index(SlotRef::CraftInput(3)), 4);
+        assert_eq!(menu_slot_index(SlotRef::Armor(0)), 5);
+        assert_eq!(menu_slot_index(SlotRef::Armor(3)), 8);
+        assert_eq!(menu_slot_index(SlotRef::Main(0)), 9);
+        assert_eq!(menu_slot_index(SlotRef::Main(26)), 35);
+        assert_eq!(menu_slot_index(SlotRef::Hotbar(0)), 36);
+        assert_eq!(menu_slot_index(SlotRef::Hotbar(8)), 44);
+        assert_eq!(menu_slot_index(SlotRef::Offhand), 45);
     }
 
     #[test]
