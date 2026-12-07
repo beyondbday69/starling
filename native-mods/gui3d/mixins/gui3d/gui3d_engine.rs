@@ -150,61 +150,61 @@ pub fn menu_slot_index(slot: SlotRef) -> usize {
 }
 
 #[cfg(test)]
-mod tests {{
-    use super::*;
-    use crate::game::gui3d::config::Config;
-    use crate::game::gui3d::panel::Anchor;
+mod tests {
+use super::*;
+use crate::game::gui3d::config::Config;
+use crate::game::gui3d::panel::Anchor;
 
-    #[test]
-    fn slot_centres_hit_their_slots() {
-        // Centres are origin + 8 (half the 16px face).
-        assert_eq!(slot_at((16.0, 16.0)), Some(SlotRef::Armor(0)));
-        assert_eq!(slot_at((85.0, 70.0)), Some(SlotRef::Offhand));
-        assert_eq!(slot_at((106.0, 26.0)), Some(SlotRef::CraftInput(0)));
-        assert_eq!(slot_at((162.0, 36.0)), Some(SlotRef::CraftResult));
-        assert_eq!(slot_at((16.0, 92.0)), Some(SlotRef::Main(0)));
-        assert_eq!(slot_at((160.0, 128.0)), Some(SlotRef::Main(26)));
-        assert_eq!(slot_at((16.0, 150.0)), Some(SlotRef::Hotbar(0)));
-        assert_eq!(slot_at((160.0, 150.0)), Some(SlotRef::Hotbar(8)));
-    }
+#[test]
+fn slot_centres_hit_their_slots() {
+    // Centres are origin + 8 (half the 16px face).
+    assert_eq!(slot_at((16.0, 16.0)), Some(SlotRef::Armor(0)));
+    assert_eq!(slot_at((85.0, 70.0)), Some(SlotRef::Offhand));
+    assert_eq!(slot_at((106.0, 26.0)), Some(SlotRef::CraftInput(0)));
+    assert_eq!(slot_at((162.0, 36.0)), Some(SlotRef::CraftResult));
+    assert_eq!(slot_at((16.0, 92.0)), Some(SlotRef::Main(0)));
+    assert_eq!(slot_at((160.0, 128.0)), Some(SlotRef::Main(26)));
+    assert_eq!(slot_at((16.0, 150.0)), Some(SlotRef::Hotbar(0)));
+    assert_eq!(slot_at((160.0, 150.0)), Some(SlotRef::Hotbar(8)));
+}
 
-    #[test]
-    fn gaps_and_outside_select_nothing() {
-        assert_eq!(slot_at((25.0, 92.0)), None); // 2px gap between slots
-        assert_eq!(slot_at((88.0, 83.0)), None); // panel centre, no slot
-        assert_eq!(slot_at((200.0, 90.0)), None); // off the panel
-    }
+#[test]
+fn gaps_and_outside_select_nothing() {
+    assert_eq!(slot_at((25.0, 92.0)), None); // 2px gap between slots
+    assert_eq!(slot_at((88.0, 83.0)), None); // panel centre, no slot
+    assert_eq!(slot_at((200.0, 90.0)), None); // off the panel
+}
 
-    #[test]
-    fn menu_indices_match_the_vanilla_menu_order() {
-        assert_eq!(menu_slot_index(SlotRef::CraftResult), 0);
-        assert_eq!(menu_slot_index(SlotRef::CraftInput(3)), 4);
-        assert_eq!(menu_slot_index(SlotRef::Armor(0)), 5);
-        assert_eq!(menu_slot_index(SlotRef::Armor(3)), 8);
-        assert_eq!(menu_slot_index(SlotRef::Main(0)), 9);
-        assert_eq!(menu_slot_index(SlotRef::Main(26)), 35);
-        assert_eq!(menu_slot_index(SlotRef::Hotbar(0)), 36);
-        assert_eq!(menu_slot_index(SlotRef::Hotbar(8)), 44);
-        assert_eq!(menu_slot_index(SlotRef::Offhand), 45);
-    }
+#[test]
+fn menu_indices_match_the_vanilla_menu_order() {
+    assert_eq!(menu_slot_index(SlotRef::CraftResult), 0);
+    assert_eq!(menu_slot_index(SlotRef::CraftInput(3)), 4);
+    assert_eq!(menu_slot_index(SlotRef::Armor(0)), 5);
+    assert_eq!(menu_slot_index(SlotRef::Armor(3)), 8);
+    assert_eq!(menu_slot_index(SlotRef::Main(0)), 9);
+    assert_eq!(menu_slot_index(SlotRef::Main(26)), 35);
+    assert_eq!(menu_slot_index(SlotRef::Hotbar(0)), 36);
+    assert_eq!(menu_slot_index(SlotRef::Hotbar(8)), 44);
+    assert_eq!(menu_slot_index(SlotRef::Offhand), 45);
+}
 
-    #[test]
-    fn crosshair_aims_at_the_slot_in_front_of_the_player() {
-        let pos = Vec3::new(0.0, 1.62, 0.0);
-        let cam = Basis::from_yaw_pitch(0.0, 0.0);
-        let view = Viewport {
-            width_px: 1920.0,
-            height_px: 1080.0,
-            fov_y_deg: 70.0,
-        };
-        let panel = Anchor::capture(pos, cam, &Config::default()).panel();
-        // Crosshair is the screen centre = panel centre = GUI (88, 83),
-        // which is a gap - aiming there selects nothing...
-        assert_eq!(aimed_slot(&view, pos, cam, &panel), None);
-        // ...and the centre mapping itself is exact.
-        let gui = crosshair_gui(&view, pos, cam, &panel).expect("panel ahead");
-        assert!((gui.0 - 88.0).abs() < 0.05 && (gui.1 - 83.0).abs() < 0.05);
-    }
+#[test]
+fn crosshair_aims_at_the_slot_in_front_of_the_player() {
+    let pos = Vec3::new(0.0, 1.62, 0.0);
+    let cam = Basis::from_yaw_pitch(0.0, 0.0);
+    let view = Viewport {
+        width_px: 1920.0,
+        height_px: 1080.0,
+        fov_y_deg: 70.0,
+    };
+    let panel = Anchor::capture(pos, cam, &Config::default()).panel();
+    // Crosshair is the screen centre = panel centre = GUI (88, 83),
+    // which is a gap - aiming there selects nothing...
+    assert_eq!(aimed_slot(&view, pos, cam, &panel), None);
+    // ...and the centre mapping itself is exact.
+    let gui = crosshair_gui(&view, pos, cam, &panel).expect("panel ahead");
+    assert!((gui.0 - 88.0).abs() < 0.05 && (gui.1 - 83.0).abs() < 0.05);
+}
 }
 }
 pub mod config {
@@ -260,32 +260,32 @@ impl Config {
 }
 
 #[cfg(test)]
-mod tests {{
-    use super::*;
+mod tests {
+use super::*;
 
-    #[test]
-    fn defaults_are_the_shipped_look() {
-        let c = Config::default();
-        assert!(c.enabled);
-        assert_eq!(c.distance, 2.2);
-        assert_eq!(c.open_anim_ms, 140);
-    }
+#[test]
+fn defaults_are_the_shipped_look() {
+    let c = Config::default();
+    assert!(c.enabled);
+    assert_eq!(c.distance, 2.2);
+    assert_eq!(c.open_anim_ms, 140);
+}
 
-    #[test]
-    fn clamping_keeps_the_panel_reachable() {
-        let c = Config {
-            distance: 99.0,
-            tilt_x_deg: -90.0,
-            parallax: 4.0,
-            open_anim_ms: 5000,
-            ..Config::default()
-        }
-        .clamped();
-        assert_eq!(c.distance, 4.0);
-        assert_eq!(c.tilt_x_deg, -30.0);
-        assert_eq!(c.parallax, 1.0);
-        assert_eq!(c.open_anim_ms, 600);
+#[test]
+fn clamping_keeps_the_panel_reachable() {
+    let c = Config {
+        distance: 99.0,
+        tilt_x_deg: -90.0,
+        parallax: 4.0,
+        open_anim_ms: 5000,
+        ..Config::default()
     }
+    .clamped();
+    assert_eq!(c.distance, 4.0);
+    assert_eq!(c.tilt_x_deg, -30.0);
+    assert_eq!(c.parallax, 1.0);
+    assert_eq!(c.open_anim_ms, 600);
+}
 }
 }
 pub mod panel {
@@ -497,59 +497,36 @@ impl Viewport {
 }
 
 #[cfg(test)]
-mod tests {{
-    use super::*;
+mod tests {
+use super::*;
 
-    fn setup() -> (Vec3, Basis, Viewport, Panel) {
-        let cam_pos = Vec3::new(0.0, 1.62, 0.0);
-        let cam = Basis::from_yaw_pitch(0.0, 0.0);
-        let view = Viewport {
-            width_px: 1920.0,
-            height_px: 1080.0,
-            fov_y_deg: 70.0,
-        };
-        let panel = Panel::place(cam_pos, cam, &Config::default(), (0.0, 0.0));
-        (cam_pos, cam, view, panel)
-    }
+fn setup() -> (Vec3, Basis, Viewport, Panel) {
+    let cam_pos = Vec3::new(0.0, 1.62, 0.0);
+    let cam = Basis::from_yaw_pitch(0.0, 0.0);
+    let view = Viewport {
+        width_px: 1920.0,
+        height_px: 1080.0,
+        fov_y_deg: 70.0,
+    };
+    let panel = Panel::place(cam_pos, cam, &Config::default(), (0.0, 0.0));
+    (cam_pos, cam, view, panel)
+}
 
-    #[test]
-    fn centre_of_panel_projects_to_centre_of_screen() {
-        let (pos, cam, view, panel) = setup();
-        let c = view
-            .project(pos, cam, panel.gui_to_world((GUI_W / 2.0, GUI_H / 2.0)))
-            .expect("centre visible");
-        assert!((c.0 - 960.0).abs() < 0.5);
-        assert!((c.1 - 540.0).abs() < 0.5);
-    }
+#[test]
+fn centre_of_panel_projects_to_centre_of_screen() {
+    let (pos, cam, view, panel) = setup();
+    let c = view
+        .project(pos, cam, panel.gui_to_world((GUI_W / 2.0, GUI_H / 2.0)))
+        .expect("centre visible");
+    assert!((c.0 - 960.0).abs() < 0.5);
+    assert!((c.1 - 540.0).abs() < 0.5);
+}
 
-    #[test]
-    fn screen_to_gui_roundtrips_everywhere_on_the_panel() {
-        let (pos, cam, view, panel) = setup();
-        for gx in [0.0, 8.0, 44.0, 88.0, 131.0, 176.0] {
-            for gy in [0.0, 17.0, 83.0, 120.0, 166.0] {
-                let px = view
-                    .project(pos, cam, panel.gui_to_world((gx, gy)))
-                    .expect("panel point visible");
-                let back = view
-                    .screen_to_gui(pos, cam, &panel, px)
-                    .expect("tap lands on panel");
-                assert!((back.0 - gx).abs() < 0.05, "x: {gx} -> {back:?}");
-                assert!((back.1 - gy).abs() < 0.05, "y: {gy} -> {back:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn roundtrip_holds_with_tilt_parallax_and_turned_camera() {
-        let pos = Vec3::new(3.0, 1.62, -7.0);
-        let cam = Basis::from_yaw_pitch(137.0, -12.0);
-        let view = Viewport {
-            width_px: 2400.0,
-            height_px: 1080.0,
-            fov_y_deg: 75.0,
-        };
-        let panel = Panel::place(pos, cam, &Config::default(), (0.6, -0.4));
-        for (gx, gy) in [(0.0, 0.0), (176.0, 166.0), (90.0, 40.0), (20.0, 150.0)] {
+#[test]
+fn screen_to_gui_roundtrips_everywhere_on_the_panel() {
+    let (pos, cam, view, panel) = setup();
+    for gx in [0.0, 8.0, 44.0, 88.0, 131.0, 176.0] {
+        for gy in [0.0, 17.0, 83.0, 120.0, 166.0] {
             let px = view
                 .project(pos, cam, panel.gui_to_world((gx, gy)))
                 .expect("panel point visible");
@@ -560,51 +537,74 @@ mod tests {{
             assert!((back.1 - gy).abs() < 0.05, "y: {gy} -> {back:?}");
         }
     }
+}
 
-    #[test]
-    fn anchored_panel_stays_in_the_world_when_the_camera_moves() {
-        // Open the inventory facing south at spawn...
-        let open_pos = Vec3::new(0.0, 1.62, 0.0);
-        let open_cam = Basis::from_yaw_pitch(0.0, 0.0);
-        let anchor = Anchor::capture(open_pos, open_cam, &Config::default());
-        // ...then the player turns 40 degrees and steps sideways.
-        let view_pos = Vec3::new(0.8, 1.62, -0.5);
-        let view_cam = Basis::from_yaw_pitch(40.0, 5.0);
-        let view = Viewport {
-            width_px: 1920.0,
-            height_px: 1080.0,
-            fov_y_deg: 70.0,
-        };
-        let panel = anchor.panel();
-        // The panel did not move with the camera.
-        assert_eq!(panel.center, anchor.center);
-        // And from the new viewpoint, taps still land on the right slots.
-        for (gx, gy) in [(8.0, 8.0), (88.0, 83.0), (168.0, 150.0)] {
-            let px = view
-                .project(view_pos, view_cam, panel.gui_to_world((gx, gy)))
-                .expect("anchored panel still visible");
-            let back = view
-                .screen_to_gui(view_pos, view_cam, &panel, px)
-                .expect("tap lands on panel");
-            assert!((back.0 - gx).abs() < 0.05, "x: {gx} -> {back:?}");
-            assert!((back.1 - gy).abs() < 0.05, "y: {gy} -> {back:?}");
-        }
+#[test]
+fn roundtrip_holds_with_tilt_parallax_and_turned_camera() {
+    let pos = Vec3::new(3.0, 1.62, -7.0);
+    let cam = Basis::from_yaw_pitch(137.0, -12.0);
+    let view = Viewport {
+        width_px: 2400.0,
+        height_px: 1080.0,
+        fov_y_deg: 75.0,
+    };
+    let panel = Panel::place(pos, cam, &Config::default(), (0.6, -0.4));
+    for (gx, gy) in [(0.0, 0.0), (176.0, 166.0), (90.0, 40.0), (20.0, 150.0)] {
+        let px = view
+            .project(pos, cam, panel.gui_to_world((gx, gy)))
+            .expect("panel point visible");
+        let back = view
+            .screen_to_gui(pos, cam, &panel, px)
+            .expect("tap lands on panel");
+        assert!((back.0 - gx).abs() < 0.05, "x: {gx} -> {back:?}");
+        assert!((back.1 - gy).abs() < 0.05, "y: {gy} -> {back:?}");
     }
+}
 
-    #[test]
-    fn taps_off_the_panel_miss() {
-        let (pos, cam, view, panel) = setup();
-        // Top-left corner of the screen is well off the panel.
-        assert!(view.screen_to_gui(pos, cam, &panel, (4.0, 4.0)).is_none());
+#[test]
+fn anchored_panel_stays_in_the_world_when_the_camera_moves() {
+    // Open the inventory facing south at spawn...
+    let open_pos = Vec3::new(0.0, 1.62, 0.0);
+    let open_cam = Basis::from_yaw_pitch(0.0, 0.0);
+    let anchor = Anchor::capture(open_pos, open_cam, &Config::default());
+    // ...then the player turns 40 degrees and steps sideways.
+    let view_pos = Vec3::new(0.8, 1.62, -0.5);
+    let view_cam = Basis::from_yaw_pitch(40.0, 5.0);
+    let view = Viewport {
+        width_px: 1920.0,
+        height_px: 1080.0,
+        fov_y_deg: 70.0,
+    };
+    let panel = anchor.panel();
+    // The panel did not move with the camera.
+    assert_eq!(panel.center, anchor.center);
+    // And from the new viewpoint, taps still land on the right slots.
+    for (gx, gy) in [(8.0, 8.0), (88.0, 83.0), (168.0, 150.0)] {
+        let px = view
+            .project(view_pos, view_cam, panel.gui_to_world((gx, gy)))
+            .expect("anchored panel still visible");
+        let back = view
+            .screen_to_gui(view_pos, view_cam, &panel, px)
+            .expect("tap lands on panel");
+        assert!((back.0 - gx).abs() < 0.05, "x: {gx} -> {back:?}");
+        assert!((back.1 - gy).abs() < 0.05, "y: {gy} -> {back:?}");
     }
+}
 
-    #[test]
-    fn corners_come_out_in_gui_order() {
-        let (pos, cam, view, panel) = setup();
-        let c = view.panel_corners(pos, cam, &panel).expect("corners visible");
-        assert!(c[0].0 < c[1].0 && c[0].1 < c[3].1, "tl < tr, tl above bl");
-        assert!(c[2].0 > c[3].0 && c[2].1 > c[1].1, "br right of bl, below tr");
-    }
+#[test]
+fn taps_off_the_panel_miss() {
+    let (pos, cam, view, panel) = setup();
+    // Top-left corner of the screen is well off the panel.
+    assert!(view.screen_to_gui(pos, cam, &panel, (4.0, 4.0)).is_none());
+}
+
+#[test]
+fn corners_come_out_in_gui_order() {
+    let (pos, cam, view, panel) = setup();
+    let c = view.panel_corners(pos, cam, &panel).expect("corners visible");
+    assert!(c[0].0 < c[1].0 && c[0].1 < c[3].1, "tl < tr, tl above bl");
+    assert!(c[2].0 > c[3].0 && c[2].1 > c[1].1, "br right of bl, below tr");
+}
 }
 }
 pub mod vec3 {
@@ -721,28 +721,28 @@ impl Basis {
 }
 
 #[cfg(test)]
-mod tests {{
-    use super::*;
+mod tests {
+use super::*;
 
-    fn approx(a: Vec3, b: Vec3) -> bool {
-        (a.x - b.x).abs() < 1e-5 && (a.y - b.y).abs() < 1e-5 && (a.z - b.z).abs() < 1e-5
-    }
+fn approx(a: Vec3, b: Vec3) -> bool {
+    (a.x - b.x).abs() < 1e-5 && (a.y - b.y).abs() < 1e-5 && (a.z - b.z).abs() < 1e-5
+}
 
-    #[test]
-    fn level_camera_faces_south() {
-        let b = Basis::from_yaw_pitch(0.0, 0.0);
-        assert!(approx(b.forward, Vec3::new(0.0, 0.0, 1.0)));
-        assert!(approx(b.up, Vec3::new(0.0, 1.0, 0.0)));
-    }
+#[test]
+fn level_camera_faces_south() {
+    let b = Basis::from_yaw_pitch(0.0, 0.0);
+    assert!(approx(b.forward, Vec3::new(0.0, 0.0, 1.0)));
+    assert!(approx(b.up, Vec3::new(0.0, 1.0, 0.0)));
+}
 
-    #[test]
-    fn basis_stays_orthonormal_under_tilt() {
-        let b = Basis::from_yaw_pitch(137.0, -22.0).tilted(6.0, -11.0);
-        assert!((b.forward.length() - 1.0).abs() < 1e-4);
-        assert!((b.right.length() - 1.0).abs() < 1e-4);
-        assert!((b.up.length() - 1.0).abs() < 1e-4);
-        assert!(b.forward.dot(b.right).abs() < 1e-4);
-        assert!(b.forward.dot(b.up).abs() < 1e-4);
-    }
+#[test]
+fn basis_stays_orthonormal_under_tilt() {
+    let b = Basis::from_yaw_pitch(137.0, -22.0).tilted(6.0, -11.0);
+    assert!((b.forward.length() - 1.0).abs() < 1e-4);
+    assert!((b.right.length() - 1.0).abs() < 1e-4);
+    assert!((b.up.length() - 1.0).abs() < 1e-4);
+    assert!(b.forward.dot(b.right).abs() < 1e-4);
+    assert!(b.forward.dot(b.up).abs() < 1e-4);
+}
 }
 }
