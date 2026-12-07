@@ -8,8 +8,9 @@ Design rules:
 
 - Inventory only. No other screen is ever transformed (creative inventory
   counts: it is the same screen with tabs).
-- The panel is placed from the *live* camera yaw/pitch every frame, never
-  from a cached view matrix.
+- The panel is **anchored in the world**: placed once, in front of the
+  player, at the moment the inventory opens. It does not follow the
+  camera; looking around only changes how it is projected and tapped.
 - Drawing and clicking share one math core (`src/panel.rs`): the four
   projected corners for rendering, and the exact inverse ray-plane mapping
   for taps, so the point you see is the point you click. Both directions

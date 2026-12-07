@@ -26,13 +26,49 @@ pub struct Panel {
     pub height: f32,
 }
 
+/// The panel's fixed place in the world, captured the moment the
+/// inventory opens. The panel floats where it was opened: it does NOT
+/// follow the camera. Looking around afterwards only changes how the
+/// anchored panel is projected and tapped, never where it hangs.
+#[derive(Clone, Copy, Debug)]
+pub struct Anchor {
+    pub center: Vec3,
+    pub basis: Basis,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Anchor {
+    /// Capture the anchor from the camera at open time: in front of the
+    /// player, facing them, at the configured distance.
+    pub fn capture(camera_pos: Vec3, camera: Basis, config: &Config) -> Self {
+        let placed = Panel::place(camera_pos, camera, config, (0.0, 0.0));
+        Self {
+            center: placed.center,
+            basis: placed.basis,
+            width: placed.width,
+            height: placed.height,
+        }
+    }
+
+    /// The panel as anchored - the same plane every frame while open.
+    pub fn panel(&self) -> Panel {
+        Panel {
+            center: self.center,
+            basis: self.basis,
+            width: self.width,
+            height: self.height,
+        }
+    }
+}
+
 impl Panel {
-    /// Place the panel for this frame.
+    /// Compute a placement from a camera. Used once, at open time, to
+    /// capture the world `Anchor`; the panel is never re-placed while the
+    /// inventory stays open.
     ///
     /// `cursor_norm` is the pointer position in -1..=1 across the screen;
-    /// it drifts the panel by `config.parallax` for the 3D feel. The panel
-    /// basis starts from the *live* camera yaw/pitch (never a cached view
-    /// matrix) - the other half of the old spatial GUI bug.
+    /// it drifts the panel by `config.parallax` for the 3D feel.
     pub fn place(camera_pos: Vec3, camera: Basis, config: &Config, cursor_norm: (f32, f32)) -> Self {
         let basis = camera.tilted(config.tilt_x_deg, config.tilt_y_deg);
         let drift = camera
@@ -228,6 +264,36 @@ mod tests {
                 .expect("panel point visible");
             let back = view
                 .screen_to_gui(pos, cam, &panel, px)
+                .expect("tap lands on panel");
+            assert!((back.0 - gx).abs() < 0.05, "x: {gx} -> {back:?}");
+            assert!((back.1 - gy).abs() < 0.05, "y: {gy} -> {back:?}");
+        }
+    }
+
+    #[test]
+    fn anchored_panel_stays_in_the_world_when_the_camera_moves() {
+        // Open the inventory facing south at spawn...
+        let open_pos = Vec3::new(0.0, 1.62, 0.0);
+        let open_cam = Basis::from_yaw_pitch(0.0, 0.0);
+        let anchor = Anchor::capture(open_pos, open_cam, &Config::default());
+        // ...then the player turns 40 degrees and steps sideways.
+        let view_pos = Vec3::new(0.8, 1.62, -0.5);
+        let view_cam = Basis::from_yaw_pitch(40.0, 5.0);
+        let view = Viewport {
+            width_px: 1920.0,
+            height_px: 1080.0,
+            fov_y_deg: 70.0,
+        };
+        let panel = anchor.panel();
+        // The panel did not move with the camera.
+        assert_eq!(panel.center, anchor.center);
+        // And from the new viewpoint, taps still land on the right slots.
+        for (gx, gy) in [(8.0, 8.0), (88.0, 83.0), (168.0, 150.0)] {
+            let px = view
+                .project(view_pos, view_cam, panel.gui_to_world((gx, gy)))
+                .expect("anchored panel still visible");
+            let back = view
+                .screen_to_gui(view_pos, view_cam, &panel, px)
                 .expect("tap lands on panel");
             assert!((back.0 - gx).abs() < 0.05, "x: {gx} -> {back:?}");
             assert!((back.1 - gy).abs() < 0.05, "y: {gy} -> {back:?}");
