@@ -69,10 +69,12 @@ bindings = [
 ]
 
 # The inventory has drawn: warp its panel vertices into the world.
+# (Render.Post, not Foreground: the inventory screen never reports a
+# Foreground phase boundary, so a Foreground hook never fires for it.)
 [[injection]]
 id = "render_fg"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::Game<'_>::native_screen_render_foreground"
+target = "horizon_client::game::native_hooks::Game<'_>::native_screen_render_post"
 helper = "render_fg.rs"
 bindings = [
   { name = "game", ty = "&crate::game::Game<'_>", value = "self" },

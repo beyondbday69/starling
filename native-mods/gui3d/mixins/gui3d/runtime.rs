@@ -114,6 +114,10 @@ pub struct Gui3dState {
     pub warp_start: usize,
     pub active: bool,
     pub pending: Vec<PendingClick>,
+    /// The panel's real origin in batch coords (from ScreenView.rect)
+    /// and the batch size, for the warp and the tap mapping.
+    pub origin: [f32; 2],
+    pub view_size: [f32; 2],
 }
 
 pub static STATE: std::sync::Mutex<Gui3dState> = std::sync::Mutex::new(Gui3dState {
@@ -121,6 +125,8 @@ pub static STATE: std::sync::Mutex<Gui3dState> = std::sync::Mutex::new(Gui3dStat
     warp_start: 0,
     active: false,
     pending: Vec::new(),
+    origin: [0.0, 0.0],
+    view_size: [0.0, 0.0],
 });
 
 impl<'a> crate::game::Game<'a> {
@@ -156,7 +162,7 @@ impl<'a> crate::game::Game<'a> {
         _canceled: &mut bool,
     ) {
         let mut state = STATE.lock().unwrap();
-        if screen.id != "inventory" || !self.native_on(ID) {
+        if screen.id != "inventory" || screen.menu.is_some() || !self.native_on(ID) {
             state.active = false;
             state.anchor = None;
             return;
@@ -175,24 +181,27 @@ impl<'a> crate::game::Game<'a> {
         }
         state.active = true;
         state.warp_start = draw.vertices.len();
+        state.origin = [screen.rect[0], screen.rect[1]];
+        state.view_size = [draw.width, draw.height];
     }
 
-    /// Render.Foreground: warp everything the inventory drew for its
-    /// panel through the anchor projection, then mark the crosshair.
-    pub fn gui3d_render_foreground(
+    /// Render.Post: warp everything the inventory drew for its panel
+    /// through the anchor projection, then mark the crosshair. (Post,
+    /// not Foreground: the inventory never reports a Foreground phase.)
+    pub fn gui3d_render_post(
         &self,
         draw: &mut crate::hud::HudBatch,
         screen: &crate::game::native_hooks::ScreenView<'_>,
     ) {
-        if screen.id != "inventory" {
+        if screen.id != "inventory" || screen.menu.is_some() {
             return;
         }
-        let (anchor, start) = {
+        let (anchor, start, origin) = {
             let state = STATE.lock().unwrap();
             if !state.active {
                 return;
             }
-            (state.anchor, state.warp_start)
+            (state.anchor, state.warp_start, state.origin)
         };
         let Some(anchor) = anchor else { return };
         let Some((eye, basis, fov)) = self.gui3d_camera() else {
@@ -207,10 +216,9 @@ impl<'a> crate::game::Game<'a> {
         if view.panel_corners(eye, basis, &panel).is_none() {
             return; // panel behind the camera this frame: leave it flat
         }
-        // The vanilla panel is centred in the batch; GUI coords are
-        // batch coords minus that origin.
-        let ox = (draw.width - GUI_W) / 2.0;
-        let oy = (draw.height - GUI_H) / 2.0;
+        // GUI coords are batch coords minus the panel's real origin,
+        // which the host reports in ScreenView.rect.
+        let (ox, oy) = (origin[0], origin[1]);
         const MARGIN: f32 = 24.0;
         let start = start.min(draw.vertices.len());
         for v in &mut draw.vertices[start..] {
@@ -262,9 +270,10 @@ impl<'a> crate::game::Game<'a> {
         let Some((eye, basis, fov)) = self.gui3d_camera() else {
             return;
         };
+        let view_size = STATE.lock().unwrap().view_size;
         let view = Viewport {
-            width_px: screen.rect[2],
-            height_px: screen.rect[3],
+            width_px: view_size[0],
+            height_px: view_size[1],
             fov_y_deg: fov,
         };
         let panel = anchor.panel();
