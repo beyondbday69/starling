@@ -41,7 +41,6 @@ impl Game<'_> {
             Screen::Jacaranda => self.jacaranda_typing(),
             Screen::HoldMyItems => self.holdmyitems_screen_typing(),
             Screen::ModMenu => self.modmenu_typing(),
-            Screen::SpatialGuiScreenManager => true,
             Screen::Inventory => {
                 self.mod_browser_typing() || self.recipe_search_focused() || self.station_typing()
             }

@@ -70,7 +70,6 @@ fn pack_files(world_tables: &Option<WorldTables>) -> horizon_world::loot::PackOv
 include!(concat!(env!("OUT_DIR"), "/game_modules.rs"));
 
 pub(crate) mod elytratrails;
-pub(crate) mod fallingtrees;
 pub(crate) mod holdmyitems;
 pub(crate) mod jacaranda;
 pub(crate) mod livingmotion;
@@ -78,7 +77,6 @@ pub(crate) mod mod_loader;
 pub(crate) mod modmenu;
 pub(crate) mod sodium;
 pub(crate) mod sound_physics_remastered;
-pub(in crate::game) mod spatial_gui;
 pub(crate) mod zoom;
 /// Installs the dispatcher of each injection point a mod listens at as its function's entry,
 /// once the points are sealed. The prebuilt game's staging pass writes the call; a build without
@@ -293,12 +291,6 @@ enum Screen {
     ModMenu,
     /// Mod Menu's options screen (`game/modmenu/options_screen.rs`).
     ModMenuOptions,
-    /// Spatial GUI's configuration screen (`game/spatial_gui/config_screen.rs`).
-    SpatialGuiConfig,
-    /// Spatial GUI's in-world 3D visual editor (`game/spatial_gui/editor/screen.rs`).
-    SpatialGuiEditor,
-    /// Spatial GUI's per-screen manager (`game/spatial_gui/screen_manager/screen.rs`).
-    SpatialGuiScreenManager,
 }
 impl Screen {
     /// The id native mods see for this screen (`ScreenView.id`, the
@@ -334,9 +326,6 @@ impl Screen {
             Screen::HoldMyItems => "hold_my_items",
             Screen::ModMenu => "mod_menu",
             Screen::ModMenuOptions => "mod_menu_options",
-            Screen::SpatialGuiConfig => "spatial_gui_config",
-            Screen::SpatialGuiEditor => "spatial_gui_editor",
-            Screen::SpatialGuiScreenManager => "spatial_gui_screen_manager",
         }
     }
 }
@@ -1385,7 +1374,6 @@ struct Game<'a> {
     /// Mod Menu's options screen, while open.
     modmenu_options_screen: Option<modmenu::ModMenuOptionsScreen>,
     /// Spatial GUI state (3D screen projection, editor, screen manager, profiles).
-    spatial_gui: spatial_gui::SpatialGui,
     /// `ItemPickupParticle`s: taken items, orbs and arrows flying to their collector.
     pickups: pickups::Pickups,
     /// Sign text being edited (`SignEditScreen`).
@@ -4336,7 +4324,6 @@ impl Game<'_> {
         }
         self.pending.clear(pos);
         self.process_level_events()?;
-        self.fallingtrees_tick();
         Ok(removed)
     }
     /// The `ItemStack.interactLivingEntity` fallback in `Player.interactOn`,
@@ -5415,7 +5402,6 @@ impl Game<'_> {
             self.screen
         };
         let menus = self.interface_area(&mut batch);
-        let sg_screen_start = batch.vertices.len();
         let drawn = self.draw_screen_with_pre_hook(&mut batch);
         match screen {
             _ if !drawn => {}
@@ -5494,9 +5480,6 @@ impl Game<'_> {
             Screen::HoldMyItems => self.draw_holdmyitems(&mut batch),
             Screen::ModMenu => self.draw_modmenu(&mut batch),
             Screen::ModMenuOptions => self.draw_modmenu_options(&mut batch),
-            Screen::SpatialGuiConfig => self.draw_spatial_gui_config(&mut batch),
-            Screen::SpatialGuiEditor => self.draw_spatial_gui_editor(&mut batch),
-            Screen::SpatialGuiScreenManager => self.draw_spatial_gui_screen_manager(&mut batch),
             Screen::Playing | Screen::Options | Screen::Win => {}
         }
         // ScreenEvent.Render.Post: the open screen has drawn itself and its
@@ -5504,9 +5487,6 @@ impl Game<'_> {
         // prompts, books and sign editors drawn over gameplay keep it, draw
         // after this point and so over what a mod drew.
         self.draw_screen_with_post_hook(&mut batch);
-        self.spatial_gui.screen_vertex_range = (self.spatial_gui.renderer.is_active()
-            && batch.vertices.len() > sg_screen_start)
-            .then_some((sg_screen_start, batch.vertices.len()));
         self.draw_saving_indicator(&mut batch);
         self.draw_every_toast(&mut batch, !show_hud);
         if self.server_packs.prompt.is_none() {
@@ -5520,6 +5500,11 @@ impl Game<'_> {
             self.draw_pad_guide(&mut batch, guide_from);
         }
         batch
+    }
+
+    /// Cursor position in GUI coordinates for open screens.
+    pub(in crate::game) fn gui_cursor(&self) -> (f32, f32) {
+        self.cursor
     }
 
     pub(super) fn close_container(&mut self) {
@@ -8808,16 +8793,6 @@ impl Game<'_> {
         self.flush_ime(&mut hud);
         self.native_gui_render_post(&mut hud, self.ui.hide_gui, self.focused);
         self.resolve_inline_profiles(&hud.inline_profiles);
-        if !title {
-            let sg_view = bob * spin * horizon_client::camera::view_matrix(yaw, pitch);
-            let sg_proj = glam::Mat4::perspective_rh(
-                fov_degrees.to_radians(),
-                size[0] as f32 / size[1].max(1) as f32,
-                depth_far,
-                0.05,
-            );
-            self.spatial_gui_build_3d_batch(&mut hud, camera, sg_proj * sg_view, size);
-        }
         pr.lap("pr_hud");
         self.locator_camera =
             (!title).then_some((camera.to_array(), view_yaw, view_pitch, fov_degrees));
@@ -9465,7 +9440,6 @@ impl Game<'_> {
                         let b = self.interface_batch([r.config.width, r.config.height]);
                         self.cursor =
                             self.interface_point([position.x as f32, position.y as f32], b.scale);
-                        self.spatial_gui_refresh_cursor();
                     }
                 }
                 WindowEvent::MouseInput {
@@ -9773,7 +9747,6 @@ impl Game<'_> {
                         let previous = self.cursor;
                         self.cursor =
                             self.interface_point([position.x as f32, position.y as f32], b.scale);
-                        self.spatial_gui_refresh_cursor();
                         if self.screen == Screen::Jacaranda {
                             self.jacaranda_cursor_moved();
                         }
@@ -9782,12 +9755,6 @@ impl Game<'_> {
                         }
                         if self.screen == Screen::ModMenu {
                             self.modmenu_cursor_moved();
-                        }
-                        if self.screen == Screen::SpatialGuiConfig {
-                            self.spatial_gui_config_cursor_moved();
-                        }
-                        if self.screen == Screen::SpatialGuiEditor {
-                            self.spatial_gui_cursor_moved();
                         }
                         if self.studio_mouse_dragged(b.width) {
                             return Ok(());
@@ -9991,10 +9958,6 @@ impl Game<'_> {
                     }
                     if self.screen == Screen::ModMenuOptions && d != 0.0 {
                         self.modmenu_options_scroll(f64::from(d));
-                    }
-                    if self.screen == Screen::SpatialGuiConfig && d != 0.0 {
-                        let (cx, cy) = (f64::from(self.cursor.0), f64::from(self.cursor.1));
-                        self.spatial_gui.config_screen.mouse_scroll(cx, cy, d);
                     }
                     if self.screen == Screen::Advancements {
                         self.advancements_scroll(scaled(raw_x) as f32, d);
@@ -10307,11 +10270,6 @@ impl Game<'_> {
                         Screen::HoldMyItems => self.holdmyitems_mouse(pressed, button),
                         Screen::ModMenu => self.modmenu_mouse(pressed, button),
                         Screen::ModMenuOptions => self.modmenu_options_mouse(pressed, button),
-                        Screen::SpatialGuiConfig => self.spatial_gui_config_mouse(pressed, button),
-                        Screen::SpatialGuiEditor => self.spatial_gui_editor_mouse(pressed, button),
-                        Screen::SpatialGuiScreenManager => {
-                            self.spatial_gui_screen_manager_mouse(pressed, button)
-                        }
                         Screen::GameModeSwitcher if !pressed => self.switcher_release(button),
                         _ => {}
                     }
@@ -11233,7 +11191,6 @@ impl<'a> Game<'a> {
             hmi_screen: None,
             modmenu_screen: None,
             modmenu_options_screen: None,
-            spatial_gui: spatial_gui::SpatialGui::new(horizon_client::logging::player_dir()),
             pickups: Default::default(),
             sign_edit: None,
             book: None,

@@ -527,9 +527,7 @@ impl Game<'_> {
         (cfg!(target_os = "android") || self.touch.seen) && self.touch_shown()
     }
     fn touch_playing(&self) -> bool {
-        (self.screen == Screen::Playing
-            || (self.spatial_gui.renderer.is_crosshair_mode_active()
-                && self.screen != Screen::Chat))
+        self.screen == Screen::Playing
             && self.title.is_none()
             && self.player.is_some()
             && !self.over_world_screen()

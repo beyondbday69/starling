@@ -77,11 +77,7 @@ impl Game<'_> {
     /// there: the single player server thread, a dedicated server).
     pub(in crate::game) fn native_tick(&mut self) {
         self.holdmyitems_tick();
-        self.spatial_gui.renderer.touch_input = self.has_touch() || !self.keyboard_mouse;
-        self.spatial_gui
-            .tick(self.screen, self.player.is_some(), self.yaw, self.pitch);
         self.elytratrails_tick();
-        self.fallingtrees_tick();
         super::mod_loader::tick(self);
     }
     /// The client accepted a play login (the old `native_client_player_network_logging_in`,
@@ -291,7 +287,6 @@ impl Game<'_> {
         state: BlockStateId,
         canceled: &mut bool,
     ) {
-        self.fallingtrees_destroy_block(pos, state, canceled);
         let _ = (pos, state, canceled);
     }
     /// A player right-clicks the entity `entity` of type `kind` with `self.hand`, holding `stack`
@@ -382,35 +377,6 @@ impl Game<'_> {
         if crate::game::modmenu::ENABLED && !mods.iter().any(|m| m.id == "modmenu") {
             crate::game::modmenu::listed(mods);
         }
-        if !mods.iter().any(|m| m.id == "spatial_gui") {
-            mods.push(NativeMod {
-                id: crate::game::spatial_gui::MOD_ID.to_owned(),
-                title: "Spatial GUI".to_owned(),
-                description: crate::game::spatial_gui::lang::tr(
-                    "yacl3.config.spatial-gui:config.title",
-                ),
-                keys: vec![
-                    [
-                        "key.spatial-gui.open_config".to_owned(),
-                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_config"),
-                        "key.keyboard.unknown".to_owned(),
-                    ],
-                    [
-                        "key.spatial-gui.open_editor".to_owned(),
-                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_editor"),
-                        "key.keyboard.unknown".to_owned(),
-                    ],
-                    [
-                        "key.spatial-gui.open_profile_picker".to_owned(),
-                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_profile_picker"),
-                        "key.keyboard.grave.accent".to_owned(),
-                    ],
-                ],
-            });
-        }
-        if !mods.iter().any(|m| m.id == "fallingtrees") {
-            mods.push(Self::fallingtrees_mod_entry());
-        }
         if !mods.iter().any(|m| m.id == "sodium") {
             mods.push(Self::sodium_mod_entry());
         }
@@ -447,10 +413,6 @@ impl Game<'_> {
             self.livingmotion_settings_page(mod_id, buttons);
             return;
         }
-        if mod_id == "fallingtrees" {
-            buttons.extend(self.fallingtrees_settings());
-            return;
-        }
         if mod_id == "sodium" {
             buttons.extend(self.sodium_settings());
             return;
@@ -464,10 +426,6 @@ impl Game<'_> {
             return;
         }
         if mod_id == "modmenu" {
-            buttons.push("Open...".to_owned());
-            return;
-        }
-        if mod_id == "spatial_gui" {
             buttons.push("Open...".to_owned());
             return;
         }
@@ -499,10 +457,6 @@ impl Game<'_> {
             self.livingmotion_settings_click(mod_id, button);
             return;
         }
-        if mod_id == "fallingtrees" {
-            self.fallingtrees_settings_click(button);
-            return;
-        }
         if mod_id == "sodium" {
             self.sodium_settings_click(button);
             return;
@@ -517,10 +471,6 @@ impl Game<'_> {
         }
         if mod_id == "modmenu" {
             self.open_modmenu_options(crate::game::Screen::Options);
-            return;
-        }
-        if mod_id == "spatial_gui" {
-            self.open_spatial_gui_config(crate::game::Screen::Options);
             return;
         }
         super::mod_loader::settings_click(self, mod_id, button);

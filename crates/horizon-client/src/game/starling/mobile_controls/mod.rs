@@ -146,7 +146,6 @@ impl Game<'_> {
     }
     fn mobile_controls_playing(&self) -> bool {
         self.screen == Screen::Playing
-            || (self.spatial_gui.renderer.is_crosshair_mode_active() && self.screen != Screen::Chat)
     }
 
     /// GoY's virtual Shift is independent of Android's physical modifier reports.
@@ -249,7 +248,7 @@ impl Game<'_> {
             .frame_at
             .replace(now)
             .map_or(0., |at| now.duration_since(at).as_secs_f32().min(0.2));
-        let in_menu = self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
+        let in_menu = self.pad_in_menu();
         // The F3+F4 switcher opens while F3 is held and picks the mode when F3 is let go: going
         // into it lets go of nothing, else the cancelled F3 closed it the next frame (#461).
         if self
@@ -394,7 +393,7 @@ impl Game<'_> {
             // not off a world: the handoff from the loading screen to the title has no screen
             // and no player for a few frames, and drew the in-world controls over it.
             let in_menu =
-                self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
+                self.pad_in_menu();
             if controls_drawn(
                 in_menu,
                 tc.in_menu,
@@ -485,7 +484,7 @@ impl Game<'_> {
             }
             _ => {}
         }
-        let in_menu = self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
+        let in_menu = self.pad_in_menu();
         self.mobile.controls.in_menu =
             in_menu && !(self.screen == Screen::Options && self.options_waiting_for_key());
         // The controls drawn over a container take their touches: every one with the inventory
@@ -827,8 +826,7 @@ impl Game<'_> {
         let ticking = self.title.is_none()
             && self.mobile_controls_playing()
             && !self.pause
-            && (!self.pad_in_menu() || self.spatial_gui.renderer.is_crosshair_mode_active());
-        self.spatial_gui_refresh_cursor();
+            && !self.pad_in_menu();
         if down {
             if let Some(i) = self
                 .mobile
@@ -893,7 +891,6 @@ impl Game<'_> {
             if mapping == "key.sneak" || mapping == "key.sprint" {
                 let slot = usize::from(mapping == "key.sprint");
                 let key = [KeyCode::ShiftLeft, KeyCode::ControlLeft][slot];
-                self.spatial_gui_refresh_cursor();
                 if down {
                     self.mobile.custom_keys.insert(key);
                     self.physical_keys.insert(key);
@@ -952,7 +949,6 @@ impl Game<'_> {
             return;
         }
         if name == "mouse.scroll.up" || name == "mouse.scroll.down" {
-            self.spatial_gui_refresh_cursor();
             if down {
                 let delta = if name == "mouse.scroll.up" { 8.0 } else { 1.0 };
                 let next = horizon_client::mouse::ScrollWheelHandler::next_selection(
@@ -968,7 +964,6 @@ impl Game<'_> {
             return;
         }
         if name == "mouse.virtual.toggle" {
-            self.spatial_gui_refresh_cursor();
             if down {
                 if !self.mobile.controls.settings.virtual_mouse_enabled {
                     return;
@@ -991,7 +986,6 @@ impl Game<'_> {
         let Some(key) = horizon_client::keybinds::key_code(name) else {
             return;
         };
-        self.spatial_gui_refresh_cursor();
         if down {
             self.mobile.custom_keys.insert(key);
             self.physical_keys.insert(key);
@@ -1019,7 +1013,6 @@ impl Game<'_> {
         }
         self.native_panel_key_event(key, down, false);
         if self.screen == Screen::Options {
-            self.spatial_gui_refresh_cursor();
             if down {
                 let _ = self.options_key(key, None);
             }
@@ -1032,7 +1025,6 @@ impl Game<'_> {
             key,
             KeyCode::ShiftLeft | KeyCode::ShiftRight | KeyCode::ControlLeft | KeyCode::ControlRight
         ) {
-            self.spatial_gui_refresh_cursor();
             if down {
                 self.keys.insert(key);
             } else {
@@ -1189,7 +1181,7 @@ impl Game<'_> {
     /// State-driven Virtual Mouse visibility synchronization across MCPE and GoyControl.
     pub(super) fn android_sync_pointer(&mut self) {
         self.mobile.ui.pointer_off = !self.mobile.controls.settings.virtual_mouse_enabled;
-        let in_menu = self.pad_in_menu() && !self.spatial_gui.renderer.is_crosshair_mode_active();
+        let in_menu = self.pad_in_menu();
         if let Some(b) = self.gui_batch() {
             self.mobile
                 .ui
@@ -1209,7 +1201,6 @@ impl Game<'_> {
 
     fn android_custom_mouse(&mut self, button: MouseButton, down: bool) -> Result<()> {
         if self.screen == Screen::Options && self.options_waiting_for_key() {
-            self.spatial_gui_refresh_cursor();
             if down {
                 return self.options_bind_mouse(button);
             }
@@ -1278,7 +1269,6 @@ impl Game<'_> {
             if self.settings.keys.get("key.pickItem")
                 == horizon_client::keybinds::mouse_name(button)
             {
-                self.spatial_gui_refresh_cursor();
                 if down {
                     self.inventory_pick_press();
                 } else {
@@ -1290,7 +1280,6 @@ impl Game<'_> {
             }
             return Ok(());
         }
-        self.spatial_gui_refresh_cursor();
         if down {
             if self.screen == Screen::Creative {
                 self.click_creative(right);

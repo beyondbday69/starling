@@ -88,10 +88,7 @@ impl Screen {
             | Self::DebugOptions
             | Self::HudEditor
             | Self::ModMenu
-            | Self::ModMenuOptions
-            | Self::SpatialGuiConfig
-            | Self::SpatialGuiEditor
-            | Self::SpatialGuiScreenManager => true,
+            | Self::ModMenuOptions => true,
         }
     }
     /// Screen.extractBackground for non-isInGameUi screens, and
@@ -110,9 +107,7 @@ impl Screen {
             | Self::DialogWarning
             | Self::DebugOptions
             | Self::ModMenu
-            | Self::ModMenuOptions
-            | Self::SpatialGuiConfig
-            | Self::SpatialGuiScreenManager => true,
+            | Self::ModMenuOptions => true,
             Self::Playing
             | Self::GameModeSwitcher
             | Self::Chat
@@ -127,7 +122,6 @@ impl Screen {
             | Self::Studio
             | Self::Jacaranda
             | Self::HoldMyItems
-            | Self::SpatialGuiEditor
             | Self::EmoteWheel => false,
             // WinScreen.extractBackground: the poem fills the screen with the End portal, the
             // credits alone blur. Game::menu_blur knows which one rolls.

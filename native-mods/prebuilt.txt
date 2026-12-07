@@ -8,7 +8,6 @@ livingmotion
 cinematic_interactions
 skins_3d
 gyro
-fallingtrees
 distant_horizons
 sodium
 sound_physics_remastered
@@ -17,5 +16,3 @@ modmenu
 wrench holdmyitems
 wrench holdmyitems zoom elytratrails livingmotion
 wrench holdmyitems zoom elytratrails livingmotion cinematic_interactions
-wrench holdmyitems zoom elytratrails livingmotion cinematic_interactions skins_3d gyro fallingtrees distant_horizons sodium sound_physics_remastered
-cinematic_interactions skins_3d gyro fallingtrees distant_horizons sodium sound_physics_remastered

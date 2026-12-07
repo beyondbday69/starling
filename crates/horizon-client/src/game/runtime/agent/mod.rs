@@ -479,9 +479,6 @@ impl Game<'_> {
             Screen::HoldMyItems => "hold-my-items",
             Screen::ModMenu => "mod-menu",
             Screen::ModMenuOptions => "mod-menu-options",
-            Screen::SpatialGuiConfig => "spatial-gui-config",
-            Screen::SpatialGuiEditor => "spatial-gui-editor",
-            Screen::SpatialGuiScreenManager => "spatial-gui-screen-manager",
             Screen::EmoteWheel => "emote-wheel",
         }
     }

@@ -317,11 +317,6 @@ impl Game<'_> {
             Screen::Jacaranda => self.jacaranda_text(text),
             Screen::HoldMyItems => self.holdmyitems_screen_text(text),
             Screen::ModMenu => self.modmenu_text(text),
-            Screen::SpatialGuiScreenManager => {
-                for ch in text.chars() {
-                    self.spatial_gui.screen_manager.char_typed(ch);
-                }
-            }
             Screen::Options => self.ui.options.type_text(&self.gui.atlas, text),
             // The port, or the game rules' search and number boxes.
             Screen::WorldOptions => self.world_options_text(Some(text)),
@@ -1553,9 +1548,6 @@ impl Game<'_> {
             Screen::HoldMyItems => "hold-my-items",
             Screen::ModMenu => "mod-menu",
             Screen::ModMenuOptions => "mod-menu-options",
-            Screen::SpatialGuiConfig => "spatial-gui-config",
-            Screen::SpatialGuiEditor => "spatial-gui-editor",
-            Screen::SpatialGuiScreenManager => "spatial-gui-screen-manager",
             Screen::EmoteWheel => "emote-wheel",
         }
     }

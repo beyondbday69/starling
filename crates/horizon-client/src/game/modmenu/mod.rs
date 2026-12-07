@@ -65,7 +65,7 @@ pub fn build_catalog(
                 .is_some_and(|n| !n.mappings.is_empty() || !n.settings.is_empty())
                 || matches!(
                     i.id.as_str(),
-                    "jacaranda" | "holdmyitems" | "modmenu" | "spatial_gui"
+                    "jacaranda" | "holdmyitems" | "modmenu"
                 );
             (
                 i.id.clone(),
@@ -413,7 +413,6 @@ impl Game<'_> {
                 "jacaranda" => self.open_jacaranda(Screen::ModMenu),
                 "holdmyitems" => self.open_holdmyitems(Screen::ModMenu),
                 "modmenu" => self.open_modmenu_options(Screen::ModMenu),
-                "spatial_gui" => self.open_spatial_gui_config(Screen::ModMenu),
                 _ => self.open_options_at(true, horizon_client::options_ui::Page::Mods),
             },
             ModsAction::OpenLink(url) => {

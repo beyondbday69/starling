@@ -27,27 +27,12 @@ impl Game<'_> {
                 | Screen::HoldMyItems
                 | Screen::ModMenu
                 | Screen::ModMenuOptions
-                | Screen::SpatialGuiConfig
-                | Screen::SpatialGuiEditor
-                | Screen::SpatialGuiScreenManager
         ) && !matches!(key, KeyCode::F11 | KeyCode::F2)
         {
-            if self.screen == Screen::SpatialGuiConfig {
-                let mods = self.modifiers;
-                self.spatial_gui.config_screen.key_press(key, mods);
-            } else if matches!(
-                self.screen,
-                Screen::SpatialGuiEditor | Screen::SpatialGuiScreenManager
-            ) {
-                self.spatial_gui_key_press(key, true);
-            }
             return Ok(());
         }
         // key.jacaranda.open / key.modmenu.open_menu, from the world: the screen's own key.
-        if self.jacaranda_key_press(key)
-            || self.modmenu_key_press(key)
-            || self.spatial_gui_key_press(key, true)
-        {
+        if self.jacaranda_key_press(key) || self.modmenu_key_press(key) {
             return Ok(());
         }
         if self.screen == Screen::Playing && self.replay.playing() {
@@ -144,9 +129,6 @@ impl Game<'_> {
                 Screen::HoldMyItems => self.holdmyitems_screen_close(),
                 Screen::ModMenu => self.modmenu_close(),
                 Screen::ModMenuOptions => self.modmenu_options_close(),
-                Screen::SpatialGuiConfig => self.spatial_gui_close_config(),
-                Screen::SpatialGuiEditor => self.spatial_gui_close_editor(),
-                Screen::SpatialGuiScreenManager => self.spatial_gui_close_screen_manager(),
             },
             // `checkHotbarKeyPressed`: the keys the controls bind to the off
             // hand and the hotbar slots, so a rebound key swaps instead of

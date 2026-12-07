@@ -84,7 +84,6 @@ impl Game<'_> {
         std::iter::once("minecraft:end_of_frame".to_owned())
             .chain(self.post_effects.iter().cloned())
             .chain(self.spectated_post_effect.map(str::to_owned))
-            .chain(self.spatial_gui.requested_world_effects())
             .collect()
     }
     /// `Screen.extractBlurredBackground` over the panorama or the world and
@@ -102,9 +101,7 @@ impl Game<'_> {
                     || (self.screen == Screen::Win && self.win_screen_pauses())))
             || self.screen_blur_requested.get();
         let radius = self.settings.menu_blur as f32;
-        let mut radius = (blurred && radius >= 1.0)
-            .then_some(radius)
-            .or_else(|| self.spatial_gui.world_blur_radius());
+        let mut radius = (blurred && radius >= 1.0).then_some(radius);
         self.native_menu_background(&mut radius);
         radius.filter(|r| r.is_finite() && (1.0..=64.0).contains(r))
     }
