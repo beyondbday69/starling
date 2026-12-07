@@ -11,6 +11,7 @@
 // single-file module ../gui3d_engine.rs (see ../../tools/amalgamate.py);
 // this tree is the source of truth and what `cargo test` exercises.
 
+pub mod aim;
 pub mod config;
 pub mod panel;
 pub mod vec3;
