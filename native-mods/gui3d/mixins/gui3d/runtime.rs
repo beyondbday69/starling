@@ -212,7 +212,8 @@ impl<'a> crate::game::Game<'a> {
         let ox = (draw.width - GUI_W) / 2.0;
         let oy = (draw.height - GUI_H) / 2.0;
         const MARGIN: f32 = 24.0;
-        for v in &mut draw.vertices[start.min(draw.vertices.len())..] {
+        let start = start.min(draw.vertices.len());
+        for v in &mut draw.vertices[start..] {
             let gx = v.pos[0] - ox;
             let gy = v.pos[1] - oy;
             if gx < -MARGIN || gx > GUI_W + MARGIN || gy < -MARGIN || gy > GUI_H + MARGIN {
