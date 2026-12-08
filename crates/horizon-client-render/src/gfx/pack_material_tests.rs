@@ -1,6 +1,6 @@
 //! Original synthetic material transport oracle; no external shader algorithms or assets.
 use super::*;
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 #[test]
 #[ignore = "requires a host GPU; missing adapter is a failure"]
@@ -9,11 +9,12 @@ fn terrain_material_samplers_preserve_surface_and_encoded_bytes() {
     let instance = crate::gfx::test_gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     eprintln!("Material transport GPU: {:?}", adapter.get_info());
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: adapter.limits(),
-        ..Default::default()
-    }))
-    .unwrap();
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .unwrap();
     let root = std::env::temp_dir().join(format!("horizon-material-pack-{}", std::process::id()));
     std::fs::create_dir_all(root.join("shaders")).unwrap();
     std::fs::write(
@@ -77,22 +78,22 @@ void main() {
                         .collect();
                     device.create_texture_with_data(
                         &queue,
-                        &wgpu::TextureDescriptor {
+                        &horizon_vk::TextureDescriptor {
                             label: Some("Original fixture companion array"),
-                            size: wgpu::Extent3d {
+                            size: horizon_vk::Extent3d {
                                 width: side,
                                 height: side,
                                 depth_or_array_layers: count,
                             },
                             mip_level_count: levels,
                             sample_count: 1,
-                            dimension: wgpu::TextureDimension::D2,
-                            format: wgpu::TextureFormat::Rgba8Unorm,
-                            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                                | wgpu::TextureUsages::COPY_SRC,
+                            dimension: horizon_vk::TextureDimension::D2,
+                            format: horizon_vk::TextureFormat::Rgba8Unorm,
+                            usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                                | horizon_vk::TextureUsages::COPY_SRC,
                             view_formats: &[],
                         },
-                        wgpu::util::TextureDataOrder::LayerMajor,
+                        horizon_vk::util::TextureDataOrder::LayerMajor,
                         &pixels,
                     )
                 })
@@ -148,7 +149,7 @@ void main() {
         &queue,
         &adapter,
         post,
-        wgpu::TextureFormat::Rgba8Unorm,
+        horizon_vk::TextureFormat::Rgba8Unorm,
         world,
         &Default::default(),
     )
@@ -171,22 +172,22 @@ void main() {
         let maps_expected = case == 0;
         pass.groups.clear();
         post.resize(&device, [15, 1]);
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
+        let read = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 256,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         {
-            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let _clear = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("Initialize fixture depth"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                     view: &post.targets.as_ref().unwrap().depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
+                    depth_ops: Some(horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(1.0),
+                        store: horizon_vk::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -206,22 +207,24 @@ void main() {
         let output = post.targets.as_ref().unwrap().color[0].as_ref().unwrap()[0].texture();
         encoder.copy_texture_to_buffer(
             output.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     bytes_per_row: Some(256),
                     ..Default::default()
                 },
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: 15,
                 height: 1,
                 depth_or_array_layers: 1,
             },
         );
         queue.submit([encoder.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let data = read.slice(..).get_mapped_range().unwrap();
         for i in 0..15usize {
             let layer = (i % 5) as u8;
@@ -245,9 +248,13 @@ void main() {
     // probes above would instead mix 0.75*240=180 and 0.75*255=191.25, not 240/255.
     pass.material_maps = true;
     post.material_maps = Some([atlases[1].view.clone(), atlases[0].view.clone()]);
-    post.nearest_repeat = sampler(&device, wgpu::FilterMode::Linear, wgpu::AddressMode::Repeat);
+    post.nearest_repeat = sampler(
+        &device,
+        horizon_vk::FilterMode::Linear,
+        horizon_vk::AddressMode::Repeat,
+    );
     pass.groups.clear();
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
     let mut encoder = device.create_command_encoder(&Default::default());
     let _invalid_group = post.bind(&device, &queue, &mut encoder, &mut pass, [15, 1]);
     let error = pollster::block_on(validation.pop())

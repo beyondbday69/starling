@@ -382,7 +382,7 @@ struct Section {
 /// A section the grid may draw from this frame: its arena range of solid quads and its
 /// camera-relative origin.
 pub struct Near<'a> {
-    pub buffer: &'a wgpu::Buffer,
+    pub buffer: &'a horizon_vk::Buffer,
     pub start: u64,
     pub quads: u32,
     pub origin: [f32; 3],
@@ -394,25 +394,25 @@ pub struct Picks {
     pub cells: u32,
     /// Each cell a flat step with walls.
     pub steps: bool,
-    params: wgpu::Buffer,
+    params: horizon_vk::Buffer,
     /// The indirect draw: the grid's vertices, then the quads picked.
-    draw: wgpu::Buffer,
-    pick_group: wgpu::BindGroup,
+    draw: horizon_vk::Buffer,
+    pick_group: horizon_vk::BindGroup,
     /// Group 1 of the pipelines drawing it (bindings 8 to 10).
-    pub draw_group: wgpu::BindGroup,
+    pub draw_group: horizon_vk::BindGroup,
 }
 
 pub struct Displacement {
     /// `[displacement] distance`, in blocks.
     pub distance: f32,
-    vertices: wgpu::Buffer,
-    sections: wgpu::Buffer,
-    pick: wgpu::ComputePipeline,
+    vertices: horizon_vk::Buffer,
+    sections: horizon_vk::Buffer,
+    pick: horizon_vk::ComputePipeline,
     /// The quads the eye sees, and the ones the shadow map draws (when the pack has one).
     pub view: Picks,
     pub shadow: Option<Picks>,
     /// Group 1's layout for the grid's pipelines.
-    pub draw_layout: wgpu::BindGroupLayout,
+    pub draw_layout: horizon_vk::BindGroupLayout,
     /// CPU-side section table reused between displacement preparation passes.
     table: Vec<Section>,
     /// Sections the pick ran over this frame (0: nothing to draw).
@@ -422,13 +422,13 @@ pub struct Displacement {
 fn storage(
     binding: u32,
     read_only: bool,
-    visibility: wgpu::ShaderStages,
-) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
+    visibility: horizon_vk::ShaderStages,
+) -> horizon_vk::BindGroupLayoutEntry {
+    horizon_vk::BindGroupLayoutEntry {
         binding,
         visibility,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
+        ty: horizon_vk::BindingType::Buffer {
+            ty: horizon_vk::BufferBindingType::Storage { read_only },
             has_dynamic_offset: false,
             min_binding_size: None,
         },
@@ -454,22 +454,22 @@ impl Displacement {
     /// `steps` or not, reading the LabPBR normal maps `normals`; with a list for the shadow map
     /// when `shadow`.
     pub fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         distance: f32,
         cells: u32,
         steps: bool,
-        normals: &wgpu::TextureView,
+        normals: &horizon_vk::TextureView,
         shadow: bool,
     ) -> Self {
         let buffer = |label, size, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some(label),
                 size,
                 usage,
                 mapped_at_creation: false,
             })
         };
-        use wgpu::BufferUsages as U;
+        use horizon_vk::BufferUsages as U;
         let vertices = buffer(
             "Displacement quads",
             MAX_QUADS * QUAD_BYTES,
@@ -480,15 +480,15 @@ impl Displacement {
             (MAX_SECTIONS * std::mem::size_of::<Section>()) as u64,
             U::STORAGE | U::COPY_DST,
         );
-        let compute = wgpu::ShaderStages::COMPUTE;
-        let pick_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let compute = horizon_vk::ShaderStages::COMPUTE;
+        let pick_layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Displacement pick"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: compute,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                    ty: horizon_vk::BindingType::Buffer {
+                        ty: horizon_vk::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
@@ -498,20 +498,20 @@ impl Displacement {
                 storage(2, true, compute),
                 storage(3, false, compute),
                 storage(4, false, compute),
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 5,
                     visibility: compute,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                     count: None,
                 },
             ],
         });
-        let vertex = wgpu::ShaderStages::VERTEX;
-        let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let vertex = horizon_vk::ShaderStages::VERTEX;
+        let draw_layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Displacement draw"),
             entries: &[
                 storage(8, true, vertex),
@@ -519,8 +519,11 @@ impl Displacement {
                 storage(10, true, vertex),
             ],
         });
-        fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
-            wgpu::BindGroupEntry { binding, resource }
+        fn entry(
+            binding: u32,
+            resource: horizon_vk::BindingResource<'_>,
+        ) -> horizon_vk::BindGroupEntry<'_> {
+            horizon_vk::BindGroupEntry { binding, resource }
         }
         let picks = |cells: u32| {
             let params = buffer(
@@ -534,7 +537,7 @@ impl Displacement {
                 16,
                 U::STORAGE | U::INDIRECT | U::COPY_DST,
             );
-            let pick_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let pick_group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some("Displacement pick"),
                 layout: &pick_layout,
                 entries: &[
@@ -543,10 +546,10 @@ impl Displacement {
                     entry(2, vertices.as_entire_binding()),
                     entry(3, picked.as_entire_binding()),
                     entry(4, draw.as_entire_binding()),
-                    entry(5, wgpu::BindingResource::TextureView(normals)),
+                    entry(5, horizon_vk::BindingResource::TextureView(normals)),
                 ],
             });
-            let draw_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let draw_group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some("Displacement draw"),
                 layout: &draw_layout,
                 entries: &[
@@ -574,14 +577,14 @@ impl Displacement {
                 cells.min(SHADOW_CELLS)
             })
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Displacement pick"),
-            source: wgpu::ShaderSource::Wgsl(PICK.into()),
+            source: horizon_vk::ShaderSource::Wgsl(PICK.into()),
         });
-        let pick = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pick = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
             label: Some("Displacement pick"),
             layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                &device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                     label: Some("Displacement pick"),
                     bind_group_layouts: &[Some(&pick_layout)],
                     ..Default::default()
@@ -608,8 +611,8 @@ impl Displacement {
     /// Copies the solid quads of `near` (nearest first) and picks this frame's in `encoder`.
     pub fn prepare(
         &mut self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         near: &[Near<'_>],
         view_proj: glam::Mat4,
     ) {
@@ -650,7 +653,7 @@ impl Displacement {
         }
         queue.write_buffer(&self.sections, 0, bytemuck::cast_slice(&self.table));
         let lists = std::iter::once((&self.view, 0)).chain(self.shadow.iter().map(|s| (s, 1)));
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Displacement pick"),
             timestamp_writes: None,
         });
@@ -676,9 +679,9 @@ impl Displacement {
     /// Draws `picks`' grids with `pipeline`, its other groups bound.
     pub fn draw(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         picks: &Picks,
-        pipeline: &wgpu::RenderPipeline,
+        pipeline: &horizon_vk::RenderPipeline,
     ) {
         if self.drawn == 0 {
             return;

@@ -58,27 +58,28 @@ fn snorm_buffers_clamp_and_quantise() {
     let _gpu = crate::gfx::test_gpu::lock();
     let Some(gpu) = Fixture::new() else { return };
     // The fixture's device asks for no features; SNORM targets need these.
-    let wanted = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-        | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
+    let wanted = horizon_vk::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+        | horizon_vk::Features::TEXTURE_FORMAT_16BIT_NORM;
     let renders = [
-        wgpu::TextureFormat::Rgba8Snorm,
-        wgpu::TextureFormat::Rgba16Snorm,
+        horizon_vk::TextureFormat::Rgba8Snorm,
+        horizon_vk::TextureFormat::Rgba16Snorm,
     ]
     .iter()
     .all(|&f| {
         (gpu.adapter.get_texture_format_features(f).allowed_usages)
-            .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+            .contains(horizon_vk::TextureUsages::RENDER_ATTACHMENT)
     });
     if !gpu.adapter.features().contains(wanted) || !renders {
         eprintln!("SNORM test skipped: this adapter doesn't render to SNORM formats");
         return;
     }
-    let (device, queue) = pollster::block_on(gpu.adapter.request_device(&wgpu::DeviceDescriptor {
-        required_features: wanted,
-        required_limits: gpu.adapter.limits(),
-        ..Default::default()
-    }))
-    .expect("GPU device with SNORM formats");
+    let (device, queue) =
+        pollster::block_on(gpu.adapter.request_device(&horizon_vk::DeviceDescriptor {
+            required_features: wanted,
+            required_limits: gpu.adapter.limits(),
+            ..Default::default()
+        }))
+        .expect("GPU device with SNORM formats");
     let gpu = Fixture {
         adapter: gpu.adapter,
         device,

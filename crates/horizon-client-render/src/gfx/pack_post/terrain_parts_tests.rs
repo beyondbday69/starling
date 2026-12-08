@@ -9,7 +9,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::HudBatch;
-use wgpu::{TextureFormat as T, util::DeviceExt};
+use horizon_vk::{TextureFormat as T, util::DeviceExt};
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -90,11 +90,11 @@ fn strips_of(
         ..Default::default()
     };
     let inputs = super::super::pack_atlas::game_terrain(Some(terrain), &[LAVA, LAVA + 1]);
-    const ATTRS: [wgpu::VertexAttribute; 3] =
-        wgpu::vertex_attr_array![0=>Float32x3,2=>Uint32,3=>Unorm8x4];
-    let layouts = [Some(wgpu::VertexBufferLayout {
+    const ATTRS: [horizon_vk::VertexAttribute; 3] =
+        horizon_vk::vertex_attr_array![0=>Float32x3,2=>Uint32,3=>Unorm8x4];
+    let layouts = [Some(horizon_vk::VertexBufferLayout {
         array_stride: 20,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &ATTRS,
     })];
     let color = gpu.texture(T::Rgba8Unorm);
@@ -141,10 +141,10 @@ fn strips_of(
     }
     let buffer = gpu
         .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        .create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Terrain parts fixture"),
             contents: bytemuck::cast_slice(&vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
     let undrawn = (!post.has_terrain()).then(|| post.notes.clone());
     let hud = HudBatch::scratch(SIZE);

@@ -4,7 +4,7 @@
 #[test]
 fn float_frames_never_schedule_light_mark_passes() {
     use super::{LINEAR_FRAME, WIDE_FRAME, light_marks};
-    use wgpu::TextureFormat::{Bgra8Unorm, Rgb10a2Unorm, Rgba8Unorm};
+    use horizon_vk::TextureFormat::{Bgra8Unorm, Rgb10a2Unorm, Rgba8Unorm};
     for hdr in [false, true] {
         assert!(!light_marks(LINEAR_FRAME, hdr));
         for format in [WIDE_FRAME, Bgra8Unorm, Rgba8Unorm, Rgb10a2Unorm] {
@@ -16,7 +16,7 @@ fn float_frames_never_schedule_light_mark_passes() {
 #[test]
 fn frame_policy_keeps_compatibility_frames_and_requires_layering_for_float_hdr() {
     use super::{LINEAR_FRAME, WIDE_FRAME, frame_configuration};
-    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb};
+    use horizon_vk::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb};
 
     for bits in 0..128 {
         let hdr = bits & 1 != 0;
@@ -55,8 +55,8 @@ fn frame_policy_keeps_compatibility_frames_and_requires_layering_for_float_hdr()
 #[test]
 fn float_hdr_falls_back_for_each_missing_hud_layer_requirement() {
     use super::{LINEAR_FRAME, WIDE_FRAME, frame_configuration, hud_coverage};
-    use wgpu::{DownlevelFlags as D, TextureFormat as F, TextureFormatFeatureFlags as Fl};
-    use wgpu::{TextureFormatFeatures, TextureUsages as U};
+    use horizon_vk::{DownlevelFlags as D, TextureFormat as F, TextureFormatFeatureFlags as Fl};
+    use horizon_vk::{TextureFormatFeatures, TextureUsages as U};
 
     let usages = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     for (attachments, flags, allowed_usages, format_flags) in [
@@ -98,7 +98,7 @@ fn float_hdr_falls_back_for_each_missing_hud_layer_requirement() {
 #[test]
 fn a_0_2_pack_without_the_hud_layer_finishes_on_the_swapchains_8_bits() {
     use super::{LINEAR_FRAME, WIDE_FRAME, overlay_format};
-    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm};
+    use horizon_vk::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm};
     assert_eq!(
         overlay_format(LINEAR_FRAME, false, Bgra8UnormSrgb),
         Bgra8Unorm

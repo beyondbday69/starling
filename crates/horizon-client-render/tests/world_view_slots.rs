@@ -37,21 +37,22 @@ fn world_view_slot_delivers_only_drawable_requests() {
     assert!(render_slots::needs().entity_spans);
     assert!(render_slots::needs().world_depth);
     // Real draw data reaches the installed subscriber; the excluded request never does.
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let instance =
+        horizon_vk::Instance::new(horizon_vk::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-    let color = device.create_texture(&wgpu::TextureDescriptor {
+    let color = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 4,
             height: 4,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
     let target = color.create_view(&Default::default());
@@ -73,7 +74,7 @@ fn world_view_slot_delivers_only_drawable_requests() {
             encoder: &mut encoder,
             color: &color,
             color_view: &target,
-            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            color_format: horizon_vk::TextureFormat::Rgba8Unorm,
             size: view.size,
             depth: &target,
             view_proj: Mat4::IDENTITY,

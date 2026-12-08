@@ -68,8 +68,8 @@ fn standalone_picture_draw_order_and_screen_exit_release() {
 }
 
 struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    device: horizon_vk::Device,
+    queue: horizon_vk::Queue,
     hud: HudRenderer,
 }
 
@@ -89,21 +89,21 @@ impl Gpu {
             pollster::block_on(adapter.request_device(&Default::default())).ok()?;
         let atlas = device.create_texture_with_data(
             &queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: 2,
                     height: 1,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &[255, 255, 255, 255, 255, 255, 255, 0],
         );
         let view = atlas.create_view(&Default::default());
@@ -120,19 +120,20 @@ impl Gpu {
         Some(Self { device, queue, hud })
     }
 
-    fn texture(&self, format: wgpu::TextureFormat) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor {
+    fn texture(&self, format: horizon_vk::TextureFormat) -> horizon_vk::Texture {
+        self.device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 4,
                 height: 2,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         })
     }
@@ -148,7 +149,7 @@ impl Gpu {
     ) -> (Vec<u8>, Vec<u8>) {
         let frame = self.texture(hud_coverage::HUD_FORMAT);
         let mask = self.texture(hud_coverage::FORMAT);
-        let depth = self.texture(wgpu::TextureFormat::Depth32Float);
+        let depth = self.texture(horizon_vk::TextureFormat::Depth32Float);
         let [frame_view, mask_view, depth_view] =
             [&frame, &mask, &depth].map(|t| t.create_view(&Default::default()));
         self.queue
@@ -161,13 +162,13 @@ impl Gpu {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         for (view, value) in [(&frame_view, backdrop), (&mask_view, initial)] {
             let mut attachment = hud_coverage::attachment(view);
-            attachment.ops.load = wgpu::LoadOp::Clear(wgpu::Color {
+            attachment.ops.load = horizon_vk::LoadOp::Clear(horizon_vk::Color {
                 r: value,
                 g: value,
                 b: value,
                 a: value,
             });
-            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 color_attachments: &[Some(attachment)],
                 ..Default::default()
             });
@@ -184,17 +185,17 @@ impl Gpu {
             None,
         );
         let buffers = [&frame, &mask].map(|t| {
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            let buffer = self.device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: 512,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
             encoder.copy_texture_to_buffer(
                 t.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
+                horizon_vk::TexelCopyBufferInfo {
                     buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
+                    layout: horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(256),
                         rows_per_image: None,
@@ -206,9 +207,9 @@ impl Gpu {
         });
         self.queue.submit([encoder.finish()]);
         let [color, mask] = buffers.map(|buffer| {
-            buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
+            buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
             self.device
-                .poll(wgpu::PollType::wait_indefinitely())
+                .poll(horizon_vk::PollType::wait_indefinitely())
                 .unwrap();
             buffer.get_mapped_range(..).unwrap().to_vec()
         });

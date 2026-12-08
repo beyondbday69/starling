@@ -43,10 +43,10 @@ use glam::Mat4;
 pub struct Inputs<'a> {
     /// This frame's colour without the hand and HUD: `display` size, a filterable
     /// float texture (gamma-encoded RGB, the swapchain's values) that can be copied from.
-    pub color: &'a wgpu::TextureView,
+    pub color: &'a horizon_vk::TextureView,
     /// This frame's depth: `Depth32Float` at `render_size`, reversed (1 at the near
     /// plane, 0 at the far one), finite, jittered by `jitter`.
-    pub depth: &'a wgpu::TextureView,
+    pub depth: &'a horizon_vk::TextureView,
     pub render_size: [u32; 2],
     /// The projection's sub-pixel jitter this frame, in render pixels (FSR's
     /// `jitterOffset`); zero without TAA.
@@ -57,7 +57,7 @@ pub struct Inputs<'a> {
     pub reproject: Mat4,
     /// What moved on its own: `motion::FORMAT` at `render_size`, xy its motion vector
     /// (FSR's convention, in UV) where z is 1, used over the camera's.
-    pub object_motion: &'a wgpu::TextureView,
+    pub object_motion: &'a horizon_vk::TextureView,
     pub near: f32,
     pub far: f32,
     /// Vertical field of view, radians.
@@ -66,8 +66,8 @@ pub struct Inputs<'a> {
     pub reset: bool,
     /// The optical flow from the previous frame's `color` to this one's
     /// (`OpticalFlow::vectors`, `scene_change`).
-    pub flow_vectors: &'a wgpu::TextureView,
-    pub scene_change: &'a wgpu::Buffer,
+    pub flow_vectors: &'a horizon_vk::TextureView,
+    pub scene_change: &'a horizon_vk::Buffer,
 }
 
 /// `interpolation.wgsl`'s `Params`.
@@ -93,105 +93,105 @@ const GAME_LEVELS: u32 = 11;
 const INPAINTING_LEVELS: u32 = 10;
 
 struct Pipelines {
-    prepare: wgpu::ComputePipeline,
-    setup: wgpu::ComputePipeline,
-    reconstruct_previous_depth: wgpu::ComputePipeline,
-    game_motion_vector_field: wgpu::ComputePipeline,
-    game_field_pyramid_first: wgpu::ComputePipeline,
-    game_field_pyramid: wgpu::ComputePipeline,
-    optical_flow_vector_field: wgpu::ComputePipeline,
-    disocclusion_mask: wgpu::ComputePipeline,
-    interpolate: wgpu::ComputePipeline,
-    inpainting_pyramid_first: wgpu::ComputePipeline,
-    inpainting_pyramid: wgpu::ComputePipeline,
-    inpainting: wgpu::ComputePipeline,
+    prepare: horizon_vk::ComputePipeline,
+    setup: horizon_vk::ComputePipeline,
+    reconstruct_previous_depth: horizon_vk::ComputePipeline,
+    game_motion_vector_field: horizon_vk::ComputePipeline,
+    game_field_pyramid_first: horizon_vk::ComputePipeline,
+    game_field_pyramid: horizon_vk::ComputePipeline,
+    optical_flow_vector_field: horizon_vk::ComputePipeline,
+    disocclusion_mask: horizon_vk::ComputePipeline,
+    interpolate: horizon_vk::ComputePipeline,
+    inpainting_pyramid_first: horizon_vk::ComputePipeline,
+    inpainting_pyramid: horizon_vk::ComputePipeline,
+    inpainting: horizon_vk::ComputePipeline,
 }
 
 /// A texture with a view of each of its levels (`levels`, for writing one from the one
 /// above) and of all of them.
 struct Pyramid {
-    all: wgpu::TextureView,
-    levels: Vec<wgpu::TextureView>,
+    all: horizon_vk::TextureView,
+    levels: Vec<horizon_vk::TextureView>,
     sizes: Vec<[u32; 2]>,
 }
 
 /// What is sized like the world's render.
 struct RenderTargets {
     size: [u32; 2],
-    dilated_depth: wgpu::TextureView,
-    dilated_mv: wgpu::TextureView,
-    rec_prev_depth: wgpu::Buffer,
-    rec_interp_depth: wgpu::Buffer,
-    game_x: wgpu::Buffer,
-    game_y: wgpu::Buffer,
-    of_x: wgpu::Buffer,
-    of_y: wgpu::Buffer,
-    disocclusion: wgpu::TextureView,
+    dilated_depth: horizon_vk::TextureView,
+    dilated_mv: horizon_vk::TextureView,
+    rec_prev_depth: horizon_vk::Buffer,
+    rec_interp_depth: horizon_vk::Buffer,
+    game_x: horizon_vk::Buffer,
+    game_y: horizon_vk::Buffer,
+    of_x: horizon_vk::Buffer,
+    of_y: horizon_vk::Buffer,
+    disocclusion: horizon_vk::TextureView,
     game_pyramid: Pyramid,
 }
 
 pub struct Interpolation {
     display: [u32; 2],
     pipelines: Pipelines,
-    sampler: wgpu::Sampler,
+    sampler: horizon_vk::Sampler,
     /// The passes' constants, and each pyramid level's.
-    params: wgpu::Buffer,
-    game_level_params: Vec<wgpu::Buffer>,
-    inpainting_level_params: Vec<wgpu::Buffer>,
-    counters: wgpu::Buffer,
-    interpolated: wgpu::TextureView,
-    output: wgpu::TextureView,
+    params: horizon_vk::Buffer,
+    game_level_params: Vec<horizon_vk::Buffer>,
+    inpainting_level_params: Vec<horizon_vk::Buffer>,
+    counters: horizon_vk::Buffer,
+    interpolated: horizon_vk::TextureView,
+    output: horizon_vk::TextureView,
     inpainting_pyramid: Pyramid,
     /// The last dispatch's colour (`PREVIOUS_INTERPOLATION_SOURCE`), made on the first.
-    previous: Option<wgpu::Texture>,
+    previous: Option<horizon_vk::Texture>,
     render: Option<RenderTargets>,
 }
 
 fn texture(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     label: &str,
     size: [u32; 2],
-    format: wgpu::TextureFormat,
+    format: horizon_vk::TextureFormat,
     levels: u32,
-) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+) -> horizon_vk::Texture {
+    device.create_texture(&horizon_vk::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: size[0].max(1),
             height: size[1].max(1),
             depth_or_array_layers: 1,
         },
         mip_level_count: levels,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+        dimension: horizon_vk::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::STORAGE_BINDING
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
+        usage: horizon_vk::TextureUsages::STORAGE_BINDING
+            | horizon_vk::TextureUsages::TEXTURE_BINDING
+            | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     })
 }
 
-fn storage(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+fn storage(device: &horizon_vk::Device, label: &str, size: u64) -> horizon_vk::Buffer {
+    device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some(label),
         size: size.max(4),
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }
 
-fn uniform(device: &wgpu::Device) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+fn uniform(device: &horizon_vk::Device) -> horizon_vk::Buffer {
+    device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some("Frame interpolation constants"),
         size: std::mem::size_of::<Params>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }
 
 /// Levels of `base >> (i + 1)` for `i` below `max`, while both sides are 1 or more.
-fn pyramid(device: &wgpu::Device, label: &str, base: [u32; 2], max: u32) -> Pyramid {
+fn pyramid(device: &horizon_vk::Device, label: &str, base: [u32; 2], max: u32) -> Pyramid {
     let sizes: Vec<[u32; 2]> = (0..max)
         .map(|i| base.map(|v| v >> (i + 1)))
         .take_while(|s| s[0] >= 1 && s[1] >= 1)
@@ -201,14 +201,14 @@ fn pyramid(device: &wgpu::Device, label: &str, base: [u32; 2], max: u32) -> Pyra
         device,
         label,
         base.map(|v| (v / 2).max(1)),
-        wgpu::TextureFormat::Rgba16Float,
+        horizon_vk::TextureFormat::Rgba16Float,
         levels,
     );
     Pyramid {
         all: t.create_view(&Default::default()),
         levels: (0..levels)
             .map(|i| {
-                t.create_view(&wgpu::TextureViewDescriptor {
+                t.create_view(&horizon_vk::TextureViewDescriptor {
                     base_mip_level: i,
                     mip_level_count: Some(1),
                     ..Default::default()
@@ -220,8 +220,8 @@ fn pyramid(device: &wgpu::Device, label: &str, base: [u32; 2], max: u32) -> Pyra
 }
 
 impl RenderTargets {
-    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
-        let view = |t: wgpu::Texture| t.create_view(&Default::default());
+    fn new(device: &horizon_vk::Device, size: [u32; 2]) -> Self {
+        let view = |t: horizon_vk::Texture| t.create_view(&Default::default());
         let field = |label| storage(device, label, u64::from(size[0] * size[1]) * 4);
         Self {
             size,
@@ -229,14 +229,14 @@ impl RenderTargets {
                 device,
                 "Frame interpolation dilated depth",
                 size,
-                wgpu::TextureFormat::R32Float,
+                horizon_vk::TextureFormat::R32Float,
                 1,
             )),
             dilated_mv: view(texture(
                 device,
                 "Frame interpolation dilated motion vectors",
                 size,
-                wgpu::TextureFormat::Rg32Float,
+                horizon_vk::TextureFormat::Rg32Float,
                 1,
             )),
             rec_prev_depth: field("Frame interpolation previous depth"),
@@ -249,7 +249,7 @@ impl RenderTargets {
                 device,
                 "Frame interpolation disocclusion",
                 size,
-                wgpu::TextureFormat::Rgba8Unorm,
+                horizon_vk::TextureFormat::Rgba8Unorm,
                 1,
             )),
             game_pyramid: pyramid(
@@ -263,29 +263,29 @@ impl RenderTargets {
 }
 
 fn bind(
-    device: &wgpu::Device,
-    pipeline: &wgpu::ComputePipeline,
-    entries: &[(u32, wgpu::BindingResource)],
-) -> wgpu::BindGroup {
+    device: &horizon_vk::Device,
+    pipeline: &horizon_vk::ComputePipeline,
+    entries: &[(u32, horizon_vk::BindingResource)],
+) -> horizon_vk::BindGroup {
     let entries: Vec<_> = entries
         .iter()
-        .map(|(binding, resource)| wgpu::BindGroupEntry {
+        .map(|(binding, resource)| horizon_vk::BindGroupEntry {
             binding: *binding,
             resource: resource.clone(),
         })
         .collect();
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+    device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: Some("Frame interpolation"),
         layout: &pipeline.get_bind_group_layout(0),
         entries: &entries,
     })
 }
 
-fn view(v: &wgpu::TextureView) -> wgpu::BindingResource<'_> {
-    wgpu::BindingResource::TextureView(v)
+fn view(v: &horizon_vk::TextureView) -> horizon_vk::BindingResource<'_> {
+    horizon_vk::BindingResource::TextureView(v)
 }
 
-fn whole(b: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
+fn whole(b: &horizon_vk::Buffer) -> horizon_vk::BindingResource<'_> {
     b.as_entire_binding()
 }
 
@@ -300,13 +300,13 @@ fn device_to_view(near: f32, far: f32, fov_y: f32, aspect: f32) -> [f32; 4] {
 
 impl Interpolation {
     /// For frames of `display` size; the render size may change between dispatches.
-    pub fn new(device: &wgpu::Device, display: [u32; 2]) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub fn new(device: &horizon_vk::Device, display: [u32; 2]) -> Self {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Frame interpolation"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("interpolation.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("interpolation.wgsl").into()),
         });
         let pipeline = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: None,
                 module: &module,
@@ -315,7 +315,7 @@ impl Interpolation {
                 cache: None,
             })
         };
-        let view = |t: wgpu::Texture| t.create_view(&Default::default());
+        let view = |t: horizon_vk::Texture| t.create_view(&Default::default());
         Self {
             display,
             pipelines: Pipelines {
@@ -332,10 +332,10 @@ impl Interpolation {
                 inpainting_pyramid: pipeline("inpainting_pyramid_pass"),
                 inpainting: pipeline("inpainting_pass"),
             },
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+            sampler: device.create_sampler(&horizon_vk::SamplerDescriptor {
                 label: Some("Frame interpolation"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: horizon_vk::FilterMode::Linear,
+                min_filter: horizon_vk::FilterMode::Linear,
                 ..Default::default()
             }),
             params: uniform(device),
@@ -346,14 +346,14 @@ impl Interpolation {
                 device,
                 "Frame interpolation",
                 display,
-                wgpu::TextureFormat::Rgba16Float,
+                horizon_vk::TextureFormat::Rgba16Float,
                 1,
             )),
             output: view(texture(
                 device,
                 "Interpolated frame",
                 display,
-                wgpu::TextureFormat::Rgba16Float,
+                horizon_vk::TextureFormat::Rgba16Float,
                 1,
             )),
             inpainting_pyramid: pyramid(
@@ -371,9 +371,9 @@ impl Interpolation {
     /// `output`. Keeps what it needs of this frame for the next dispatch.
     pub fn dispatch(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         inputs: &Inputs,
     ) {
         let color = inputs.color.texture();
@@ -383,14 +383,15 @@ impl Interpolation {
             .as_ref()
             .is_none_or(|p| p.size() != color.size() || p.format() != color.format())
         {
-            self.previous = Some(device.create_texture(&wgpu::TextureDescriptor {
+            self.previous = Some(device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Frame interpolation previous frame"),
                 size: color.size(),
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format: color.format(),
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::COPY_DST,
                 view_formats: &[],
             }));
             reset = true;
@@ -430,7 +431,7 @@ impl Interpolation {
             _pad: [0; 2],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&base));
-        let level_params = |buffers: &[wgpu::Buffer], sizes: &[[u32; 2]]| {
+        let level_params = |buffers: &[horizon_vk::Buffer], sizes: &[[u32; 2]]| {
             for (buffer, size) in buffers.iter().zip(sizes) {
                 let params = Params {
                     level_size: size.map(|v| v as i32),
@@ -459,9 +460,10 @@ impl Interpolation {
         }
         let p = &self.pipelines;
         let params = || whole(&self.params);
-        let sampler = || wgpu::BindingResource::Sampler(&self.sampler);
-        let groups =
-            |pipeline, entries: &[(u32, wgpu::BindingResource)]| bind(device, pipeline, entries);
+        let sampler = || horizon_vk::BindingResource::Sampler(&self.sampler);
+        let groups = |pipeline, entries: &[(u32, horizon_vk::BindingResource)]| {
+            bind(device, pipeline, entries)
+        };
         let prepare = groups(
             &p.prepare,
             &[
@@ -583,15 +585,16 @@ impl Interpolation {
         let groups_for = |size: [u32; 2]| (size[0].div_ceil(8), size[1].div_ceil(8));
         let (rx, ry) = groups_for(inputs.render_size);
         let (dx, dy) = groups_for(self.display);
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Frame interpolation"),
             timestamp_writes: None,
         });
-        let mut run = |pipeline: &wgpu::ComputePipeline, group: &wgpu::BindGroup, (x, y)| {
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(x, y, 1);
-        };
+        let mut run =
+            |pipeline: &horizon_vk::ComputePipeline, group: &horizon_vk::BindGroup, (x, y)| {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, group, &[]);
+                pass.dispatch_workgroups(x, y, 1);
+            };
         run(&p.prepare, &prepare, (rx, ry));
         run(&p.setup, &setup, (1, 1));
         if !reset {
@@ -636,7 +639,7 @@ impl Interpolation {
 
     /// The interpolated frame: `display` size, `Rgba16Float`, sampled; its colour is
     /// encoded as `Inputs::color`'s is.
-    pub fn output(&self) -> &wgpu::TextureView {
+    pub fn output(&self) -> &horizon_vk::TextureView {
         &self.output
     }
 }
@@ -680,48 +683,49 @@ mod tests {
     ) -> Option<[f32; 3]> {
         let (device, queue) = of::device()?;
         let size = [512, 288];
-        let depth = device.create_texture(&wgpu::TextureDescriptor {
+        let depth = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0],
                 height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Depth32Float,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let depth = depth.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
             color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.01),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(0.01),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
             ..Default::default()
         });
         queue.submit([encoder.finish()]);
-        let object_motion = device.create_texture(&wgpu::TextureDescriptor {
+        let object_motion = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0],
                 height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: super::super::motion::FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         if let Some(mv) = object {
@@ -730,7 +734,7 @@ mod tests {
             queue.write_texture(
                 object_motion.as_image_copy(),
                 bytemuck::cast_slice(&texels),
-                wgpu::TexelCopyBufferLayout {
+                horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(size[0] * 8),
                     rows_per_image: None,
@@ -746,26 +750,26 @@ mod tests {
             .map(|s| {
                 let pixels = of::pattern(size, seed, *s);
                 // COPY_SRC as the frame generation's world texture has.
-                let t = device.create_texture(&wgpu::TextureDescriptor {
+                let t = device.create_texture(&horizon_vk::TextureDescriptor {
                     label: None,
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: size[0],
                         height: size[1],
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::COPY_SRC,
+                    dimension: horizon_vk::TextureDimension::D2,
+                    format: horizon_vk::TextureFormat::Rgba8Unorm,
+                    usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                        | horizon_vk::TextureUsages::COPY_DST
+                        | horizon_vk::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 });
                 queue.write_texture(
                     t.as_image_copy(),
                     &pixels,
-                    wgpu::TexelCopyBufferLayout {
+                    horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(size[0] * 4),
                         rows_per_image: None,

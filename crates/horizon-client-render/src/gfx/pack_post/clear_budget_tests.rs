@@ -83,11 +83,12 @@ fn hdr_clear_case(sized: bool, attachment_limit: u32, byte_budget: u32, format: 
         .max_color_attachment_bytes_per_sample
         .min(byte_budget);
     limits.max_color_attachments = limits.max_color_attachments.min(attachment_limit);
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: limits,
-        ..Default::default()
-    }))
-    .expect("GPU device for HDR clear-budget contract");
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .expect("GPU device for HDR clear-budget contract");
     eprintln!(
         "HDR clear-budget adapter {:?}, requested attachments {} / bytes {}",
         adapter.get_info(),

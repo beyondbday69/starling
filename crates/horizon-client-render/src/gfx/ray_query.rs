@@ -8,37 +8,37 @@
 pub(in crate::gfx) mod ray_scene;
 
 /// The ray query feature.
-const RAY_QUERY: wgpu::Features = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+const RAY_QUERY: horizon_vk::Features = horizon_vk::Features::EXPERIMENTAL_RAY_QUERY;
 
 /// Whether `device` was opened with ray queries.
-pub(in crate::gfx) fn on(device: &wgpu::Device) -> bool {
+pub(in crate::gfx) fn on(device: &horizon_vk::Device) -> bool {
     device.features().contains(RAY_QUERY)
 }
 
 /// What buffers that BLAS builds read need on top of their own usage: nothing without ray
 /// queries, so the off path's buffers are main's.
-pub(in crate::gfx) fn blas_input(device: &wgpu::Device) -> wgpu::BufferUsages {
+pub(in crate::gfx) fn blas_input(device: &horizon_vk::Device) -> horizon_vk::BufferUsages {
     if on(device) {
-        wgpu::BufferUsages::BLAS_INPUT
+        horizon_vk::BufferUsages::BLAS_INPUT
     } else {
-        wgpu::BufferUsages::empty()
+        horizon_vk::BufferUsages::empty()
     }
 }
 
 /// The index buffer of `quads` quads (triangles 0 1 2 and 0 2 3), which the terrain draws
 /// and BLAS builds both read.
-pub(in crate::gfx) fn quad_indices(device: &wgpu::Device, quads: u32) -> wgpu::Buffer {
-    use wgpu::util::DeviceExt;
+pub(in crate::gfx) fn quad_indices(device: &horizon_vk::Device, quads: u32) -> horizon_vk::Buffer {
+    use horizon_vk::util::DeviceExt;
     let indices: Vec<u32> = (0..quads)
         .flat_map(|q| {
             let b = q * 4;
             [b, b + 1, b + 2, b, b + 2, b + 3]
         })
         .collect();
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
         label: Some("Quad indices"),
         contents: bytemuck::cast_slice(&indices),
-        usage: wgpu::BufferUsages::INDEX | blas_input(device),
+        usage: horizon_vk::BufferUsages::INDEX | blas_input(device),
     })
 }
 
@@ -57,7 +57,7 @@ pub(in crate::gfx) fn horizon_scene() -> bool {
 
 /// The Ray Tracing switch's offer (#470): greyed out where the adapter has no ray queries,
 /// with the device extensions it lacks, which the log names too.
-pub(super) fn note_offer(adapter: &wgpu::Adapter) {
+pub(super) fn note_offer(adapter: &horizon_vk::Adapter) {
     let info = adapter.get_info();
     let offered = adapter.features().contains(RAY_QUERY);
     crate::graphics::offer_ray_tracing(offered);
@@ -105,7 +105,7 @@ fn asked(var: Option<&str>) -> bool {
 }
 
 /// The features to request on `adapter`: ray queries, when asked for and offered.
-pub(super) fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
+pub(super) fn features(adapter: &horizon_vk::Adapter) -> horizon_vk::Features {
     let features = pick(requested(), adapter.features());
     if requested() {
         let info = adapter.get_info();
@@ -127,20 +127,20 @@ pub(super) fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
     features
 }
 
-fn pick(requested: bool, offered: wgpu::Features) -> wgpu::Features {
+fn pick(requested: bool, offered: horizon_vk::Features) -> horizon_vk::Features {
     if requested {
         offered & RAY_QUERY
     } else {
-        wgpu::Features::empty()
+        horizon_vk::Features::empty()
     }
 }
 
 /// The device's opt-in to `features`' experimental ones.
-pub(super) fn experimental(features: wgpu::Features) -> wgpu::ExperimentalFeatures {
+pub(super) fn experimental(features: horizon_vk::Features) -> horizon_vk::ExperimentalFeatures {
     if features.contains(RAY_QUERY) {
         horizon_hdr::experimental_features()
     } else {
-        wgpu::ExperimentalFeatures::disabled()
+        horizon_vk::ExperimentalFeatures::disabled()
     }
 }
 
@@ -157,10 +157,10 @@ mod tests {
 
     #[test]
     fn ray_queries_only_when_asked_and_offered() {
-        let all = wgpu::Features::all();
+        let all = horizon_vk::Features::all();
         assert_eq!(pick(true, all), RAY_QUERY);
         assert!(pick(false, all).is_empty());
         assert!(pick(true, all - RAY_QUERY).is_empty());
-        assert!(!experimental(wgpu::Features::empty()).is_enabled());
+        assert!(!experimental(horizon_vk::Features::empty()).is_enabled());
     }
 }

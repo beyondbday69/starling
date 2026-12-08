@@ -2,90 +2,90 @@
 use crate::weather::{Time, Vertex};
 
 pub(super) struct Weather {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: horizon_vk::RenderPipeline,
     /// The layouts of groups 0 (the entities') and 1 (the fall clock), for a native pack's
     /// weather pipeline.
-    pub entity_layout: wgpu::BindGroupLayout,
-    pub time_layout: wgpu::BindGroupLayout,
-    group: wgpu::BindGroup,
-    uniform: wgpu::Buffer,
-    vertices: wgpu::Buffer,
+    pub entity_layout: horizon_vk::BindGroupLayout,
+    pub time_layout: horizon_vk::BindGroupLayout,
+    group: horizon_vk::BindGroup,
+    uniform: horizon_vk::Buffer,
+    vertices: horizon_vk::Buffer,
     capacity: usize,
     count: u32,
 }
 impl Weather {
     /// The weather's pipeline onto a frame of `format`, holding linear light when `linear`.
     pub fn new(
-        device: &wgpu::Device,
-        (format, linear): (wgpu::TextureFormat, bool),
-        entities: &wgpu::BindGroupLayout,
-        shader: &wgpu::ShaderModule,
+        device: &horizon_vk::Device,
+        (format, linear): (horizon_vk::TextureFormat, bool),
+        entities: &horizon_vk::BindGroupLayout,
+        shader: &horizon_vk::ShaderModule,
     ) -> Self {
-        let bindings = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let bindings = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Weather time"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[horizon_vk::BindGroupLayoutEntry {
                 binding: 1,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                visibility: horizon_vk::ShaderStages::VERTEX,
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
                 count: None,
             }],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("Weather layout"),
             bind_group_layouts: &[Some(entities), Some(&bindings)],
             ..Default::default()
         });
-        let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4,
+        let attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4,
             3=>Float32x4,4=>Uint32x4,5=>Unorm8x4,6=>Uint8x4,7=>Uint32];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Weather"),
             layout: Some(&layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: shader,
                 entry_point: Some("vs_weather"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+                buffers: &[Some(horizon_vk::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
+                    step_mode: horizon_vk::VertexStepMode::Vertex,
                     attributes: &attributes,
                 })],
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
+            primitive: horizon_vk::PrimitiveState {
+                topology: horizon_vk::PrimitiveTopology::TriangleList,
                 ..Default::default()
             },
             depth_stencil: Some(depth_stencil()),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: shader,
                 entry_point: Some("fs_weather"),
-                compilation_options: wgpu::PipelineCompilationOptions {
+                compilation_options: horizon_vk::PipelineCompilationOptions {
                     constants: &super::linear_blend::frame_constants(format, linear),
                     ..Default::default()
                 },
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    blend: Some(horizon_vk::BlendState::ALPHA_BLENDING),
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Weather time"),
             size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Weather time"),
             layout: &bindings,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 1,
                 resource: uniform.as_entire_binding(),
             }],
@@ -101,18 +101,18 @@ impl Weather {
             count: 0,
         }
     }
-    fn buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    fn buffer(device: &horizon_vk::Device, capacity: usize) -> horizon_vk::Buffer {
+        device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Weather vertices"),
             size: (capacity * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut super::upload::Uploads,
         vertices: &[Vertex],
         time: Time,
@@ -129,15 +129,15 @@ impl Weather {
         uploads.buffer(encoder, &self.uniform, 0, bytemuck::bytes_of(&time));
     }
     /// The classic pipeline, for its layouts.
-    pub fn pipeline(&self) -> &wgpu::RenderPipeline {
+    pub fn pipeline(&self) -> &horizon_vk::RenderPipeline {
         &self.pipeline
     }
     /// `draw` with another pipeline of the same layouts and vertex format.
     pub fn draw_with(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        pipeline: &wgpu::RenderPipeline,
-        entities: &wgpu::BindGroup,
+        pass: &mut horizon_vk::RenderPass<'_>,
+        pipeline: &horizon_vk::RenderPipeline,
+        entities: &horizon_vk::BindGroup,
     ) {
         if self.count == 0 {
             return;
@@ -152,9 +152,9 @@ impl Weather {
     /// pipeline and the pack's frame group).
     pub fn draw(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        entities: &wgpu::BindGroup,
-        native: Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)>,
+        pass: &mut horizon_vk::RenderPass<'_>,
+        entities: &horizon_vk::BindGroup,
+        native: Option<(&horizon_vk::RenderPipeline, &horizon_vk::BindGroup)>,
     ) {
         if self.count == 0 {
             return;
@@ -176,11 +176,11 @@ impl Weather {
 
 /// RenderPipelines.WEATHER: depth-tested, but no depth write, so the water
 /// and glass drawn behind the rain still show through it.
-fn depth_stencil() -> wgpu::DepthStencilState {
-    wgpu::DepthStencilState {
-        format: wgpu::TextureFormat::Depth32Float,
+fn depth_stencil() -> horizon_vk::DepthStencilState {
+    horizon_vk::DepthStencilState {
+        format: horizon_vk::TextureFormat::Depth32Float,
         depth_write_enabled: Some(false),
-        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+        depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
         stencil: Default::default(),
         bias: Default::default(),
     }
@@ -241,74 +241,74 @@ fn native_source(source: &str, (api, linear): (horizon_shader_api::Api, bool)) -
 /// entity.wgsl with every name prefixed, then the entries above. Group 0 is the entities',
 /// 1 the fall clock (`time_layout`), 3 the pack's frame.
 pub(super) fn native_pipeline(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    entities: &wgpu::BindGroupLayout,
-    time_layout: &wgpu::BindGroupLayout,
+    device: &horizon_vk::Device,
+    format: horizon_vk::TextureFormat,
+    entities: &horizon_vk::BindGroupLayout,
+    time_layout: &horizon_vk::BindGroupLayout,
     frame: &super::native_post::NativeFrame,
     stage: &horizon_shader_api::check::CheckedStage,
     constants: &[(String, f64)],
-) -> Result<wgpu::RenderPipeline, String> {
+) -> Result<horizon_vk::RenderPipeline, String> {
     use horizon_shader_api::stages::GROUP;
     let text = native_source(&stage.source, (frame.api, frame.linear));
     let module = naga::front::wgsl::parse_str(&text)
         .map_err(|e| format!("{}: {}", stage.file, e.emit_to_string(&text)))?;
     let present = super::native_post::present_constants(&module, constants);
-    let mut groups: [Option<&wgpu::BindGroupLayout>; GROUP as usize + 1] = Default::default();
+    let mut groups: [Option<&horizon_vk::BindGroupLayout>; GROUP as usize + 1] = Default::default();
     groups[0] = Some(entities);
     groups[1] = Some(time_layout);
     groups[GROUP as usize] = Some(&frame.layout);
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
         label: Some("Native shader pack weather"),
         bind_group_layouts: &groups,
         ..Default::default()
     });
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+    let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some(&stage.label),
-        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+        source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
     });
-    let options = wgpu::PipelineCompilationOptions {
+    let options = horizon_vk::PipelineCompilationOptions {
         constants: &present,
         ..Default::default()
     };
-    let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4,
+    let attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4,
         3=>Float32x4,4=>Uint32x4,5=>Unorm8x4,6=>Uint8x4,7=>Uint32];
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: Some("Native shader pack weather"),
         layout: Some(&layout),
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &module,
             entry_point: Some("horizon_weather_vs"),
             compilation_options: options.clone(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
+            buffers: &[Some(horizon_vk::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: horizon_vk::VertexStepMode::Vertex,
                 attributes: &attributes,
             })],
         },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
+        primitive: horizon_vk::PrimitiveState {
+            topology: horizon_vk::PrimitiveTopology::TriangleList,
             ..Default::default()
         },
         depth_stencil: Some(depth_stencil()),
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &module,
             entry_point: Some("horizon_weather_fs"),
             compilation_options: options,
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[Some(horizon_vk::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendState::ALPHA_BLENDING.color,
+                blend: Some(horizon_vk::BlendState {
+                    color: horizon_vk::BlendState::ALPHA_BLENDING.color,
                     // The frame's alpha stays as the surfaces left it (entities mark it 0).
-                    alpha: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::Zero,
-                        dst_factor: wgpu::BlendFactor::One,
-                        operation: wgpu::BlendOperation::Add,
+                    alpha: horizon_vk::BlendComponent {
+                        src_factor: horizon_vk::BlendFactor::Zero,
+                        dst_factor: horizon_vk::BlendFactor::One,
+                        operation: horizon_vk::BlendOperation::Add,
                     },
                 }),
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
@@ -343,7 +343,7 @@ mod tests {
         }
     }
     use crate::weather::{Parameters, Time};
-    use wgpu::util::DeviceExt;
+    use horizon_vk::util::DeviceExt;
 
     #[test]
     fn weather_writes_no_depth() {
@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(depth.depth_write_enabled, Some(false));
         assert_eq!(
             depth.depth_compare,
-            Some(wgpu::CompareFunction::GreaterEqual)
+            Some(horizon_vk::CompareFunction::GreaterEqual)
         );
     }
 
@@ -373,12 +373,14 @@ mod tests {
     fn weather_shader_uvs_match_legacy_bits() {
         let _gpu = crate::gfx::test_gpu::lock();
         let instance = crate::gfx::test_gpu::instance();
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .unwrap();
+        let adapter = pollster::block_on(
+            instance.request_adapter(&horizon_vk::RequestAdapterOptions::default()),
+        )
+        .unwrap();
         eprintln!("weather parity adapter: {:?}", adapter.get_info());
         let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+            pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor::default()))
+                .unwrap();
         let mut cases = Vec::new();
         let mut expected = Vec::new();
         for i in 0..4096i32 {
@@ -473,11 +475,11 @@ mod tests {
     results[id.x] = vec4(bitcast<vec2<u32>>(uv), vec2<u32>(texel));
     }"#
         );
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Weather parity"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: horizon_vk::ShaderSource::Wgsl(source.into()),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
             label: Some("Weather parity"),
             layout: None,
             module: &shader,
@@ -485,33 +487,33 @@ mod tests {
             compilation_options: Default::default(),
             cache: None,
         });
-        let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let input = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&cases),
-            usage: wgpu::BufferUsages::STORAGE,
+            usage: horizon_vk::BufferUsages::STORAGE,
         });
         let size = (expected.len() * 16) as u64;
-        let output = device.create_buffer(&wgpu::BufferDescriptor {
+        let output = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: input.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
                     resource: output.as_entire_binding(),
                 },
@@ -527,8 +529,10 @@ mod tests {
         encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, size);
         queue.submit([encoder.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
-        readback.map_async(wgpu::MapMode::Read, .., move |r| tx.send(r).unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        readback.map_async(horizon_vk::MapMode::Read, .., move |r| tx.send(r).unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         rx.recv().unwrap().unwrap();
         let mapped = readback.get_mapped_range(..).unwrap();
         let actual: &[[u32; 4]] = bytemuck::cast_slice(&mapped);

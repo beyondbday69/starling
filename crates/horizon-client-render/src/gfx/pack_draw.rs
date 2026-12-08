@@ -10,13 +10,13 @@ use horizon_shaders::{RENDER_STAGES, render_stage};
 const SIZE: u32 = 32;
 
 pub(super) struct DrawUniforms {
-    pub layout: wgpu::BindGroupLayout,
-    group: wgpu::BindGroup,
+    pub layout: horizon_vk::BindGroupLayout,
+    group: horizon_vk::BindGroup,
     stride: u32,
 }
 
 impl DrawUniforms {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &horizon_vk::Device) -> Self {
         let stride = SIZE.max(device.limits().min_uniform_buffer_offset_alignment);
         let mut contents = vec![0u8; stride as usize * RENDER_STAGES.len()];
         for (i, slot) in contents.chunks_mut(stride as usize).enumerate() {
@@ -26,36 +26,36 @@ impl DrawUniforms {
             slot[8..12].copy_from_slice(&(-1i32).to_le_bytes());
             slot[12..16].copy_from_slice(&(-1i32).to_le_bytes());
         }
-        let buffer = wgpu::util::DeviceExt::create_buffer_init(
+        let buffer = horizon_vk::util::DeviceExt::create_buffer_init(
             device,
-            &wgpu::util::BufferInitDescriptor {
+            &horizon_vk::util::BufferInitDescriptor {
                 label: Some("Shader pack draws"),
                 contents: &contents,
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: horizon_vk::BufferUsages::UNIFORM,
             },
         );
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Shader pack draws"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[horizon_vk::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(u64::from(SIZE)),
+                    min_binding_size: horizon_vk::BufferSize::new(u64::from(SIZE)),
                 },
                 count: None,
             }],
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Shader pack draws"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                     buffer: &buffer,
                     offset: 0,
-                    size: wgpu::BufferSize::new(u64::from(SIZE)),
+                    size: horizon_vk::BufferSize::new(u64::from(SIZE)),
                 }),
             }],
         });
@@ -67,7 +67,7 @@ impl DrawUniforms {
     }
 
     /// Draws that follow read `renderStage` = `MC_RENDER_STAGE_<stage>`, other values zero.
-    pub fn bind(&self, pass: &mut wgpu::RenderPass<'_>, stage: &str) {
+    pub fn bind(&self, pass: &mut horizon_vk::RenderPass<'_>, stage: &str) {
         pass.set_bind_group(2, &self.group, &[self.stride * render_stage(stage)]);
     }
 }

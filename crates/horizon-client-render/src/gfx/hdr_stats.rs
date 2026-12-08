@@ -8,68 +8,70 @@ use super::hdr::Masks;
 
 pub struct EmissionStats {
     /// One texel per sprite: x the layer in its array, y the array.
-    pub view: wgpu::TextureView,
-    layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::RenderPipeline,
-    params: wgpu::Buffer,
+    pub view: horizon_vk::TextureView,
+    layout: horizon_vk::BindGroupLayout,
+    pipeline: horizon_vk::RenderPipeline,
+    params: horizon_vk::Buffer,
 }
 
 impl EmissionStats {
-    pub fn new(device: &wgpu::Device, split: u32, arrays: u32, gl: bool) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+    pub fn new(device: &horizon_vk::Device, split: u32, arrays: u32, gl: bool) -> Self {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Horizon HDR emission thresholds"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: split,
                 height: arrays,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                | horizon_vk::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon HDR emission thresholds"),
-            source: wgpu::ShaderSource::Wgsl(source(gl)),
+            source: horizon_vk::ShaderSource::Wgsl(source(gl)),
         });
         let mut entries: Vec<_> = (0..super::SPRITE_ARRAYS)
-            .map(|binding| wgpu::BindGroupLayoutEntry {
+            .map(|binding| horizon_vk::BindGroupLayoutEntry {
                 binding,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                visibility: horizon_vk::ShaderStages::FRAGMENT,
+                ty: horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                    view_dimension: horizon_vk::TextureViewDimension::D2Array,
                     multisampled: false,
                 },
                 count: None,
             })
             .collect();
-        entries.push(wgpu::BindGroupLayoutEntry {
+        entries.push(horizon_vk::BindGroupLayoutEntry {
             binding: super::SPRITE_ARRAYS,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            visibility: horizon_vk::ShaderStages::FRAGMENT,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Horizon HDR emission thresholds"),
             entries: &entries,
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Horizon HDR emission thresholds"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Horizon HDR emission thresholds"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Horizon HDR emission thresholds"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs_stats"),
                 compilation_options: Default::default(),
@@ -78,23 +80,23 @@ impl EmissionStats {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_stats"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
+                targets: &[Some(horizon_vk::ColorTargetState {
+                    format: horizon_vk::TextureFormat::Rgba8Unorm,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
+        let params = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Horizon HDR emission threshold parameters"),
             size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Self {
@@ -108,9 +110,9 @@ impl EmissionStats {
     /// Measures every sprite of `sprites` (terrain.wgsl's arrays) at `masks`.
     pub fn measure(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        sprites: &[wgpu::TextureView],
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        sprites: &[horizon_vk::TextureView],
         masks: Masks,
     ) {
         let mut params = [0u8; 16];
@@ -120,31 +122,31 @@ impl EmissionStats {
         let mut entries: Vec<_> = sprites
             .iter()
             .enumerate()
-            .map(|(binding, view)| wgpu::BindGroupEntry {
+            .map(|(binding, view)| horizon_vk::BindGroupEntry {
                 binding: binding as u32,
-                resource: wgpu::BindingResource::TextureView(view),
+                resource: horizon_vk::BindingResource::TextureView(view),
             })
             .collect();
-        entries.push(wgpu::BindGroupEntry {
+        entries.push(horizon_vk::BindGroupEntry {
             binding: super::SPRITE_ARRAYS,
             resource: self.params.as_entire_binding(),
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Horizon HDR emission thresholds"),
             layout: &self.layout,
             entries: &entries,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("Horizon HDR emission thresholds"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &self.view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()

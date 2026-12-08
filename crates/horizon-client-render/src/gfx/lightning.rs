@@ -2,8 +2,8 @@
 use crate::{gfx::upload::Uploads, mesher::Vertex};
 use glam::DVec3;
 use horizon_core::random::{LegacyRandom, RandomSource};
+use horizon_vk::util::DeviceExt;
 use std::collections::HashMap;
-use wgpu::util::DeviceExt;
 
 /// A bolt's render state. Simulation lifetime and flashes stay in the game.
 #[derive(Clone, Copy)]
@@ -150,8 +150,8 @@ fn offset(bolt: &Bolt, camera: DVec3) -> [f32; 3] {
 }
 
 pub(super) struct Renderer {
-    cache: Cache<wgpu::Buffer>,
-    instances: Option<wgpu::Buffer>,
+    cache: Cache<horizon_vk::Buffer>,
+    instances: Option<horizon_vk::Buffer>,
     capacity: usize,
 }
 impl Renderer {
@@ -165,17 +165,17 @@ impl Renderer {
 
     pub(super) fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         input: &Input<'_>,
         camera: DVec3,
     ) {
         self.cache.prepare(input, |seed, uv| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
                 label: Some("Lightning vertices"),
                 contents: bytemuck::cast_slice(&geometry(seed, uv)),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: horizon_vk::BufferUsages::VERTEX,
             })
         });
         if input.bolts.is_empty() {
@@ -185,10 +185,10 @@ impl Renderer {
         }
         if input.bolts.len() > self.capacity || input.bolts.len() < self.capacity / 4 {
             self.capacity = input.bolts.len().next_power_of_two();
-            self.instances = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            self.instances = Some(device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Lightning offsets"),
                 size: (self.capacity * std::mem::size_of::<[f32; 3]>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
         }
@@ -205,7 +205,7 @@ impl Renderer {
         );
     }
 
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, input: &Input<'_>) {
+    pub(super) fn draw(&self, pass: &mut horizon_vk::RenderPass<'_>, input: &Input<'_>) {
         let Some(instances) = &self.instances else {
             return;
         };

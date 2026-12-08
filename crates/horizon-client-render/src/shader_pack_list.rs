@@ -135,7 +135,7 @@ fn entry(path: &Path) -> Option<Entry> {
         && path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-    (zip || path.join("shaders").is_dir()).then(|| Entry {
+    (zip || horizon_shaders::has_shaders_folder(path)).then(|| Entry {
         title: file.clone(),
         key: file.clone(),
         file,

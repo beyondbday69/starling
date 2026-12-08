@@ -3,23 +3,26 @@ use super::*;
 use crate::mesher::{TerrainSource, TerrainVertex};
 
 fn read(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    buffer: &wgpu::Buffer,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
+    buffer: &horizon_vk::Buffer,
     offset: u64,
     size: u64,
 ) -> Vec<u8> {
-    let out = device.create_buffer(&wgpu::BufferDescriptor {
+    let out = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_buffer_to_buffer(buffer, offset, &out, 0, size);
     queue.submit([encoder.finish()]);
-    out.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    out.slice(..)
+        .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     out.slice(..).get_mapped_range().unwrap().to_vec()
 }
 
@@ -104,15 +107,16 @@ fn terrain_source_arena_gpu_grow_move_recycle_and_refusal() {
 
     // A real requested binding limit refuses metadata/table allocation. The native
     // vertex allocation still fits; this is a controlled refusal, not a real OOM.
-    let limits = wgpu::Limits {
+    let limits = horizon_vk::Limits {
         max_storage_buffer_binding_size: 256,
         ..Default::default()
     };
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: limits,
-        ..Default::default()
-    }))
-    .unwrap();
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .unwrap();
     let mut arena = Arena::translucent(&device, 24, GRAIN);
     let mut encoder = device.create_command_encoder(&Default::default());
     let mut uploads = super::super::upload::Uploads::new(&device);

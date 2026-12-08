@@ -1,6 +1,6 @@
 use super::*;
 
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
     let instance = crate::gfx::test_gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     pollster::block_on(adapter.request_device(&Default::default())).ok()
@@ -25,39 +25,40 @@ fn a_pack_text_shader_reads_the_light_as_vanilla_does() {
         crate::core_shader::translate_core(vsh, fsh, &[], &|_| None, &WORLD_GLUE).unwrap();
     const SIZE: u32 = 64;
     let texture = |format, usage| {
-        device.create_texture(&wgpu::TextureDescriptor {
+        device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: SIZE,
                 height: SIZE,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
             usage,
             view_formats: &[],
         })
     };
-    let binding = wgpu::TextureUsages::TEXTURE_BINDING;
-    let atlas = texture(wgpu::TextureFormat::Rgba8Unorm, binding).create_view(&Default::default());
+    let binding = horizon_vk::TextureUsages::TEXTURE_BINDING;
+    let atlas =
+        texture(horizon_vk::TextureFormat::Rgba8Unorm, binding).create_view(&Default::default());
     let sampler = device.create_sampler(&Default::default());
     let text = CoreText::new(
         &device,
-        wgpu::TextureFormat::Rgba8Unorm,
+        horizon_vk::TextureFormat::Rgba8Unorm,
         Some(&program),
         None,
         &atlas,
         (&atlas, &sampler),
     )
     .expect("the pack's pipeline");
-    let target = wgpu::TextureUsages::RENDER_ATTACHMENT;
+    let target = horizon_vk::TextureUsages::RENDER_ATTACHMENT;
     let color = texture(
-        wgpu::TextureFormat::Rgba8Unorm,
-        target | wgpu::TextureUsages::COPY_SRC,
+        horizon_vk::TextureFormat::Rgba8Unorm,
+        target | horizon_vk::TextureUsages::COPY_SRC,
     );
-    let depth = texture(wgpu::TextureFormat::Depth32Float, target);
+    let depth = texture(horizon_vk::TextureFormat::Depth32Float, target);
     let light = 0x30 | (0xC0 << 8);
     let corner = |x: f32, y: f32| crate::mesher::Vertex {
         pos: [x, y, 0.5],
@@ -76,40 +77,40 @@ fn a_pack_text_shader_reads_the_light_as_vanilla_does() {
         corner(1.0, 1.0),
         corner(-1.0, 1.0),
     ];
-    let vertices = wgpu::util::DeviceExt::create_buffer_init(
+    let vertices = horizon_vk::util::DeviceExt::create_buffer_init(
         &device,
-        &wgpu::util::BufferInitDescriptor {
+        &horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&quad),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         },
     );
-    let read = device.create_buffer(&wgpu::BufferDescriptor {
+    let read = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: u64::from(SIZE * SIZE * 4),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let color_view = color.create_view(&Default::default());
         let depth_view = depth.create_view(&Default::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &color_view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.0),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(0.0),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -122,9 +123,9 @@ fn a_pack_text_shader_reads_the_light_as_vanilla_does() {
     }
     encoder.copy_texture_to_buffer(
         color.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &read,
-            layout: wgpu::TexelCopyBufferLayout {
+            layout: horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(SIZE * 4),
                 rows_per_image: Some(SIZE),
@@ -134,8 +135,10 @@ fn a_pack_text_shader_reads_the_light_as_vanilla_does() {
     );
     queue.submit([encoder.finish()]);
     read.slice(..)
-        .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     let pixels = read.slice(..).get_mapped_range().unwrap().to_vec();
     let middle = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     assert_eq!(
@@ -172,18 +175,18 @@ fn vanillas_text_shader_makes_both_world_text_pipelines() {
     let (device, _) = device().expect("a GPU");
     let texture = || {
         device
-            .create_texture(&wgpu::TextureDescriptor {
+            .create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: 4,
                     height: 4,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
             .create_view(&Default::default())
@@ -192,7 +195,7 @@ fn vanillas_text_shader_makes_both_world_text_pipelines() {
     let sampler = device.create_sampler(&Default::default());
     let text = CoreText::new(
         &device,
-        wgpu::TextureFormat::Rgba8Unorm,
+        horizon_vk::TextureFormat::Rgba8Unorm,
         Some(&world),
         Some(&see_through),
         &atlas,

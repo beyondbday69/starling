@@ -61,12 +61,12 @@ pub fn inputs() -> horizon_shaders::GbuffersInputs {
 }
 
 /// The outline edges as the pack's lines program reads them: one 32-byte instance per edge.
-pub fn layout() -> wgpu::VertexBufferLayout<'static> {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Float32];
-    wgpu::VertexBufferLayout {
+pub fn layout() -> horizon_vk::VertexBufferLayout<'static> {
+    const ATTRIBUTES: [horizon_vk::VertexAttribute; 4] =
+        horizon_vk::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Float32];
+    horizon_vk::VertexBufferLayout {
         array_stride: 32,
-        step_mode: wgpu::VertexStepMode::Instance,
+        step_mode: horizon_vk::VertexStepMode::Instance,
         attributes: &ATTRIBUTES,
     }
 }

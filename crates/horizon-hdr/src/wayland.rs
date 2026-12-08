@@ -56,9 +56,9 @@ impl Watch {
     /// Starts watching `window`'s surface, with what the compositor says now. None off
     /// Wayland, or where the compositor has no `wp_color_management_v1`.
     pub fn new(
-        window: &(impl wgpu::rwh::HasDisplayHandle + wgpu::rwh::HasWindowHandle),
+        window: &(impl horizon_vk::rwh::HasDisplayHandle + horizon_vk::rwh::HasWindowHandle),
     ) -> Option<(Self, Option<Luminances>)> {
-        use wgpu::rwh::{RawDisplayHandle, RawWindowHandle};
+        use horizon_vk::rwh::{RawDisplayHandle, RawWindowHandle};
         let (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) = (
             window.display_handle().ok()?.as_raw(),
             window.window_handle().ok()?.as_raw(),

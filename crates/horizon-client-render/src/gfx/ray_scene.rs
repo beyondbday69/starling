@@ -38,7 +38,7 @@ impl Renderer {
     /// The frame's BLAS builds and TLAS, recorded in `encoder` before the world pass.
     pub(in crate::gfx) fn ray_prepare(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         camera: DVec3,
         title: bool,
     ) {
@@ -63,26 +63,26 @@ impl Renderer {
 /// The terrain's acceleration structures.
 pub(in crate::gfx) struct RayScene {
     /// Each section's BLAS, while it has solid quads within reach.
-    blas: FxHashMap<SectionKey, wgpu::Blas>,
+    blas: FxHashMap<SectionKey, horizon_vk::Blas>,
     /// Sections meshed again or emptied since their BLAS was built.
     dirty: Vec<SectionKey>,
-    tlas: wgpu::Tlas,
+    tlas: horizon_vk::Tlas,
     /// The camera's chunk column when the TLAS was built: its instances are placed relative to
     /// that column's corner, so moving inside it needs no new TLAS.
     anchor: Option<(i32, i32)>,
     /// Chunks around the anchor the TLAS spans.
     reach: i32,
     /// BLAS built this frame, to measure for compaction once submitted.
-    to_compact: Vec<(SectionKey, wgpu::Blas)>,
+    to_compact: Vec<(SectionKey, horizon_vk::Blas)>,
     /// BLAS whose compacted size the GPU is measuring.
-    compacting: Vec<(SectionKey, wgpu::Blas)>,
+    compacting: Vec<(SectionKey, horizon_vk::Blas)>,
     /// Sections in the arena's compact layout, written out as vertices for their BLAS.
     unpacker: Unpacker,
 }
 
 impl RayScene {
     /// The scene, when the device has ray queries (`ray_query`).
-    pub(in crate::gfx) fn new(device: &wgpu::Device) -> Option<Self> {
+    pub(in crate::gfx) fn new(device: &horizon_vk::Device) -> Option<Self> {
         if !super::on(device) || !super::horizon_scene() {
             return None;
         }
@@ -116,7 +116,7 @@ impl RayScene {
 
     /// Compacts BLAS built on earlier frames: built with room to spare, a compacted copy (made
     /// once the GPU has measured it) takes about a quarter. Whether a BLAS was replaced.
-    fn compact(&mut self, queue: &wgpu::Queue) -> bool {
+    fn compact(&mut self, queue: &horizon_vk::Queue) -> bool {
         let mut changed = false;
         let blas = &mut self.blas;
         self.compacting.retain(|(key, b)| {
@@ -146,12 +146,12 @@ impl RayScene {
     #[allow(clippy::too_many_arguments)]
     fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         sections: &Resident<SectionGpu>,
         arena: &Arena,
-        indices: &wgpu::Buffer,
+        indices: &horizon_vk::Buffer,
         camera: DVec3,
     ) {
         let column = crate::gfx::resident::camera_column(camera);
@@ -230,7 +230,7 @@ impl RayScene {
         let mut n = 0;
         for (key, blas) in self.blas.iter().filter(|(k, _)| near(k)) {
             let o = instance_origin(*key, min_y, column);
-            self.tlas[n] = Some(wgpu::TlasInstance::new(
+            self.tlas[n] = Some(horizon_vk::TlasInstance::new(
                 blas,
                 [
                     1.0, 0.0, 0.0, o[0], 0.0, 1.0, 0.0, o[1], 0.0, 0.0, 1.0, o[2],
@@ -261,15 +261,19 @@ fn within(key: &SectionKey, column: (i32, i32), reach: i32) -> bool {
 struct Build<'a> {
     key: SectionKey,
     s: &'a SectionGpu,
-    size: wgpu::BlasTriangleGeometrySizeDescriptor,
-    blas: wgpu::Blas,
+    size: horizon_vk::BlasTriangleGeometrySizeDescriptor,
+    blas: horizon_vk::Blas,
     /// Its first vertex in the unpacker's buffer, for a section in the compact layout.
     unpacked: Option<u64>,
 }
 
 impl Build<'_> {
     /// The buffer holding its solid quads as vertices, and its first vertex there.
-    fn vertices<'b>(&self, arena: &'b Arena, unpacker: &'b Unpacker) -> (&'b wgpu::Buffer, u64) {
+    fn vertices<'b>(
+        &self,
+        arena: &'b Arena,
+        unpacker: &'b Unpacker,
+    ) -> (&'b horizon_vk::Buffer, u64) {
         match self.unpacked {
             Some(at) => (&unpacker.out, at),
             None => (arena.buffer(self.s.page), self.s.start),
@@ -291,19 +295,19 @@ struct RtJob {
 /// BLAS (BLAS builds read vertices; the records are only for the draws to expand). The buffer
 /// is reused every frame: a frame takes only the sections it has room for.
 struct Unpacker {
-    pipeline: wgpu::ComputePipeline,
-    out: wgpu::Buffer,
+    pipeline: horizon_vk::ComputePipeline,
+    out: horizon_vk::Buffer,
     /// Vertices `out` holds.
     capacity: u64,
 }
 
 impl Unpacker {
-    fn new(device: &wgpu::Device, capacity: u64) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    fn new(device: &horizon_vk::Device, capacity: u64) -> Self {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Ray tracing: unpack sections"),
-            source: wgpu::ShaderSource::Wgsl(unpack_shader().into()),
+            source: horizon_vk::ShaderSource::Wgsl(unpack_shader().into()),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
             label: Some("Ray tracing: unpack sections"),
             layout: None,
             module: &module,
@@ -319,7 +323,7 @@ impl Unpacker {
     }
 
     /// Room for at least `vertices` (one section larger than the buffer).
-    fn grow(&mut self, device: &wgpu::Device, vertices: u64) {
+    fn grow(&mut self, device: &horizon_vk::Device, vertices: u64) {
         self.capacity = vertices.next_power_of_two();
         self.out = unpacked_buffer(device, self.capacity);
     }
@@ -328,8 +332,8 @@ impl Unpacker {
     /// page.
     fn run(
         &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         arena: &Arena,
         builds: &[Build<'_>],
     ) {
@@ -343,12 +347,12 @@ impl Unpacker {
         if pages.is_empty() {
             return;
         }
-        let empty = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let empty = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: None,
             layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[],
         });
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Ray tracing: unpack sections"),
             timestamp_writes: None,
         });
@@ -367,31 +371,31 @@ impl Unpacker {
                     })
                 })
                 .collect();
-            let jobs_buffer = wgpu::util::DeviceExt::create_buffer_init(
+            let jobs_buffer = horizon_vk::util::DeviceExt::create_buffer_init(
                 device,
-                &wgpu::util::BufferInitDescriptor {
+                &horizon_vk::util::BufferInitDescriptor {
                     label: Some("Ray tracing: unpack jobs"),
                     contents: bytemuck::cast_slice(&jobs),
-                    usage: wgpu::BufferUsages::STORAGE,
+                    usage: horizon_vk::BufferUsages::STORAGE,
                 },
             );
-            let arena_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let arena_group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: None,
                 layout: &self.pipeline.get_bind_group_layout(1),
-                entries: &[wgpu::BindGroupEntry {
+                entries: &[horizon_vk::BindGroupEntry {
                     binding: 19,
                     resource: arena.buffer(page).as_entire_binding(),
                 }],
             });
-            let out_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let out_group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: None,
                 layout: &self.pipeline.get_bind_group_layout(2),
                 entries: &[
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 0,
                         resource: jobs_buffer.as_entire_binding(),
                     },
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 1,
                         resource: self.out.as_entire_binding(),
                     },
@@ -411,44 +415,47 @@ pub(in crate::gfx) fn unpack_shader() -> String {
     crate::gfx::terrain_shader() + include_str!("../rt_unpack.wgsl")
 }
 
-fn unpacked_buffer(device: &wgpu::Device, vertices: u64) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+fn unpacked_buffer(device: &horizon_vk::Device, vertices: u64) -> horizon_vk::Buffer {
+    device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some("Ray tracing: unpacked sections"),
         size: vertices * std::mem::size_of::<TerrainVertex>() as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::BLAS_INPUT,
+        usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::BLAS_INPUT,
         mapped_at_creation: false,
     })
 }
 
-fn create_tlas(device: &wgpu::Device, capacity: u32) -> wgpu::Tlas {
-    device.create_tlas(&wgpu::CreateTlasDescriptor {
+fn create_tlas(device: &horizon_vk::Device, capacity: u32) -> horizon_vk::Tlas {
+    device.create_tlas(&horizon_vk::CreateTlasDescriptor {
         label: Some("Terrain sections"),
         max_instances: capacity,
-        flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
-        update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+        flags: horizon_vk::AccelerationStructureFlags::PREFER_FAST_TRACE,
+        update_mode: horizon_vk::AccelerationStructureUpdateMode::Build,
     })
 }
 
 /// A new BLAS for `solid` quads, and its size.
 fn new_blas(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     solid: u32,
-) -> (wgpu::BlasTriangleGeometrySizeDescriptor, wgpu::Blas) {
-    let size = wgpu::BlasTriangleGeometrySizeDescriptor {
-        vertex_format: wgpu::VertexFormat::Float32x3,
+) -> (
+    horizon_vk::BlasTriangleGeometrySizeDescriptor,
+    horizon_vk::Blas,
+) {
+    let size = horizon_vk::BlasTriangleGeometrySizeDescriptor {
+        vertex_format: horizon_vk::VertexFormat::Float32x3,
         vertex_count: solid * 4,
-        index_format: Some(wgpu::IndexFormat::Uint32),
+        index_format: Some(horizon_vk::IndexFormat::Uint32),
         index_count: Some(solid * 6),
-        flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+        flags: horizon_vk::AccelerationStructureGeometryFlags::OPAQUE,
     };
     let blas = device.create_blas(
-        &wgpu::CreateBlasDescriptor {
+        &horizon_vk::CreateBlasDescriptor {
             label: None,
-            flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE
-                | wgpu::AccelerationStructureFlags::ALLOW_COMPACTION,
-            update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+            flags: horizon_vk::AccelerationStructureFlags::PREFER_FAST_TRACE
+                | horizon_vk::AccelerationStructureFlags::ALLOW_COMPACTION,
+            update_mode: horizon_vk::AccelerationStructureUpdateMode::Build,
         },
-        wgpu::BlasGeometrySizeDescriptors::Triangles {
+        horizon_vk::BlasGeometrySizeDescriptors::Triangles {
             descriptors: vec![size.clone()],
         },
     );
@@ -461,17 +468,17 @@ fn build_entries<'a>(
     builds: &'a [Build<'a>],
     arena: &'a Arena,
     unpacker: &'a Unpacker,
-    indices: &'a wgpu::Buffer,
-) -> Vec<wgpu::BlasBuildEntry<'a>> {
+    indices: &'a horizon_vk::Buffer,
+) -> Vec<horizon_vk::BlasBuildEntry<'a>> {
     let stride = std::mem::size_of::<TerrainVertex>() as u64;
     builds
         .iter()
         .map(|b| {
             let (source, first) = b.vertices(arena, unpacker);
-            wgpu::BlasBuildEntry {
+            horizon_vk::BlasBuildEntry {
                 blas: &b.blas,
-                geometry: wgpu::BlasGeometries::TriangleGeometries(vec![
-                    wgpu::BlasTriangleGeometry {
+                geometry: horizon_vk::BlasGeometries::TriangleGeometries(vec![
+                    horizon_vk::BlasTriangleGeometry {
                         size: &b.size,
                         vertex_buffer: source,
                         first_vertex: first as u32,

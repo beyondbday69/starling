@@ -77,8 +77,17 @@ impl SpatialGui {
         self.manager.config_for_screen(&self.config, screen_id)
     }
 
-    pub fn should_hide_hud(&self) -> bool {
-        self.renderer.is_active() && self.config.hide_hud
+    /// Re-reads the keys from Options > Mods, so a rebind takes effect. `read` is
+    /// `Game::native_mod_key` bound to this mod's id; it is the same source the zoom key reads.
+    /// Called once a tick while the mod is on.
+    pub(in crate::game) fn refresh_keybinds(&mut self, read: impl Fn(&str, &str) -> String) {
+        let mut keybinds = std::mem::take(&mut self.keybinds);
+        keybinds.read_engine_bindings(|action| {
+            let key = read(action.name(), action.default_key());
+            // `key.keyboard.unknown` means unbound: no KeyCode, so the JSON keybind stays.
+            (!key.contains("unknown")).then_some(key)
+        });
+        self.keybinds = keybinds;
     }
 
     pub fn should_hide_hotbar(&self) -> bool {

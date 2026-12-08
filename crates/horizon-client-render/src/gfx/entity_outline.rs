@@ -6,27 +6,27 @@
 use super::Vertex;
 
 /// `entityOutlineTarget`'s `GpuFormat.RGBA8_UNORM`.
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba8Unorm;
 
 struct Targets {
     size: [u32; 2],
     /// `entityOutlineTarget`.
-    outline: wgpu::TextureView,
+    outline: horizon_vk::TextureView,
     /// The chain's `swap` target.
-    swap: wgpu::TextureView,
+    swap: horizon_vk::TextureView,
     /// What each pass reads: the outline (nearest), swap (bilinear), the outline
     /// (bilinear), swap (nearest).
-    groups: [wgpu::BindGroup; 4],
+    groups: [horizon_vk::BindGroup; 4],
 }
 
 pub(super) struct EntityOutline {
-    silhouette: wgpu::RenderPipeline,
+    silhouette: horizon_vk::RenderPipeline,
     /// Sobel, blur across, blur up (into `FORMAT`) and the blended blit (onto the frame).
-    passes: [wgpu::RenderPipeline; 4],
-    layout: wgpu::BindGroupLayout,
-    nearest: wgpu::Sampler,
-    bilinear: wgpu::Sampler,
-    vertices: wgpu::Buffer,
+    passes: [horizon_vk::RenderPipeline; 4],
+    layout: horizon_vk::BindGroupLayout,
+    nearest: horizon_vk::Sampler,
+    bilinear: horizon_vk::Sampler,
+    vertices: horizon_vk::Buffer,
     capacity: u64,
     quads: u32,
     /// The silhouettes posed on the GPU: first vertex in the entity buffer, quads.
@@ -38,20 +38,20 @@ impl EntityOutline {
     /// `entity` draws the silhouettes with the entity shader's vertex stage and
     /// `fs_outline`; `format` is what it draws onto (`Renderer::overlay_format`).
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         entity: (
-            &wgpu::ShaderModule,
-            &wgpu::PipelineLayout,
-            &[Option<wgpu::VertexBufferLayout>],
+            &horizon_vk::ShaderModule,
+            &horizon_vk::PipelineLayout,
+            &[Option<horizon_vk::VertexBufferLayout>],
         ),
-        format: wgpu::TextureFormat,
+        format: horizon_vk::TextureFormat,
     ) -> Self {
         let (entity_shader, entity_layout, entity_vertex) = entity;
         // RenderPipelines.OUTLINE_NO_CULL: no depth test, the colour replaced.
-        let silhouette = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let silhouette = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Entity outline silhouettes"),
             layout: Some(entity_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: entity_shader,
                 entry_point: Some("vs_entity"),
                 compilation_options: Default::default(),
@@ -60,7 +60,7 @@ impl EntityOutline {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: entity_shader,
                 entry_point: Some("fs_outline"),
                 compilation_options: Default::default(),
@@ -69,41 +69,42 @@ impl EntityOutline {
             multiview_mask: None,
             cache: None,
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Entity outline"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("entity_outline.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("entity_outline.wgsl").into()),
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Entity outline bindings"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Entity outline"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let pass = |entry: &str, target: wgpu::ColorTargetState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Entity outline"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let pass = |entry: &str, target: horizon_vk::ColorTargetState| {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some("vs_quad"),
                     compilation_options: Default::default(),
@@ -112,7 +113,7 @@ impl EntityOutline {
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
@@ -123,24 +124,24 @@ impl EntityOutline {
             })
         };
         // BlendFunction.ENTITY_OUTLINE_BLIT over the colour only (write mask 7).
-        let blit = wgpu::ColorTargetState {
+        let blit = horizon_vk::ColorTargetState {
             format,
-            blend: Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
+            blend: Some(horizon_vk::BlendState {
+                color: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::SrcAlpha,
+                    dst_factor: horizon_vk::BlendFactor::OneMinusSrcAlpha,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
+                alpha: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::Zero,
+                    dst_factor: horizon_vk::BlendFactor::One,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
             }),
-            write_mask: wgpu::ColorWrites::COLOR,
+            write_mask: horizon_vk::ColorWrites::COLOR,
         };
         let sampler = |label, filter| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
+            device.create_sampler(&horizon_vk::SamplerDescriptor {
                 label: Some(label),
                 mag_filter: filter,
                 min_filter: filter,
@@ -156,8 +157,8 @@ impl EntityOutline {
                 pass("fs_blit", blit),
             ],
             layout,
-            nearest: sampler("Entity outline nearest", wgpu::FilterMode::Nearest),
-            bilinear: sampler("Entity outline bilinear", wgpu::FilterMode::Linear),
+            nearest: sampler("Entity outline nearest", horizon_vk::FilterMode::Nearest),
+            bilinear: sampler("Entity outline bilinear", horizon_vk::FilterMode::Linear),
             vertices: Self::vertex_buffer(device, 256),
             capacity: 256,
             quads: 0,
@@ -166,11 +167,11 @@ impl EntityOutline {
         }
     }
 
-    fn vertex_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    fn vertex_buffer(device: &horizon_vk::Device, capacity: u64) -> horizon_vk::Buffer {
+        device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Entity outline vertices"),
             size: capacity * std::mem::size_of::<Vertex>() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
@@ -182,9 +183,9 @@ impl EntityOutline {
     /// buffer (`entity_skin`'s outline jobs), and how many quads they are.
     pub(super) fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut super::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         silhouettes: &[Vertex],
         posed: (u32, u32),
         size: [u32; 2],
@@ -213,37 +214,37 @@ impl EntityOutline {
         }
         let texture = |label| {
             device
-                .create_texture(&wgpu::TextureDescriptor {
+                .create_texture(&horizon_vk::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: size[0],
                         height: size[1],
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
+                    dimension: horizon_vk::TextureDimension::D2,
                     format: FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                        | horizon_vk::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 })
                 .create_view(&Default::default())
         };
         let outline = texture("Entity outline");
         let swap = texture("Entity outline swap");
-        let group = |view: &wgpu::TextureView, sampler: &wgpu::Sampler| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = |view: &horizon_vk::TextureView, sampler: &horizon_vk::Sampler| {
+            device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some("Entity outline pass"),
                 layout: &self.layout,
                 entries: &[
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
+                        resource: horizon_vk::BindingResource::TextureView(view),
                     },
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::Sampler(sampler),
+                        resource: horizon_vk::BindingResource::Sampler(sampler),
                     },
                 ],
             })
@@ -265,11 +266,11 @@ impl EntityOutline {
     /// `LevelRenderer.executeOutline`, the post chain and `blitEntityOutline` onto `frame`.
     pub(super) fn draw(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::TextureView,
-        entity_group: &wgpu::BindGroup,
-        indices: &wgpu::Buffer,
-        entities: &wgpu::Buffer,
+        encoder: &mut horizon_vk::CommandEncoder,
+        frame: &horizon_vk::TextureView,
+        entity_group: &horizon_vk::BindGroup,
+        indices: &horizon_vk::Buffer,
+        entities: &horizon_vk::Buffer,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(t) = self
@@ -279,7 +280,7 @@ impl EntityOutline {
         else {
             return;
         };
-        let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let clear = horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT);
         {
             let mut pass = begin(
                 encoder,
@@ -290,7 +291,7 @@ impl EntityOutline {
             );
             pass.set_pipeline(&self.silhouette);
             pass.set_bind_group(0, entity_group, &[]);
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(indices.slice(..), horizon_vk::IndexFormat::Uint32);
             if self.quads > 0 {
                 pass.set_vertex_buffer(0, self.vertices.slice(..));
                 pass.draw_indexed(0..self.quads * 6, 0, 0..1);
@@ -307,7 +308,7 @@ impl EntityOutline {
             ("Entity outline sobel", &t.swap, clear),
             ("Entity outline blur across", &t.outline, clear),
             ("Entity outline blur up", &t.swap, clear),
-            ("Entity outline blit", frame, wgpu::LoadOp::Load),
+            ("Entity outline blit", frame, horizon_vk::LoadOp::Load),
         ];
         for (i, (label, view, load)) in steps.into_iter().enumerate() {
             let mut pass = begin(encoder, label, view, load, timing.as_deref_mut());
@@ -319,22 +320,22 @@ impl EntityOutline {
 }
 
 fn begin<'e>(
-    encoder: &'e mut wgpu::CommandEncoder,
+    encoder: &'e mut horizon_vk::CommandEncoder,
     label: &str,
-    view: &wgpu::TextureView,
-    load: wgpu::LoadOp<wgpu::Color>,
+    view: &horizon_vk::TextureView,
+    load: horizon_vk::LoadOp<horizon_vk::Color>,
     timing: Option<&mut super::pack_timing::PassTiming>,
-) -> wgpu::RenderPass<'e> {
-    let attachments = [Some(wgpu::RenderPassColorAttachment {
+) -> horizon_vk::RenderPass<'e> {
+    let attachments = [Some(horizon_vk::RenderPassColorAttachment {
         view,
         resolve_target: None,
         depth_slice: None,
-        ops: wgpu::Operations {
+        ops: horizon_vk::Operations {
             load,
-            store: wgpu::StoreOp::Store,
+            store: horizon_vk::StoreOp::Store,
         },
     })];
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
         label: Some(label),
         timestamp_writes: timing.and_then(|t| t.writes(label)),
         color_attachments: &attachments,

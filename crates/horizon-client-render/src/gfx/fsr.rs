@@ -13,78 +13,86 @@ pub struct FsrConstants {
 }
 
 pub struct FsrPipeline {
-    pub format: wgpu::TextureFormat,
-    pub easu_pipeline: wgpu::RenderPipeline,
-    pub rcas_pipeline: wgpu::RenderPipeline,
-    pub integer_pipeline: wgpu::RenderPipeline,
-    pub sgsr_pipeline: wgpu::RenderPipeline,
-    pub bind_group_layout: wgpu::BindGroupLayout,
-    pub sampler: wgpu::Sampler,
-    pub uniform_buffer: wgpu::Buffer,
-    pub intermediate_texture: Option<wgpu::Texture>,
-    pub intermediate_target: Option<wgpu::TextureView>,
+    pub format: horizon_vk::TextureFormat,
+    pub easu_pipeline: horizon_vk::RenderPipeline,
+    pub rcas_pipeline: horizon_vk::RenderPipeline,
+    pub integer_pipeline: horizon_vk::RenderPipeline,
+    pub sgsr_pipeline: horizon_vk::RenderPipeline,
+    pub bind_group_layout: horizon_vk::BindGroupLayout,
+    pub sampler: horizon_vk::Sampler,
+    pub uniform_buffer: horizon_vk::Buffer,
+    pub intermediate_texture: Option<horizon_vk::Texture>,
+    pub intermediate_target: Option<horizon_vk::TextureView>,
     pub intermediate_size: [u32; 2],
     pub last_constants: Option<FsrConstants>,
-    pub cached_easu_bind_group: Option<(wgpu::TextureView, [u32; 2], wgpu::BindGroup)>,
-    pub cached_rcas_bind_group: Option<wgpu::BindGroup>,
-    pub cached_rcas_standalone_bind_group: Option<(wgpu::TextureView, [u32; 2], wgpu::BindGroup)>,
-    pub cached_integer_bind_group: Option<(wgpu::TextureView, [u32; 2], wgpu::BindGroup)>,
-    pub cached_sgsr_bind_group: Option<(wgpu::TextureView, [u32; 2], wgpu::BindGroup)>,
+    pub cached_easu_bind_group: Option<(horizon_vk::TextureView, [u32; 2], horizon_vk::BindGroup)>,
+    pub cached_rcas_bind_group: Option<horizon_vk::BindGroup>,
+    pub cached_rcas_standalone_bind_group:
+        Option<(horizon_vk::TextureView, [u32; 2], horizon_vk::BindGroup)>,
+    pub cached_integer_bind_group:
+        Option<(horizon_vk::TextureView, [u32; 2], horizon_vk::BindGroup)>,
+    pub cached_sgsr_bind_group: Option<(horizon_vk::TextureView, [u32; 2], horizon_vk::BindGroup)>,
 }
 
 impl FsrPipeline {
     /// Builds the FSR 1.0 EASU and RCAS render pipelines for a render target of `format`.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub fn new(device: &horizon_vk::Device, format: horizon_vk::TextureFormat) -> Self {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("FSR 1.0 Shader Module"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("fsr.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("fsr.wgsl").into()),
         });
 
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("FSR Bind Group Layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: Some(
-                            std::num::NonZeroU64::new(std::mem::size_of::<FsrConstants>() as u64)
+        let bind_group_layout =
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
+                label: Some("FSR Bind Group Layout"),
+                entries: &[
+                    horizon_vk::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: horizon_vk::ShaderStages::FRAGMENT,
+                        ty: horizon_vk::BindingType::Buffer {
+                            ty: horizon_vk::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: Some(
+                                std::num::NonZeroU64::new(
+                                    std::mem::size_of::<FsrConstants>() as u64
+                                )
                                 .expect("non-zero size"),
+                            ),
+                        },
+                        count: None,
+                    },
+                    horizon_vk::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: horizon_vk::ShaderStages::FRAGMENT,
+                        ty: horizon_vk::BindingType::Texture {
+                            sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                            view_dimension: horizon_vk::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    horizon_vk::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: horizon_vk::ShaderStages::FRAGMENT,
+                        ty: horizon_vk::BindingType::Sampler(
+                            horizon_vk::SamplerBindingType::Filtering,
                         ),
+                        count: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+                ],
+            });
 
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("FSR Pipeline Layout"),
-            bind_group_layouts: &[Some(&bind_group_layout)],
-            ..Default::default()
-        });
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("FSR Pipeline Layout"),
+                bind_group_layouts: &[Some(&bind_group_layout)],
+                ..Default::default()
+            });
 
-        let easu_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let easu_pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("FSR EASU Pipeline"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs_fsr"),
                 compilation_options: Default::default(),
@@ -93,24 +101,24 @@ impl FsrPipeline {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_easu"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
 
-        let rcas_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let rcas_pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("FSR RCAS Pipeline"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs_fsr"),
                 compilation_options: Default::default(),
@@ -119,50 +127,51 @@ impl FsrPipeline {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_rcas"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
 
-        let integer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Shader Integer Scaling Pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_fsr"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_integer"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let integer_pipeline =
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
+                label: Some("Shader Integer Scaling Pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: horizon_vk::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_fsr"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(horizon_vk::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_integer"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(horizon_vk::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: horizon_vk::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
 
-        let sgsr_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let sgsr_pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("SGSR v1 Pipeline"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs_fsr"),
                 compilation_options: Default::default(),
@@ -171,35 +180,35 @@ impl FsrPipeline {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_sgsr"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
 
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("FSR Linear Sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            address_mode_u: horizon_vk::AddressMode::ClampToEdge,
+            address_mode_v: horizon_vk::AddressMode::ClampToEdge,
+            address_mode_w: horizon_vk::AddressMode::ClampToEdge,
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
+            mipmap_filter: horizon_vk::MipmapFilterMode::Nearest,
             ..Default::default()
         });
 
-        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform_buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("FSR Constants Uniform Buffer"),
             size: std::mem::size_of::<FsrConstants>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
@@ -233,25 +242,26 @@ impl FsrPipeline {
     }
 
     /// Resizes the intermediate render target to `dst_size`.
-    pub fn resize(&mut self, device: &wgpu::Device, dst_size: [u32; 2]) {
+    pub fn resize(&mut self, device: &horizon_vk::Device, dst_size: [u32; 2]) {
         if self.intermediate_size == dst_size && self.intermediate_target.is_some() {
             return;
         }
         self.invalidate_sources();
         self.cached_rcas_bind_group = None;
         self.intermediate_size = dst_size;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("FSR intermediate target"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: dst_size[0].max(1),
                 height: dst_size[1].max(1),
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: self.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         self.intermediate_target = Some(texture.create_view(&Default::default()));
@@ -264,11 +274,11 @@ impl FsrPipeline {
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        src: &wgpu::TextureView,
-        dst: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        src: &horizon_vk::TextureView,
+        dst: &horizon_vk::TextureView,
         src_size: [u32; 2],
         dst_size: [u32; 2],
         sharpness: f32,
@@ -299,21 +309,21 @@ impl FsrPipeline {
             self.cached_easu_bind_group = Some((
                 src.clone(),
                 src_size,
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("FSR EASU Bind Group"),
                     layout: &self.bind_group_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: self.uniform_buffer.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(src),
+                            resource: horizon_vk::BindingResource::TextureView(src),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                         },
                     ],
                 }),
@@ -322,15 +332,15 @@ impl FsrPipeline {
         let (_, _, easu_bind_group) = self.cached_easu_bind_group.as_ref().unwrap();
 
         {
-            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut rp = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("FSR EASU Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: intermediate,
                     resolve_target: None,
                     depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
@@ -347,21 +357,21 @@ impl FsrPipeline {
                 .as_ref()
                 .expect("intermediate target allocated");
             self.cached_rcas_bind_group =
-                Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                Some(device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("FSR RCAS Bind Group"),
                     layout: &self.bind_group_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: self.uniform_buffer.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(intermediate),
+                            resource: horizon_vk::BindingResource::TextureView(intermediate),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                         },
                     ],
                 }));
@@ -369,15 +379,15 @@ impl FsrPipeline {
         let rcas_bind_group = self.cached_rcas_bind_group.as_ref().unwrap();
 
         {
-            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut rp = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("FSR RCAS Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: dst,
                     resolve_target: None,
                     depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
@@ -391,11 +401,11 @@ impl FsrPipeline {
     /// Executes standalone RCAS sharpening directly from `src` to `dst` at `size`.
     pub fn run_rcas(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        src: &wgpu::TextureView,
-        dst: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        src: &horizon_vk::TextureView,
+        dst: &horizon_vk::TextureView,
         size: [u32; 2],
         sharpness: f32,
     ) {
@@ -418,21 +428,21 @@ impl FsrPipeline {
             self.cached_rcas_standalone_bind_group = Some((
                 src.clone(),
                 size,
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("FSR RCAS Standalone Bind Group"),
                     layout: &self.bind_group_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: self.uniform_buffer.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(src),
+                            resource: horizon_vk::BindingResource::TextureView(src),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                         },
                     ],
                 }),
@@ -440,15 +450,15 @@ impl FsrPipeline {
         }
         let (_, _, rcas_bind_group) = self.cached_rcas_standalone_bind_group.as_ref().unwrap();
 
-        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut rp = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("FSR RCAS Standalone Pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: dst,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -461,11 +471,11 @@ impl FsrPipeline {
     /// Executes integer scaling directly from `src` at `src_size` to `dst` at `dst_size`.
     pub fn run_integer(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        src: &wgpu::TextureView,
-        dst: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        src: &horizon_vk::TextureView,
+        dst: &horizon_vk::TextureView,
         src_size: [u32; 2],
         dst_size: [u32; 2],
     ) {
@@ -488,21 +498,21 @@ impl FsrPipeline {
             self.cached_integer_bind_group = Some((
                 src.clone(),
                 src_size,
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("Shader Integer Scaling Bind Group"),
                     layout: &self.bind_group_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: self.uniform_buffer.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(src),
+                            resource: horizon_vk::BindingResource::TextureView(src),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                         },
                     ],
                 }),
@@ -510,15 +520,15 @@ impl FsrPipeline {
         }
         let (_, _, bind_group) = self.cached_integer_bind_group.as_ref().unwrap();
 
-        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut rp = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Shader Integer Scaling Pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: dst,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -533,11 +543,11 @@ impl FsrPipeline {
     #[allow(clippy::too_many_arguments)]
     pub fn run_sgsr(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        src: &wgpu::TextureView,
-        dst: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        src: &horizon_vk::TextureView,
+        dst: &horizon_vk::TextureView,
         src_size: [u32; 2],
         dst_size: [u32; 2],
         sharpness: f32,
@@ -561,21 +571,21 @@ impl FsrPipeline {
             self.cached_sgsr_bind_group = Some((
                 src.clone(),
                 src_size,
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("SGSR v1 Bind Group"),
                     layout: &self.bind_group_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: self.uniform_buffer.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(src),
+                            resource: horizon_vk::BindingResource::TextureView(src),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                         },
                     ],
                 }),
@@ -583,15 +593,15 @@ impl FsrPipeline {
         }
         let (_, _, bind_group) = self.cached_sgsr_bind_group.as_ref().unwrap();
 
-        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut rp = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("SGSR v1 Pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: dst,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -608,39 +618,39 @@ mod tests {
     use crate::gfx::test_gpu;
 
     fn readback_rgba8(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        tex: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        tex: &horizon_vk::Texture,
         width: u32,
         height: u32,
     ) -> Vec<u8> {
-        let bytes_per_row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        let bytes_per_row = (width * 4).div_ceil(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let staging = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("fsr test readback"),
             size: u64::from(bytes_per_row * height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        let mut encoder = device.create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
             label: Some("fsr test readback encoder"),
         });
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
+            horizon_vk::TexelCopyTextureInfo {
                 texture: tex,
                 mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
+                origin: horizon_vk::Origin3d::ZERO,
+                aspect: horizon_vk::TextureAspect::All,
             },
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(bytes_per_row),
                     rows_per_image: Some(height),
                 },
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width,
                 height,
                 depth_or_array_layers: 1,
@@ -650,10 +660,10 @@ mod tests {
 
         let slice = staging.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
+        slice.map_async(horizon_vk::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let _ = device.poll(horizon_vk::PollType::wait_indefinitely());
         rx.recv().unwrap().unwrap();
 
         let data = slice.get_mapped_range();
@@ -674,70 +684,73 @@ mod tests {
             return;
         };
 
-        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let format = horizon_vk::TextureFormat::Rgba8UnormSrgb;
         let src_size = [2u32, 2u32];
         let dst_size = [4u32, 4u32];
 
-        let src_tex = device.create_texture(&wgpu::TextureDescriptor {
+        let src_tex = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("fsr test src"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: src_size[0],
                 height: src_size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let src_pixels: [u8; 16] = [
             255, 64, 32, 255, 255, 64, 32, 255, 255, 64, 32, 255, 255, 64, 32, 255,
         ];
         queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
+            horizon_vk::TexelCopyTextureInfo {
                 texture: &src_tex,
                 mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
+                origin: horizon_vk::Origin3d::ZERO,
+                aspect: horizon_vk::TextureAspect::All,
             },
             &src_pixels,
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(src_size[0] * 4),
                 rows_per_image: Some(src_size[1]),
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: src_size[0],
                 height: src_size[1],
                 depth_or_array_layers: 1,
             },
         );
-        let src_view = src_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let src_view = src_tex.create_view(&horizon_vk::TextureViewDescriptor::default());
 
-        let dst_tex = device.create_texture(&wgpu::TextureDescriptor {
+        let dst_tex = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("fsr test dst"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: dst_size[0],
                 height: dst_size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let dst_view = dst_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let dst_view = dst_tex.create_view(&horizon_vk::TextureViewDescriptor::default());
 
         let mut fsr = FsrPipeline::new(&device, format);
 
         for mode in ["fsr", "sgsr", "integer", "rcas"] {
-            device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let mut encoder = device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(mode) });
+            device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+            let mut encoder =
+                device.create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
+                    label: Some(mode),
+                });
             match mode {
                 "fsr" => fsr.run(
                     &device,

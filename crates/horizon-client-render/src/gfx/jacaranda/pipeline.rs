@@ -6,7 +6,7 @@ use super::super::reuse;
 
 use super::render::View;
 use super::{Draw, Material, Vertex};
-use wgpu::{BlendFactor as Factor, CompareFunction as Compare, TextureFormat};
+use horizon_vk::{BlendFactor as Factor, CompareFunction as Compare, TextureFormat};
 
 const COMMON: &str = include_str!("common.wgsl");
 macro_rules! shader {
@@ -137,12 +137,12 @@ impl Material {
         matches!(self, Self::Cutout | Self::BodyTranslucent | Self::Outline)
     }
 
-    fn cull(self) -> Option<wgpu::Face> {
+    fn cull(self) -> Option<horizon_vk::Face> {
         matches!(
             self,
             Self::AddCulled | Self::Shimmer | Self::LightBrighten | Self::LightFill
         )
-        .then_some(wgpu::Face::Back)
+        .then_some(horizon_vk::Face::Back)
     }
 
     fn compare(self, depth: Depth) -> Compare {
@@ -154,29 +154,29 @@ impl Material {
         }
     }
 
-    fn blend(self) -> Option<wgpu::BlendState> {
-        let over = |src_factor, dst_factor| wgpu::BlendComponent {
+    fn blend(self) -> Option<horizon_vk::BlendState> {
+        let over = |src_factor, dst_factor| horizon_vk::BlendComponent {
             src_factor,
             dst_factor,
-            operation: wgpu::BlendOperation::Add,
+            operation: horizon_vk::BlendOperation::Add,
         };
         Some(match self {
             // `ColorTargetState.DEFAULT` is alpha blending, and the cutout passes are opaque.
             Self::Cutout | Self::Outline => return None,
             Self::BodyTranslucent | Self::Edge | Self::Painted | Self::GuiOutline => {
-                wgpu::BlendState::ALPHA_BLENDING
+                horizon_vk::BlendState::ALPHA_BLENDING
             }
             // `BlendFunction.GLINT`.
-            Self::Glint => wgpu::BlendState {
+            Self::Glint => horizon_vk::BlendState {
                 color: over(Factor::Src, Factor::One),
                 alpha: over(Factor::Zero, Factor::One),
             },
             // `ADD_PREMULTIPLIED` (`shimmer`), `ADD_LIGHT` (glow, trails, particles).
-            Self::Shimmer | Self::Premultiplied => wgpu::BlendState {
+            Self::Shimmer | Self::Premultiplied => horizon_vk::BlendState {
                 color: over(Factor::One, Factor::One),
                 alpha: over(Factor::One, Factor::One),
             },
-            _ => wgpu::BlendState {
+            _ => horizon_vk::BlendState {
                 color: over(
                     if self == Self::LightBrighten {
                         // `DST_COLOR, ONE`: the destination is darkened by what lands on it.
@@ -210,22 +210,22 @@ impl Material {
 }
 
 pub(super) struct Pipelines {
-    pub uniforms: wgpu::BindGroupLayout,
-    pub images: wgpu::BindGroupLayout,
-    layout: wgpu::PipelineLayout,
-    shaders: [wgpu::ShaderModule; 4],
+    pub uniforms: horizon_vk::BindGroupLayout,
+    pub images: horizon_vk::BindGroupLayout,
+    layout: horizon_vk::PipelineLayout,
+    shaders: [horizon_vk::ShaderModule; 4],
 }
 
 impl Pipelines {
     pub fn new(kept: &reuse::On<'_>) -> Self {
-        use wgpu::{BindingType as Binding, ShaderStages as Visibility};
-        let uniforms = kept.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        use horizon_vk::{BindingType as Binding, ShaderStages as Visibility};
+        let uniforms = kept.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Jacaranda draws"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[horizon_vk::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: Visibility::VERTEX_FRAGMENT,
                 ty: Binding::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
                     min_binding_size: NonZeroU64::new(size_of::<Uniform>() as u64),
                 },
@@ -233,42 +233,42 @@ impl Pipelines {
             }],
         });
         let texture = Binding::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
+            sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+            view_dimension: horizon_vk::TextureViewDimension::D2,
             multisampled: false,
         };
-        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+        let entry = |binding, visibility, ty| horizon_vk::BindGroupLayoutEntry {
             binding,
             visibility,
             ty,
             count: None,
         };
-        let images = kept.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let images = kept.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Jacaranda images"),
             entries: &[
                 entry(0, Visibility::FRAGMENT, texture),
                 entry(
                     1,
                     Visibility::FRAGMENT,
-                    Binding::Sampler(wgpu::SamplerBindingType::Filtering),
+                    Binding::Sampler(horizon_vk::SamplerBindingType::Filtering),
                 ),
                 entry(2, Visibility::VERTEX_FRAGMENT, texture),
                 entry(3, Visibility::FRAGMENT, texture),
                 entry(
                     4,
                     Visibility::FRAGMENT,
-                    Binding::Sampler(wgpu::SamplerBindingType::Filtering),
+                    Binding::Sampler(horizon_vk::SamplerBindingType::Filtering),
                 ),
             ],
         });
         Self {
             shaders: SHADERS.map(|body| {
-                kept.create_shader_module(wgpu::ShaderModuleDescriptor {
+                kept.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                     label: Some("Jacaranda"),
-                    source: wgpu::ShaderSource::Wgsl((COMMON.to_owned() + body).into()),
+                    source: horizon_vk::ShaderSource::Wgsl((COMMON.to_owned() + body).into()),
                 })
             }),
-            layout: kept.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            layout: kept.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                 label: Some("Jacaranda"),
                 bind_group_layouts: &[Some(&uniforms), Some(&images)],
                 ..Default::default()
@@ -280,49 +280,49 @@ impl Pipelines {
 
     pub fn make(
         &self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         kept: &reuse::On<'_>,
         key: Key,
-    ) -> wgpu::RenderPipeline {
+    ) -> horizon_vk::RenderPipeline {
         let material = key.material;
         let (shader, vs, fs) = material.shader();
         let module = &self.shaders[shader];
-        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32x2, 3 => Float32, 4 => Float32x2];
-        let desc = wgpu::RenderPipelineDescriptor {
+        let attributes = horizon_vk::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32x2, 3 => Float32, 4 => Float32x2];
+        let desc = horizon_vk::RenderPipelineDescriptor {
             label: Some("Jacaranda"),
             layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module,
                 entry_point: Some(vs),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+                buffers: &[Some(horizon_vk::VertexBufferLayout {
                     array_stride: size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
+                    step_mode: horizon_vk::VertexStepMode::Vertex,
                     attributes: &attributes,
                 })],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module,
                 entry_point: Some(fs),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format: key.format,
                     blend: material.blend(),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
-            primitive: wgpu::PrimitiveState {
+            primitive: horizon_vk::PrimitiveState {
                 cull_mode: material.cull(),
                 ..Default::default()
             },
-            depth_stencil: key.depth.map(|depth| wgpu::DepthStencilState {
+            depth_stencil: key.depth.map(|depth| horizon_vk::DepthStencilState {
                 format: TextureFormat::Depth32Float,
                 depth_write_enabled: Some(material.write_depth()),
                 depth_compare: Some(material.compare(depth)),
                 stencil: Default::default(),
                 // `LightPass`'s `DepthStencilState(_, false, 1.0, 1.0)`.
                 bias: if material.projected() {
-                    wgpu::DepthBiasState {
+                    horizon_vk::DepthBiasState {
                         constant: 1,
                         slope_scale: 1.0,
                         clamp: 0.0,
@@ -336,7 +336,8 @@ impl Pipelines {
             cache: None,
         };
         if key.coverage {
-            let source = wgpu::ShaderSource::Wgsl((COMMON.to_owned() + SHADERS[shader]).into());
+            let source =
+                horizon_vk::ShaderSource::Wgsl((COMMON.to_owned() + SHADERS[shader]).into());
             super::super::hud_coverage::pipeline(device, &desc, source)
                 .expect("Jacaranda HUD coverage output")
         } else {
@@ -459,7 +460,7 @@ mod tests {
     /// `BlendFunction`'s factors, including the destination alpha each pass leaves.
     #[test]
     fn materials_blend_as_their_vanilla_blend_functions_do() {
-        let component = |blend: wgpu::BlendState| {
+        let component = |blend: horizon_vk::BlendState| {
             let c = blend.color;
             let a = blend.alpha;
             ((c.src_factor, c.dst_factor), (a.src_factor, a.dst_factor))

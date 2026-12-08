@@ -16,7 +16,7 @@ const COPIED: u8 = 1;
 const PENDING: u8 = 2;
 const MAPPED: u8 = 3;
 /// One row of a texture copy, the alignment wgpu asks of `bytes_per_row`.
-const ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+const ROW: u32 = horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT;
 
 const SHADER: &str = "
 // A depth view bound as unfilterable float: naga's GLSL backend cannot
@@ -34,63 +34,64 @@ const SHADER: &str = "
 ";
 
 struct Slot {
-    buffer: wgpu::Buffer,
+    buffer: horizon_vk::Buffer,
     state: Arc<AtomicU8>,
 }
 
 pub struct CenterDepth {
     slots: Vec<Slot>,
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
+    pipeline: horizon_vk::RenderPipeline,
+    layout: horizon_vk::BindGroupLayout,
     /// The 1x1 target the centre texel is loaded into.
-    texel: wgpu::Texture,
-    texel_view: wgpu::TextureView,
+    texel: horizon_vk::Texture,
+    texel_view: horizon_vk::TextureView,
     /// The bind group of the depth texture it reads, made again when that texture changes.
-    group: Option<(wgpu::Texture, wgpu::BindGroup)>,
+    group: Option<(horizon_vk::Texture, horizon_vk::BindGroup)>,
     /// The depth last read back: GL window depth, 0..1.
     latest: Option<f32>,
 }
 
 impl CenterDepth {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &horizon_vk::Device) -> Self {
         let slots = (0..SLOTS)
             .map(|_| Slot {
-                buffer: device.create_buffer(&wgpu::BufferDescriptor {
+                buffer: device.create_buffer(&horizon_vk::BufferDescriptor {
                     label: Some("Shader pack centre depth"),
                     size: u64::from(ROW),
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
                     mapped_at_creation: false,
                 }),
                 state: Arc::new(AtomicU8::new(FREE)),
             })
             .collect();
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Shader pack centre depth"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[horizon_vk::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                visibility: horizon_vk::ShaderStages::FRAGMENT,
+                ty: horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Float { filterable: false },
+                    view_dimension: horizon_vk::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
             }],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Shader pack centre depth"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: horizon_vk::ShaderSource::Wgsl(SHADER.into()),
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Shader pack centre depth"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let format = wgpu::TextureFormat::R32Uint;
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Shader pack centre depth"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+        let format = horizon_vk::TextureFormat::R32Uint;
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Shader pack centre depth"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
@@ -99,7 +100,7 @@ impl CenterDepth {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
@@ -108,18 +109,19 @@ impl CenterDepth {
             multiview_mask: None,
             cache: None,
         });
-        let texel = device.create_texture(&wgpu::TextureDescriptor {
+        let texel = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Shader pack centre depth"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let texel_view = texel.create_view(&Default::default());
@@ -138,9 +140,9 @@ impl CenterDepth {
     /// copies it into a free slot; with none free (the GPU is behind), this frame is skipped.
     pub fn copy(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        depth: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        depth: &horizon_vk::Texture,
     ) {
         let Some(slot) = self
             .slots
@@ -151,12 +153,12 @@ impl CenterDepth {
         };
         if self.group.as_ref().is_none_or(|(t, _)| t != depth) {
             let view = depth.create_view(&Default::default());
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some("Shader pack centre depth"),
                 layout: &self.layout,
-                entries: &[wgpu::BindGroupEntry {
+                entries: &[horizon_vk::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
+                    resource: horizon_vk::BindingResource::TextureView(&view),
                 }],
             });
             self.group = Some((depth.clone(), group));
@@ -165,15 +167,15 @@ impl CenterDepth {
             return;
         };
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("Shader pack centre depth"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &self.texel_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::WHITE),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
@@ -184,9 +186,9 @@ impl CenterDepth {
         }
         encoder.copy_texture_to_buffer(
             self.texel.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &slot.buffer,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(ROW),
                     rows_per_image: Some(1),
@@ -213,7 +215,7 @@ impl CenterDepth {
             for (buffer, state) in copied {
                 buffer
                     .slice(..)
-                    .map_async(wgpu::MapMode::Read, move |result| {
+                    .map_async(horizon_vk::MapMode::Read, move |result| {
                         let next = if result.is_ok() { MAPPED } else { FREE };
                         state.store(next, Ordering::Release);
                     });
@@ -224,9 +226,9 @@ impl CenterDepth {
     /// Once the GPU has finished the frame (`screenshot-sequence`), the depth it copied, as
     /// the next frame reads it: an error unless exactly that one sample was read back, never
     /// an older one.
-    pub fn take_completed(&mut self, device: &wgpu::Device) -> Result<f32, String> {
+    pub fn take_completed(&mut self, device: &horizon_vk::Device) -> Result<f32, String> {
         device
-            .poll(wgpu::PollType::Poll)
+            .poll(horizon_vk::PollType::Poll)
             .map_err(|e| e.to_string())?;
         let state = |s: &Slot| s.state.load(Ordering::Acquire);
         let mut mapped = self.slots.iter().filter(|s| state(s) == MAPPED);
@@ -257,8 +259,8 @@ impl CenterDepth {
     }
 
     /// The newest depth read back so far, `None` before the first arrives.
-    pub fn collect(&mut self, device: &wgpu::Device) -> Option<f32> {
-        let _ = device.poll(wgpu::PollType::Poll);
+    pub fn collect(&mut self, device: &horizon_vk::Device) -> Option<f32> {
+        let _ = device.poll(horizon_vk::PollType::Poll);
         for slot in &self.slots {
             if slot.state.load(Ordering::Acquire) != MAPPED {
                 continue;
@@ -283,18 +285,18 @@ impl CenterDepth {
 mod tests {
     use super::*;
 
-    fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn test_device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let adapter = crate::gfx::test_gpu::adapter()?;
         Some(crate::gfx::test_gpu::device(&adapter))
     }
 
-    fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, depth: f32) {
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+    fn clear(encoder: &mut horizon_vk::CommandEncoder, view: &horizon_vk::TextureView, depth: f32) {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(depth),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(depth),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -311,18 +313,19 @@ mod tests {
         let Some((device, raw)) = test_device() else {
             return;
         };
-        let depth = device.create_texture(&wgpu::TextureDescriptor {
+        let depth = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 3,
                 height: 3,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Depth32Float,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = depth.create_view(&Default::default());
@@ -351,7 +354,7 @@ mod tests {
                     after();
                 }
                 device
-                    .poll(wgpu::PollType::Wait {
+                    .poll(horizon_vk::PollType::Wait {
                         submission_index: None,
                         timeout: Some(std::time::Duration::from_secs(30)),
                     })
@@ -370,7 +373,9 @@ mod tests {
             }
             queue.submit([encoder.finish()]);
             center.submitted().unwrap()();
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             assert!(center.take_completed(&device).is_err());
         }
     }
@@ -387,18 +392,19 @@ mod tests {
         if !queue.threaded() {
             return;
         }
-        let depth = device.create_texture(&wgpu::TextureDescriptor {
+        let depth = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 4,
                 height: 4,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Depth32Float,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = depth.create_view(&Default::default());
@@ -419,7 +425,7 @@ mod tests {
             };
             assert!(queue.submit_later(job).is_ok());
             queue.wait();
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            let _ = device.poll(horizon_vk::PollType::wait_indefinitely());
             latest = center.collect(&device);
             assert_eq!(latest, Some(value), "frame {frame}");
         }
@@ -434,30 +440,31 @@ mod tests {
         let Some((device, queue)) = test_device() else {
             return;
         };
-        let depth = device.create_texture(&wgpu::TextureDescriptor {
+        let depth = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 9,
                 height: 7,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Depth32Float,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = depth.create_view(&Default::default());
         let mut center = CenterDepth::new(&device);
         assert_eq!(center.collect(&device), None);
         let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.375),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(0.375),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -466,7 +473,7 @@ mod tests {
         center.copy(&device, &mut encoder, &depth);
         queue.submit([encoder.finish()]);
         center.submitted().expect("a copy to read back")();
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let _ = device.poll(horizon_vk::PollType::wait_indefinitely());
         assert_eq!(center.collect(&device), Some(0.375));
         // Its slot is free again: every slot can be used once more.
         for _ in 0..SLOTS {
@@ -475,7 +482,7 @@ mod tests {
             queue.submit([encoder.finish()]);
             center.submitted().expect("a free slot")();
         }
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let _ = device.poll(horizon_vk::PollType::wait_indefinitely());
         assert_eq!(center.collect(&device), Some(0.375));
     }
 }

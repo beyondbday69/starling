@@ -27,7 +27,7 @@ pub struct Renderer {
     /// The window is in the background: no frame draws until it comes back.
     pub suspended: bool,
     pub config: Surface,
-    pub info: wgpu::AdapterInfo,
+    pub info: horizon_vk::AdapterInfo,
     /// The first frame reached the screen: StarlingActivity holds its window back until then.
     shown: bool,
 }

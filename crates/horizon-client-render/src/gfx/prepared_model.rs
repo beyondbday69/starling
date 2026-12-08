@@ -109,10 +109,10 @@ pub struct PreparedModelDraw {
 
 /// The CPU entity pipelines a prepared draw is ordered against.
 pub struct EntityRangePass<'a> {
-    pub pipeline: &'a wgpu::RenderPipeline,
-    pub hdr_pipeline: &'a wgpu::RenderPipeline,
-    pub vertices: &'a wgpu::Buffer,
-    pub indices: &'a wgpu::Buffer,
+    pub pipeline: &'a horizon_vk::RenderPipeline,
+    pub hdr_pipeline: &'a horizon_vk::RenderPipeline,
+    pub vertices: &'a horizon_vk::Buffer,
+    pub indices: &'a horizon_vk::Buffer,
     pub hdr: bool,
 }
 
@@ -194,10 +194,10 @@ pub fn fill_instance_ranges(
 
 /// Draw entity ranges and prepared runs in stream order. An HDR mark follows its color draw.
 pub fn draw_ordered<'a>(
-    pass: &mut wgpu::RenderPass<'a>,
+    pass: &mut horizon_vk::RenderPass<'a>,
     entities: &EntityRangePass<'a>,
     models: Option<&'a PreparedModels>,
-    instances: &'a wgpu::Buffer,
+    instances: &'a horizon_vk::Buffer,
     draws: &[PreparedModelDraw],
     ranges: &[OrderedSpan],
 ) {
@@ -206,7 +206,7 @@ pub fn draw_ordered<'a>(
             let (first, last) = (span.start / 4 * 6, span.end / 4 * 6);
             pass.set_pipeline(entities.pipeline);
             pass.set_vertex_buffer(0, entities.vertices.slice(..));
-            pass.set_index_buffer(entities.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(entities.indices.slice(..), horizon_vk::IndexFormat::Uint32);
             pass.draw_indexed(first..last, 0, 0..1);
             if entities.hdr {
                 pass.set_pipeline(entities.hdr_pipeline);
@@ -232,7 +232,7 @@ pub fn draw_ordered<'a>(
     }
     pass.set_pipeline(entities.pipeline);
     pass.set_vertex_buffer(0, entities.vertices.slice(..));
-    pass.set_index_buffer(entities.indices.slice(..), wgpu::IndexFormat::Uint32);
+    pass.set_index_buffer(entities.indices.slice(..), horizon_vk::IndexFormat::Uint32);
 }
 
 /// Camera-relative pose: subtract in f64, then convert the translation to f32.
@@ -245,10 +245,10 @@ fn shader() -> String {
     entity_shader() + include_str!("../prepared_model.wgsl")
 }
 
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
+const VERTEX_ATTRIBUTES: [horizon_vk::VertexAttribute; 4] = horizon_vk::vertex_attr_array![
     0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32x4
 ];
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+const INSTANCE_ATTRIBUTES: [horizon_vk::VertexAttribute; 9] = horizon_vk::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
     8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4, 12 => Uint32
 ];
@@ -256,11 +256,11 @@ const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array!
 /// The generation's prepared geometry and the instanced entity pipelines that draw it.
 pub struct PreparedModels {
     generation: u64,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
+    vertices: horizon_vk::Buffer,
+    indices: horizon_vk::Buffer,
     ranges: Vec<Option<(u32, u32)>>,
-    pipeline: wgpu::RenderPipeline,
-    hdr_pipeline: wgpu::RenderPipeline,
+    pipeline: horizon_vk::RenderPipeline,
+    hdr_pipeline: horizon_vk::RenderPipeline,
 }
 
 impl PreparedModels {
@@ -282,10 +282,10 @@ impl PreparedModels {
     }
 
     pub fn create(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         reuse: &super::reuse::Reuse,
-        bindings: &wgpu::BindGroupLayout,
-        format: wgpu::TextureFormat,
+        bindings: &horizon_vk::BindGroupLayout,
+        format: horizon_vk::TextureFormat,
         generation: u64,
         vertices: &[PreparedModelVertex],
         ranges: Vec<Option<(u32, u32)>>,
@@ -319,36 +319,36 @@ impl PreparedModels {
             .into());
         }
         let checks = super::GpuChecks::push(device);
-        let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let vertex_buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Prepared model geometry"),
             size: vertex_bytes,
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
             mapped_at_creation: true,
         });
-        let index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let index_buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Prepared model geometry"),
             size: index_bytes,
-            usage: wgpu::BufferUsages::INDEX,
+            usage: horizon_vk::BufferUsages::INDEX,
             mapped_at_creation: true,
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Prepared model instance"),
-            source: wgpu::ShaderSource::Wgsl(shader().into()),
+            source: horizon_vk::ShaderSource::Wgsl(shader().into()),
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("Prepared model instance"),
             bind_group_layouts: &[Some(bindings)],
             immediate_size: 0,
         });
         let buffers = [
-            Some(wgpu::VertexBufferLayout {
+            Some(horizon_vk::VertexBufferLayout {
                 array_stride: std::mem::size_of::<PreparedModelVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: horizon_vk::VertexStepMode::Vertex,
                 attributes: &VERTEX_ATTRIBUTES,
             }),
-            Some(wgpu::VertexBufferLayout {
+            Some(horizon_vk::VertexBufferLayout {
                 array_stride: std::mem::size_of::<PreparedModelInstance>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
+                step_mode: horizon_vk::VertexStepMode::Instance,
                 attributes: &INSTANCE_ATTRIBUTES,
             }),
         ];
@@ -359,7 +359,7 @@ impl PreparedModels {
                     label,
                     cull_mode: None,
                     depth_write,
-                    compare: wgpu::CompareFunction::GreaterEqual,
+                    compare: horizon_vk::CompareFunction::GreaterEqual,
                     bias,
                     blend,
                     clouds: false,
@@ -371,15 +371,15 @@ impl PreparedModels {
         };
         let pipeline = make(
             "Prepared model instance",
-            wgpu::BlendState::ALPHA_BLENDING,
+            horizon_vk::BlendState::ALPHA_BLENDING,
             true,
-            wgpu::DepthBiasState {
+            horizon_vk::DepthBiasState {
                 constant: 128,
                 slope_scale: 0.0,
                 clamp: 0.0,
             },
             "fs_entity",
-            wgpu::ColorWrites::ALL,
+            horizon_vk::ColorWrites::ALL,
         );
         // Bias 0, the same as the CPU entity mark (`hdr_mark_pipeline`). The colour
         // pass writes depth at bias 128, so this mark fails the depth test and the
@@ -387,15 +387,15 @@ impl PreparedModels {
         // in scRGB than the CPU route.
         let hdr_pipeline = make(
             "Prepared model HDR mark",
-            wgpu::BlendState::REPLACE,
+            horizon_vk::BlendState::REPLACE,
             false,
-            wgpu::DepthBiasState {
+            horizon_vk::DepthBiasState {
                 constant: 0,
                 slope_scale: 0.0,
                 clamp: 0.0,
             },
             "fs_hdr_mark",
-            wgpu::ColorWrites::ALPHA,
+            horizon_vk::ColorWrites::ALPHA,
         );
         let scope_error = checks.pop().map(|error| error.to_string());
         copy_after_scope(scope_error.clone(), || {
@@ -417,9 +417,9 @@ impl PreparedModels {
     /// Draw `run.count` copies starting at `run.first`. `hdr` is the alpha mark, not a second mesh.
     pub fn draw_run<'a>(
         &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
+        pass: &mut horizon_vk::RenderPass<'a>,
         hdr: bool,
-        instance: &'a wgpu::Buffer,
+        instance: &'a horizon_vk::Buffer,
         range: (u32, u32),
         run: InstanceRun,
     ) {
@@ -433,7 +433,7 @@ impl PreparedModels {
         });
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, instance.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
         pass.draw_indexed(
             range.0..range.0 + range.1,
             0,
@@ -444,9 +444,9 @@ impl PreparedModels {
     /// Draw one copy from `instance` at `instance_index`. `hdr` is the alpha mark, not a second mesh.
     pub fn draw_at<'a>(
         &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
+        pass: &mut horizon_vk::RenderPass<'a>,
         hdr: bool,
-        instance: &'a wgpu::Buffer,
+        instance: &'a horizon_vk::Buffer,
         range: (u32, u32),
         instance_index: u32,
     ) {
@@ -465,9 +465,9 @@ impl PreparedModels {
     /// Draw the first copy. `hdr` selects the alpha mark; it is a second pass, not a different mesh.
     pub fn draw<'a>(
         &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
+        pass: &mut horizon_vk::RenderPass<'a>,
         hdr: bool,
-        instance: &'a wgpu::Buffer,
+        instance: &'a horizon_vk::Buffer,
         range: (u32, u32),
     ) {
         self.draw_at(pass, hdr, instance, range, 0);
@@ -555,7 +555,7 @@ pub fn instance_slot_capacity(count: u64, stride: u64, limit: u64) -> Result<u64
 }
 
 /// Prepared copies are drawn into the entity pass, whose target is the frame format.
-pub fn prepared_attachment(frame: wgpu::TextureFormat) -> wgpu::TextureFormat {
+pub fn prepared_attachment(frame: horizon_vk::TextureFormat) -> horizon_vk::TextureFormat {
     frame
 }
 
@@ -571,7 +571,7 @@ fn copy_after_scope(scope_error: Option<String>, copy: impl FnOnce() -> Result<(
     copy()
 }
 
-fn map_bytes(buffer: &wgpu::Buffer, contents: &[u8]) -> Result<()> {
+fn map_bytes(buffer: &horizon_vk::Buffer, contents: &[u8]) -> Result<()> {
     let mut view = buffer
         .get_mapped_range_mut(..)
         .map_err(|error| error.to_string())?;
@@ -656,15 +656,18 @@ mod tests {
 
     #[test]
     fn prepared_attachment_is_the_frame_not_the_swapchain() {
-        let frame = wgpu::TextureFormat::Rgba8UnormSrgb.remove_srgb_suffix();
-        assert_eq!(prepared_attachment(frame), wgpu::TextureFormat::Rgba8Unorm);
+        let frame = horizon_vk::TextureFormat::Rgba8UnormSrgb.remove_srgb_suffix();
+        assert_eq!(
+            prepared_attachment(frame),
+            horizon_vk::TextureFormat::Rgba8Unorm
+        );
         assert_ne!(
             prepared_attachment(frame),
-            wgpu::TextureFormat::Rgba8UnormSrgb
+            horizon_vk::TextureFormat::Rgba8UnormSrgb
         );
         assert_eq!(
-            prepared_attachment(wgpu::TextureFormat::Rgba16Unorm),
-            wgpu::TextureFormat::Rgba16Unorm
+            prepared_attachment(horizon_vk::TextureFormat::Rgba16Unorm),
+            horizon_vk::TextureFormat::Rgba16Unorm
         );
     }
 
@@ -753,29 +756,32 @@ mod tests {
     #[ignore = "needs software Vulkan"]
     fn oversized_prepared_upload_returns_an_error() {
         let _gpu = crate::gfx::test_gpu::lock();
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::VULKAN;
-        let instance = wgpu::Instance::new(descriptor);
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            force_fallback_adapter: true,
-            ..Default::default()
-        }))
+        let mut descriptor = horizon_vk::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = horizon_vk::Backends::VULKAN;
+        let instance = horizon_vk::Instance::new(descriptor);
+        let adapter = pollster::block_on(instance.request_adapter(
+            &horizon_vk::RequestAdapterOptions {
+                force_fallback_adapter: true,
+                ..Default::default()
+            },
+        ))
         .expect("software Vulkan adapter");
         assert_eq!(
             adapter.get_info().device_type,
-            wgpu::DeviceType::Cpu,
+            horizon_vk::DeviceType::Cpu,
             "no software Vulkan adapter"
         );
-        let limits = wgpu::Limits {
+        let limits = horizon_vk::Limits {
             max_buffer_size: 16_384,
-            ..wgpu::Limits::default()
+            ..horizon_vk::Limits::default()
         };
-        let (device, _) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits: limits,
-            ..Default::default()
-        }))
-        .expect("software Vulkan device");
-        let bindings = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let (device, _) =
+            pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+                required_limits: limits,
+                ..Default::default()
+            }))
+            .expect("software Vulkan device");
+        let bindings = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: None,
             entries: &super::super::entity_binding_entries(),
         });
@@ -784,7 +790,7 @@ mod tests {
             &device,
             &super::super::reuse::Reuse::default(),
             &bindings,
-            wgpu::TextureFormat::Rgba8Unorm,
+            horizon_vk::TextureFormat::Rgba8Unorm,
             1,
             &vertices,
             vec![Some((0, 6))],

@@ -165,12 +165,12 @@ fn frame_message(
     }
 }
 
-fn backend(backend: wgpu::Backend) -> GpuBackend {
+fn backend(backend: horizon_vk::Backend) -> GpuBackend {
     match backend {
-        wgpu::Backend::Vulkan => GpuBackend::Vulkan,
-        wgpu::Backend::Metal => GpuBackend::Metal,
-        wgpu::Backend::Dx12 => GpuBackend::Dx12,
-        wgpu::Backend::Gl => GpuBackend::Gl,
+        horizon_vk::Backend::Vulkan => GpuBackend::Vulkan,
+        horizon_vk::Backend::Metal => GpuBackend::Metal,
+        horizon_vk::Backend::Dx12 => GpuBackend::Dx12,
+        horizon_vk::Backend::Gl => GpuBackend::Gl,
         _ => GpuBackend::Other,
     }
 }
@@ -200,7 +200,7 @@ fn counter(strings: &mut Interner, pass: &str, c: &PassCounters) -> GpuCounter {
     }
 }
 
-fn device(adapter: &wgpu::AdapterInfo, readings: &Readings) -> GpuDevice {
+fn device(adapter: &horizon_vk::AdapterInfo, readings: &Readings) -> GpuDevice {
     let driver = format!("{} {}", adapter.driver, adapter.driver_info);
     GpuDevice {
         adapter: adapter.name.clone(),
@@ -224,7 +224,7 @@ fn device(adapter: &wgpu::AdapterInfo, readings: &Readings) -> GpuDevice {
 }
 
 fn section(
-    adapter: &wgpu::AdapterInfo,
+    adapter: &horizon_vk::AdapterInfo,
     side: Side,
     source: GpuSource,
     readings: &Readings,
@@ -299,16 +299,16 @@ mod tests {
     use super::*;
     use crate::gfx::pack_timing::DetailSupport;
 
-    fn adapter() -> wgpu::AdapterInfo {
-        wgpu::AdapterInfo {
+    fn adapter() -> horizon_vk::AdapterInfo {
+        horizon_vk::AdapterInfo {
             name: "Test GPU".into(),
             vendor: 0x10de,
             device: 1,
-            device_type: wgpu::DeviceType::DiscreteGpu,
+            device_type: horizon_vk::DeviceType::DiscreteGpu,
             device_pci_bus_id: String::new(),
             driver: "NVIDIA".into(),
             driver_info: "570.1".into(),
-            backend: wgpu::Backend::Vulkan,
+            backend: horizon_vk::Backend::Vulkan,
             subgroup_min_size: 0,
             subgroup_max_size: 0,
             transient_saves_memory: None,

@@ -62,9 +62,11 @@ impl Preprocessed {
 
 /// Runs the preprocessor on the stage file `path` of `pack` with `macros` defined.
 pub fn preprocess(pack: &Pack, path: &str, macros: &Macros) -> Preprocessed {
+    let mut macros = macros.clone();
+    macros.define_compiler_stage(path);
     let mut run = Run {
         pack,
-        macros: macros.clone(),
+        macros,
         conditionals: Conditionals::default(),
         out: Preprocessed::default(),
         code: Vec::new(),

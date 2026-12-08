@@ -937,14 +937,18 @@ pub fn ray_tracing_missing() -> Option<String> {
 pub const INTEGRATED_LOD_DISTANCE: u32 = 128;
 /// Whether `INTEGRATED_LOD_DISTANCE` applies to this adapter. Apple's GPUs
 /// are integrated too, with memory and bandwidth enough for every distance.
-pub fn lod_capped(info: &wgpu::AdapterInfo) -> bool {
-    info.device_type == wgpu::DeviceType::IntegratedGpu && !info.name.starts_with("Apple")
+pub fn lod_capped(info: &horizon_vk::AdapterInfo) -> bool {
+    info.device_type == horizon_vk::DeviceType::IntegratedGpu && !info.name.starts_with("Apple")
 }
 /// `INTEGRATED_LOD_DISTANCE` at Mobile far detail, whose far terrain costs a fraction of Full's
 /// (on a Snapdragon 8 Gen 2 at LOD distance 128: 3 ms of GPU a frame against 14).
 pub const INTEGRATED_MOBILE_LOD_DISTANCE: u32 = 256;
 /// A LOD distance as far terrain uses it on this adapter, at `far_detail`.
-pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo, far_detail: FarDetail) -> u32 {
+pub fn lod_distance_capped(
+    distance: u32,
+    info: &horizon_vk::AdapterInfo,
+    far_detail: FarDetail,
+) -> u32 {
     let distance = distance.min(crate::lod::MAX_CHUNKS);
     if !lod_capped(info) {
         distance
@@ -956,7 +960,7 @@ pub fn lod_distance_capped(distance: u32, info: &wgpu::AdapterInfo, far_detail: 
 }
 impl Graphics {
     /// `lod_distance` as far terrain uses it on this adapter.
-    pub fn lod_distance_on(&self, info: &wgpu::AdapterInfo) -> u32 {
+    pub fn lod_distance_on(&self, info: &horizon_vk::AdapterInfo) -> u32 {
         lod_distance_capped(self.lod_distance, info, self.far_detail)
     }
     /// Whether the selected packs leave vanilla's block models in place.
@@ -2288,7 +2292,7 @@ mod tests {
 
     #[test]
     fn integrated_gpus_other_than_apple_cap_the_lod_distance() {
-        let adapter = |name: &str, device_type| wgpu::AdapterInfo {
+        let adapter = |name: &str, device_type| horizon_vk::AdapterInfo {
             name: name.into(),
             vendor: 0,
             device: 0,
@@ -2296,7 +2300,7 @@ mod tests {
             device_pci_bus_id: String::new(),
             driver: String::new(),
             driver_info: String::new(),
-            backend: wgpu::Backend::Vulkan,
+            backend: horizon_vk::Backend::Vulkan,
             subgroup_min_size: 0,
             subgroup_max_size: 0,
             transient_saves_memory: None,
@@ -2304,10 +2308,13 @@ mod tests {
         };
         let hd620 = adapter(
             "Intel(R) HD Graphics 620 (KBL GT2)",
-            wgpu::DeviceType::IntegratedGpu,
+            horizon_vk::DeviceType::IntegratedGpu,
         );
-        let m4 = adapter("Apple M4 Pro", wgpu::DeviceType::IntegratedGpu);
-        let discrete = adapter("NVIDIA GeForce RTX 4070", wgpu::DeviceType::DiscreteGpu);
+        let m4 = adapter("Apple M4 Pro", horizon_vk::DeviceType::IntegratedGpu);
+        let discrete = adapter(
+            "NVIDIA GeForce RTX 4070",
+            horizon_vk::DeviceType::DiscreteGpu,
+        );
         for (distance, capped) in [(0, 0), (64, 64), (128, 128), (256, 128), (1024, 128)] {
             let g = Graphics {
                 lod_distance: distance,

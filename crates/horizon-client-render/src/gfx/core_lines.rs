@@ -32,25 +32,25 @@ const BLOCK_OFFSETS: [u64; 4] = [0, 256, 512, 768];
 const BLOCK_SIZES: [u64; 4] = [48, 64, 160, 48];
 
 pub(super) struct CoreLines {
-    lines: wgpu::RenderPipeline,
-    secondary: wgpu::RenderPipeline,
-    group: wgpu::BindGroup,
-    uniform: wgpu::Buffer,
+    lines: horizon_vk::RenderPipeline,
+    secondary: horizon_vk::RenderPipeline,
+    group: horizon_vk::BindGroup,
+    uniform: horizon_vk::Buffer,
 }
 
 impl CoreLines {
     pub(super) fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        format: horizon_vk::TextureFormat,
         program: &CoreProgram,
     ) -> Option<Self> {
         // A pack's shader is untrusted: the backend failing to compile it is an internal error.
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
         let module = |label, module: &naga::Module| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module.clone())),
+                source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module.clone())),
             })
         };
         let vertex = module("Resource pack lines (vertex)", &program.vertex);
@@ -58,79 +58,80 @@ impl CoreLines {
         // Vanilla's LINES pipeline has no samplers: a pack that reads one is not used. The
         // blocks' sizes are checked here too, not at the draw: a pack's own larger block fails
         // in this scope.
-        let entries: Vec<wgpu::BindGroupLayoutEntry> = (0..4)
-            .map(|binding| wgpu::BindGroupLayoutEntry {
+        let entries: Vec<horizon_vk::BindGroupLayoutEntry> = (0..4)
+            .map(|binding| horizon_vk::BindGroupLayoutEntry {
                 binding,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(BLOCK_SIZES[binding as usize]),
+                    min_binding_size: horizon_vk::BufferSize::new(BLOCK_SIZES[binding as usize]),
                 },
                 count: None,
             })
             .collect();
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Resource pack lines"),
             entries: &entries,
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Resource pack lines uniforms"),
             size: 1024,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let resources: Vec<wgpu::BindGroupEntry> = (0..4)
-            .map(|i| wgpu::BindGroupEntry {
+        let resources: Vec<horizon_vk::BindGroupEntry> = (0..4)
+            .map(|i| horizon_vk::BindGroupEntry {
                 binding: i as u32,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                     buffer: &uniform,
                     offset: BLOCK_OFFSETS[i],
-                    size: wgpu::BufferSize::new(BLOCK_SIZES[i]),
+                    size: horizon_vk::BufferSize::new(BLOCK_SIZES[i]),
                 }),
             })
             .collect();
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Resource pack lines"),
             layout: &layout,
             entries: &resources,
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Resource pack lines"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Resource pack lines"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
         // The built-in outline's state: a strip per edge, reversed-Z depth test, translucent.
         let pipeline = |label, depth_write| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &vertex,
                     entry_point: Some("main"),
                     compilation_options: Default::default(),
                     buffers: &[Some(super::pack_lines::layout())],
                 },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                primitive: horizon_vk::PrimitiveState {
+                    topology: horizon_vk::PrimitiveTopology::TriangleStrip,
                     ..Default::default()
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: Some(horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &fragment,
                     entry_point: Some("main"),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
+                        blend: Some(horizon_vk::BlendState::ALPHA_BLENDING),
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
@@ -152,7 +153,7 @@ impl CoreLines {
         })
     }
 
-    pub(super) fn uniform(&self) -> &wgpu::Buffer {
+    pub(super) fn uniform(&self) -> &horizon_vk::Buffer {
         &self.uniform
     }
 
@@ -160,7 +161,7 @@ impl CoreLines {
     /// the secondary stroke without depth writes. The caller sets its own group 0 again after.
     pub(super) fn draw(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         secondary: bool,
         edges: std::ops::Range<u32>,
     ) {
@@ -285,7 +286,7 @@ mod tests {
         }
     }
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
@@ -293,33 +294,37 @@ mod tests {
 
     /// One edge across the middle of a 64 by 64 target, 4 pixels wide, blue (ARGB `ff0000ff`),
     /// at `GameTime` 0.25, drawn with `program`: the RGBA rows read back.
-    fn draw_edge(device: &wgpu::Device, queue: &wgpu::Queue, program: &CoreProgram) -> Vec<u8> {
+    fn draw_edge(
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        program: &CoreProgram,
+    ) -> Vec<u8> {
         const SIZE: u32 = 64;
-        let lines = CoreLines::new(device, wgpu::TextureFormat::Rgba8Unorm, program)
+        let lines = CoreLines::new(device, horizon_vk::TextureFormat::Rgba8Unorm, program)
             .expect("the pack's pipelines");
         let target = |format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: SIZE,
                     height: SIZE,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT | usage,
                 view_formats: &[],
             })
         };
         let color = target(
-            wgpu::TextureFormat::Rgba8Unorm,
-            wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureFormat::Rgba8Unorm,
+            horizon_vk::TextureUsages::COPY_SRC,
         );
         let depth = target(
-            wgpu::TextureFormat::Depth32Float,
-            wgpu::TextureUsages::empty(),
+            horizon_vk::TextureFormat::Depth32Float,
+            horizon_vk::TextureUsages::empty(),
         );
         let view = super::super::View {
             view: Mat4::IDENTITY,
@@ -343,40 +348,40 @@ mod tests {
         queue.write_buffer(lines.uniform(), 0, &data);
         let mut edge = [-1.0, 0.0, -2.0, 1.0, 0.0, -2.0, 0.0, 4.0f32];
         edge[6] = f32::from_bits(0xff00_00ff);
-        let edges = wgpu::util::DeviceExt::create_buffer_init(
+        let edges = horizon_vk::util::DeviceExt::create_buffer_init(
             device,
-            &wgpu::util::BufferInitDescriptor {
+            &horizon_vk::util::BufferInitDescriptor {
                 label: None,
                 contents: bytemuck::cast_slice(&edge),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: horizon_vk::BufferUsages::VERTEX,
             },
         );
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
+        let read = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(SIZE * SIZE * 4),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let color_view = color.create_view(&Default::default());
             let depth_view = depth.create_view(&Default::default());
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &color_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                     view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Store,
+                    depth_ops: Some(horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(0.0),
+                        store: horizon_vk::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -387,9 +392,9 @@ mod tests {
         }
         encoder.copy_texture_to_buffer(
             color.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(SIZE * 4),
                     rows_per_image: Some(SIZE),
@@ -399,8 +404,10 @@ mod tests {
         );
         queue.submit([encoder.finish()]);
         read.slice(..)
-            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         read.slice(..).get_mapped_range().unwrap().to_vec()
     }
 
@@ -445,7 +452,7 @@ mod tests {
         };
         let program = crate::core_shader::translate_core(LINES_VSH, RGB_FSH, &[], &bigger, &GLUE)
             .expect("the shaders translate");
-        assert!(CoreLines::new(&device, wgpu::TextureFormat::Rgba8Unorm, &program).is_none());
+        assert!(CoreLines::new(&device, horizon_vk::TextureFormat::Rgba8Unorm, &program).is_none());
     }
 
     /// Vanilla's own `rendertype_lines.vsh` (from the prepared resources) under a pack's
@@ -484,6 +491,6 @@ mod tests {
             return;
         };
         assert_pack_coloured(&draw_edge(&device, &queue, &program));
-        assert!(CoreLines::new(&device, wgpu::TextureFormat::Rgba8Unorm, &vanilla).is_some());
+        assert!(CoreLines::new(&device, horizon_vk::TextureFormat::Rgba8Unorm, &vanilla).is_some());
     }
 }

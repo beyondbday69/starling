@@ -3,7 +3,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::{GuiScale, HudBatch};
-use wgpu::{TextureFormat as T, util::DeviceExt};
+use horizon_vk::{TextureFormat as T, util::DeviceExt};
 
 #[test]
 fn translucent_draws_sample_the_color_written_by_deferred() {
@@ -19,15 +19,15 @@ fn translucent_draws_sample_the_color_written_by_deferred() {
     ];
     let vertices = gpu
         .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        .create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Original translucent quad"),
             contents: bytemuck::cast_slice(&positions),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
-    const ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0=>Float32x3];
-    let layouts = [Some(wgpu::VertexBufferLayout {
+    const ATTRS: [horizon_vk::VertexAttribute; 1] = horizon_vk::vertex_attr_array![0=>Float32x3];
+    let layouts = [Some(horizon_vk::VertexBufferLayout {
         array_stride: 12,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &ATTRS,
     })];
     // Odd and even numbers of deferred passes leave the current scene on different sides.

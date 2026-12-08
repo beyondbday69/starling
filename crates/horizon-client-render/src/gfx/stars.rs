@@ -4,7 +4,7 @@
 //! and uploaded every frame.
 use glam::{Mat4, Vec3};
 use horizon_core::random::RandomSource;
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 /// `SkyRenderer.buildStars` with its fixed seed: up to 1500 quads on a
 /// sphere of radius 100, each turned to face the centre and spun about its
@@ -54,60 +54,60 @@ struct Uniform {
 /// The stars' pipeline descriptor, handed to `make`.
 fn with_descriptor<R>(
     (layout, shader, format, linear): (
-        &wgpu::PipelineLayout,
-        &wgpu::ShaderModule,
-        wgpu::TextureFormat,
+        &horizon_vk::PipelineLayout,
+        &horizon_vk::ShaderModule,
+        horizon_vk::TextureFormat,
         bool,
     ),
-    (label, vertex, depth_compare): (&str, &str, wgpu::CompareFunction),
-    make: impl FnOnce(&wgpu::RenderPipelineDescriptor<'_>) -> R,
+    (label, vertex, depth_compare): (&str, &str, horizon_vk::CompareFunction),
+    make: impl FnOnce(&horizon_vk::RenderPipelineDescriptor<'_>) -> R,
 ) -> R {
-    let attributes = wgpu::vertex_attr_array![0 => Float32x3];
-    make(&wgpu::RenderPipelineDescriptor {
+    let attributes = horizon_vk::vertex_attr_array![0 => Float32x3];
+    make(&horizon_vk::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: shader,
             entry_point: Some(vertex),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
+            buffers: &[Some(horizon_vk::VertexBufferLayout {
                 array_stride: 12,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: horizon_vk::VertexStepMode::Vertex,
                 attributes: &attributes,
             })],
         },
-        primitive: wgpu::PrimitiveState {
+        primitive: horizon_vk::PrimitiveState {
             cull_mode: None,
             ..Default::default()
         },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
+        depth_stencil: Some(horizon_vk::DepthStencilState {
+            format: horizon_vk::TextureFormat::Depth32Float,
             depth_write_enabled: Some(false),
             depth_compare: Some(depth_compare),
             stencil: Default::default(),
             bias: Default::default(),
         }),
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: shader,
             entry_point: Some("fs_stars"),
-            compilation_options: wgpu::PipelineCompilationOptions {
+            compilation_options: horizon_vk::PipelineCompilationOptions {
                 constants: &super::linear_blend::frame_constants(format, linear),
                 ..Default::default()
             },
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[Some(horizon_vk::ColorTargetState {
                 format,
                 // RenderPipelines.STARS: the celestial blend (src alpha, one), with the
                 // colour premultiplied in fs_stars, so its alpha can carry HDR's mark.
-                blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::One,
-                        dst_factor: wgpu::BlendFactor::One,
-                        operation: wgpu::BlendOperation::Add,
+                blend: Some(horizon_vk::BlendState {
+                    color: horizon_vk::BlendComponent {
+                        src_factor: horizon_vk::BlendFactor::One,
+                        dst_factor: horizon_vk::BlendFactor::One,
+                        operation: horizon_vk::BlendOperation::Add,
                     },
-                    alpha: wgpu::BlendComponent::REPLACE,
+                    alpha: horizon_vk::BlendComponent::REPLACE,
                 }),
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
@@ -116,12 +116,12 @@ fn with_descriptor<R>(
 }
 
 pub(super) struct Stars {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::PipelineLayout,
-    shader: wgpu::ShaderModule,
-    group: wgpu::BindGroup,
-    uniform: wgpu::Buffer,
-    vertices: wgpu::Buffer,
+    pipeline: horizon_vk::RenderPipeline,
+    layout: horizon_vk::PipelineLayout,
+    shader: horizon_vk::ShaderModule,
+    group: horizon_vk::BindGroup,
+    uniform: horizon_vk::Buffer,
+    vertices: horizon_vk::Buffer,
     count: u32,
     /// Whether the frame holds linear light.
     linear: bool,
@@ -130,56 +130,57 @@ pub(super) struct Stars {
 impl Stars {
     /// The stars onto a frame of `format`, holding linear light when `linear`.
     pub(super) fn new(
-        device: &wgpu::Device,
-        (format, linear): (wgpu::TextureFormat, bool),
+        device: &horizon_vk::Device,
+        (format, linear): (horizon_vk::TextureFormat, bool),
     ) -> Self {
         let triangles = star_triangles();
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let vertices = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Stars vertex buffer"),
             contents: bytemuck::cast_slice(&triangles),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Stars rotation and brightness"),
             size: std::mem::size_of::<Uniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Stars bindings"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[horizon_vk::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
                 count: None,
             }],
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Stars resources"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
                 resource: uniform.as_entire_binding(),
             }],
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Stars shader"),
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 (include_str!("../hdr_light.wgsl").to_owned() + include_str!("stars.wgsl")).into(),
             ),
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Stars layout"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Stars layout"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
         let pipeline = with_descriptor(
             (&pipeline_layout, &shader, format, linear),
-            ("Stars", "vs_stars", wgpu::CompareFunction::Always),
+            ("Stars", "vs_stars", horizon_vk::CompareFunction::Always),
             |descriptor| device.create_render_pipeline(descriptor),
         );
         Self {
@@ -199,7 +200,7 @@ impl Stars {
     pub(super) fn prepare(
         &self,
         uploads: &mut super::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         clip_from_sky: Mat4,
         brightness: f32,
         globals: &super::Globals,
@@ -220,28 +221,28 @@ impl Stars {
     pub(super) fn late_pipeline(
         &self,
         kept: &super::reuse::On<'_>,
-        format: wgpu::TextureFormat,
-    ) -> Option<wgpu::RenderPipeline> {
+        format: horizon_vk::TextureFormat,
+    ) -> Option<horizon_vk::RenderPipeline> {
         with_descriptor(
             (&self.layout, &self.shader, format, self.linear),
             (
                 "Late stars",
                 "vs_stars_late",
-                wgpu::CompareFunction::GreaterEqual,
+                horizon_vk::CompareFunction::GreaterEqual,
             ),
             |descriptor| kept.try_create_render_pipeline(descriptor),
         )
     }
 
     #[horizon_mod_api_macros::replaceable]
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(super) fn draw(&self, pass: &mut horizon_vk::RenderPass<'_>) {
         self.draw_through(pass, &self.pipeline);
     }
 
     pub(super) fn draw_through(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        pipeline: &wgpu::RenderPipeline,
+        pass: &mut horizon_vk::RenderPass<'_>,
+        pipeline: &horizon_vk::RenderPipeline,
     ) {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.group, &[]);

@@ -172,19 +172,19 @@ pub struct WorldViewDrawn<'a> {
     /// How deep it is seen in views: 1 for a view with no parent, its parent's and 1 for one
     /// with ([`MAX_WORLD_VIEW_DEPTH`]). (`depth` is its depth texture.)
     pub nesting_depth: u32,
-    pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
-    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub device: &'a horizon_vk::Device,
+    pub queue: &'a horizon_vk::Queue,
+    pub encoder: &'a mut horizon_vk::CommandEncoder,
     /// The view's picture (the world's light in `color_format`, as [`crate::render_slots::WorldDrawn::color`] holds
     /// it, before the tone curve and without the hand or the HUD), and a view of it. The target
     /// is the view's while it is asked for each frame and is drawn over the next frame: copy it
     /// (it can be copied and sampled) to keep a still.
-    pub color: &'a wgpu::Texture,
-    pub color_view: &'a wgpu::TextureView,
-    pub color_format: wgpu::TextureFormat,
+    pub color: &'a horizon_vk::Texture,
+    pub color_view: &'a horizon_vk::TextureView,
+    pub color_format: horizon_vk::TextureFormat,
     pub size: [u32; 2],
     /// Its depth (Depth32Float, reversed: 0 is the sky), sampleable.
-    pub depth: &'a wgpu::TextureView,
+    pub depth: &'a horizon_vk::TextureView,
     /// World relative to [`WorldViewDrawn::camera`] to clip space, as the picture and `depth`
     /// were drawn: its near plane is the view's clip plane when it has one, and its x is
     /// flipped when the view is mirrored.

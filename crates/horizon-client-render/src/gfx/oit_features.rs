@@ -7,7 +7,7 @@
 use super::oit::{Stage, stage_targets};
 
 /// One pipeline per stage.
-type Set = [wgpu::RenderPipeline; 3];
+type Set = [horizon_vk::RenderPipeline; 3];
 
 pub struct Features {
     /// `OIT_ENTITY`/`OIT_ITEM`: translucent items and particles.
@@ -36,11 +36,11 @@ struct Kind<'a> {
     /// The entry points' common prefix: `fs_oit_<name>_<stage>`.
     name: &'a str,
     vertex: &'a str,
-    cull: Option<wgpu::Face>,
-    bias: wgpu::DepthBiasState,
+    cull: Option<horizon_vk::Face>,
+    bias: horizon_vk::DepthBiasState,
 }
 
-const PLAIN: wgpu::DepthBiasState = wgpu::DepthBiasState {
+const PLAIN: horizon_vk::DepthBiasState = horizon_vk::DepthBiasState {
     constant: 0,
     slope_scale: 0.0,
     clamp: 0.0,
@@ -50,66 +50,66 @@ impl Features {
     /// `layouts`: `Oit`'s stage groups (at group 2); `entity`, `weather` and
     /// `border` the bind group layouts of the classic pipelines.
     pub fn new(
-        device: &wgpu::Device,
-        layouts: &[wgpu::BindGroupLayout; 4],
-        entity: &wgpu::BindGroupLayout,
-        weather: &wgpu::BindGroupLayout,
-        border: &wgpu::BindGroupLayout,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        layouts: &[horizon_vk::BindGroupLayout; 4],
+        entity: &horizon_vk::BindGroupLayout,
+        weather: &horizon_vk::BindGroupLayout,
+        border: &horizon_vk::BindGroupLayout,
+        format: horizon_vk::TextureFormat,
     ) -> Self {
-        let entity_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let entity_module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon improved transparency features"),
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 (super::entity_shader()
                     + include_str!("../oit.wgsl")
                     + include_str!("../oit_features.wgsl"))
                 .into(),
             ),
         });
-        let border_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let border_module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon improved transparency world border"),
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 (super::border_shader()
                     + include_str!("../oit.wgsl")
                     + include_str!("../oit_border.wgsl"))
                 .into(),
             ),
         });
-        let entity_attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
-        let weather_attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4,
+        let entity_attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
+        let weather_attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4,
             3=>Float32x4,4=>Uint32x4,5=>Unorm8x4,6=>Uint8x4,7=>Uint32];
-        let border_attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2];
-        let entity_buffers = [Some(wgpu::VertexBufferLayout {
+        let border_attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2];
+        let entity_buffers = [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<super::Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &entity_attributes,
         })];
-        let weather_buffers = [Some(wgpu::VertexBufferLayout {
+        let weather_buffers = [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<crate::weather::Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &weather_attributes,
         })];
-        let border_buffers = [Some(wgpu::VertexBufferLayout {
+        let border_buffers = [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<crate::border_render::BorderVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &border_attributes,
         })];
-        let lightning_attributes = wgpu::vertex_attr_array![7=>Float32x3];
+        let lightning_attributes = horizon_vk::vertex_attr_array![7=>Float32x3];
         let lightning_buffers = [
             entity_buffers[0].clone(),
-            Some(wgpu::VertexBufferLayout {
+            Some(horizon_vk::VertexBufferLayout {
                 array_stride: std::mem::size_of::<[f32; 3]>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
+                step_mode: horizon_vk::VertexStepMode::Instance,
                 attributes: &lightning_attributes,
             }),
         ];
-        let set = |module: &wgpu::ShaderModule,
-                   groups: [Option<&wgpu::BindGroupLayout>; 2],
-                   buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+        let set = |module: &horizon_vk::ShaderModule,
+                   groups: [Option<&horizon_vk::BindGroupLayout>; 2],
+                   buffers: &[Option<horizon_vk::VertexBufferLayout<'_>>],
                    kind: Kind<'_>| {
             [Stage::DepthBounds, Stage::Transmittance, Stage::Accumulate].map(|stage| {
                 let suffix = ["bounds", "transmittance", "accumulate"][stage as usize];
-                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                     label: Some("Improved transparency features"),
                     bind_group_layouts: &[groups[0], groups[1], Some(&layouts[stage as usize])],
                     ..Default::default()
@@ -123,31 +123,31 @@ impl Features {
                     "HDR_WRITE_LIGHT",
                     f64::from(u8::from(format == super::LINEAR_FRAME)),
                 )];
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                     label: Some(&format!("OIT {} {suffix}", kind.label)),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState {
+                    vertex: horizon_vk::VertexState {
                         module,
                         entry_point: Some(kind.vertex),
                         compilation_options: Default::default(),
                         buffers,
                     },
-                    primitive: wgpu::PrimitiveState {
+                    primitive: horizon_vk::PrimitiveState {
                         cull_mode: kind.cull,
                         ..Default::default()
                     },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: wgpu::TextureFormat::Depth32Float,
+                    depth_stencil: Some(horizon_vk::DepthStencilState {
+                        format: horizon_vk::TextureFormat::Depth32Float,
                         depth_write_enabled: Some(false),
-                        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                        depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                         stencil: Default::default(),
                         bias: kind.bias,
                     }),
                     multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(horizon_vk::FragmentState {
                         module,
                         entry_point: Some(&fragment),
-                        compilation_options: wgpu::PipelineCompilationOptions {
+                        compilation_options: horizon_vk::PipelineCompilationOptions {
                             constants: if kind.name == "border" {
                                 &[]
                             } else {
@@ -172,12 +172,12 @@ impl Features {
         };
         // The classic pipelines' biases: text and cracks (10, 1), shadows
         // (128 ulps and a slope, over the block tops they lie on).
-        let offset = wgpu::DepthBiasState {
+        let offset = horizon_vk::DepthBiasState {
             constant: 10,
             slope_scale: 1.0,
             clamp: 0.0,
         };
-        let shadow_bias = wgpu::DepthBiasState {
+        let shadow_bias = horizon_vk::DepthBiasState {
             constant: 128,
             slope_scale: 0.015,
             clamp: 0.0,
@@ -193,13 +193,18 @@ impl Features {
                 &entity_module,
                 entities,
                 &entity_buffers,
-                kind("text", "entity", Some(wgpu::Face::Back), offset),
+                kind("text", "entity", Some(horizon_vk::Face::Back), offset),
             ),
             crumbling: set(
                 &entity_module,
                 entities,
                 &entity_buffers,
-                kind("breaking cracks", "entity", Some(wgpu::Face::Back), offset),
+                kind(
+                    "breaking cracks",
+                    "entity",
+                    Some(horizon_vk::Face::Back),
+                    offset,
+                ),
             ),
             shadow: set(
                 &entity_module,
@@ -208,7 +213,7 @@ impl Features {
                 kind(
                     "entity shadows",
                     "shadow",
-                    Some(wgpu::Face::Back),
+                    Some(horizon_vk::Face::Back),
                     shadow_bias,
                 ),
             ),
@@ -237,7 +242,7 @@ impl Features {
                 kind(
                     "additive entities",
                     "lightning",
-                    Some(wgpu::Face::Back),
+                    Some(horizon_vk::Face::Back),
                     PLAIN,
                 ),
             ),
@@ -263,7 +268,7 @@ impl Features {
                     name: "border",
                     vertex: "vs_border",
                     cull: None,
-                    bias: wgpu::DepthBiasState {
+                    bias: horizon_vk::DepthBiasState {
                         constant: 3,
                         slope_scale: 3.0,
                         clamp: 0.0,

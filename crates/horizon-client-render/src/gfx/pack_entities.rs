@@ -14,15 +14,15 @@ use super::pack_draw::EntitySpan;
 /// `HzDraw`'s size (pack_draw.rs).
 const SLOT: u64 = 32;
 
-const ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+const ATTRIBUTES: [horizon_vk::VertexAttribute; 6] = horizon_vk::vertex_attr_array![
     0 => Float32x3, 1 => Float32x2, 2 => Uint32, 3 => Unorm8x4, 4 => Uint8x4, 5 => Snorm8x4
 ];
 
 /// The entity vertex: Horizon's own (`Vertex`).
-pub fn buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 1] {
-    [Some(wgpu::VertexBufferLayout {
+pub fn buffers() -> [Option<horizon_vk::VertexBufferLayout<'static>>; 1] {
+    [Some(horizon_vk::VertexBufferLayout {
         array_stride: std::mem::size_of::<Vertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &ATTRIBUTES,
     })]
 }
@@ -266,23 +266,23 @@ impl Casters {
 
 /// The vertices and per-draw uniforms of the runs a pack draws, rebuilt each frame.
 pub(super) struct PackEntities {
-    vertices: wgpu::Buffer,
+    vertices: horizon_vk::Buffer,
     /// Last frame's `vertices` (the two swap each frame), for `at_velocity`.
-    previous: wgpu::Buffer,
+    previous: horizon_vk::Buffer,
     /// For each of `vertices`, its index in `previous` (`NO_PREVIOUS`: none).
-    previous_index: wgpu::Buffer,
+    previous_index: horizon_vk::Buffer,
     /// This frame's entities (`Frame::entity_motion`) and last frame's.
     motion: Motion,
     previous_motion: Motion,
     index_scratch: Vec<u32>,
     /// Set 1: the vertices again, for the quads' corners; last frame's and the indices into them.
-    pub table: wgpu::BindGroupLayout,
-    pub table_group: wgpu::BindGroup,
-    slots: wgpu::Buffer,
-    pub group: wgpu::BindGroup,
+    pub table: horizon_vk::BindGroupLayout,
+    pub table_group: horizon_vk::BindGroup,
+    slots: horizon_vk::Buffer,
+    pub group: horizon_vk::BindGroup,
     stride: u64,
     /// Two triangles per quad, for `quads` quads.
-    pub indices: wgpu::Buffer,
+    pub indices: horizon_vk::Buffer,
     quads: u32,
     scratch: Vec<Vertex>,
     uniforms: Vec<u8>,
@@ -290,21 +290,21 @@ pub(super) struct PackEntities {
 }
 
 impl PackEntities {
-    pub fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+    pub fn new(device: &horizon_vk::Device, layout: &horizon_vk::BindGroupLayout) -> Self {
         let stride = SLOT.max(u64::from(
             device.limits().min_uniform_buffer_offset_alignment,
         ));
-        let entry = |binding| wgpu::BindGroupLayoutEntry {
+        let entry = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: true },
+            visibility: horizon_vk::ShaderStages::VERTEX,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Storage { read_only: true },
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let table = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let table = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Shader pack entity vertices"),
             entries: &[entry(0), entry(2), entry(3)],
         });
@@ -333,46 +333,46 @@ impl PackEntities {
         }
     }
 
-    fn vertex_buffer(device: &wgpu::Device, vertices: u64) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    fn vertex_buffer(device: &horizon_vk::Device, vertices: u64) -> horizon_vk::Buffer {
+        device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack entity vertices"),
             size: vertices * std::mem::size_of::<Vertex>() as u64,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::VERTEX
+                | horizon_vk::BufferUsages::STORAGE
+                | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
 
-    fn index_buffer(device: &wgpu::Device, vertices: u64) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    fn index_buffer(device: &horizon_vk::Device, vertices: u64) -> horizon_vk::Buffer {
+        device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack entity previous indices"),
             size: vertices * 4,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
 
     fn table_group(
-        device: &wgpu::Device,
-        table: &wgpu::BindGroupLayout,
-        vertices: &wgpu::Buffer,
-        previous: &wgpu::Buffer,
-        index: &wgpu::Buffer,
-    ) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device: &horizon_vk::Device,
+        table: &horizon_vk::BindGroupLayout,
+        vertices: &horizon_vk::Buffer,
+        previous: &horizon_vk::Buffer,
+        index: &horizon_vk::Buffer,
+    ) -> horizon_vk::BindGroup {
+        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Shader pack entity vertices"),
             layout: table,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: vertices.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
                     resource: previous.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 3,
                     resource: index.as_entire_binding(),
                 },
@@ -381,37 +381,37 @@ impl PackEntities {
     }
 
     fn slot_buffer(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
+        device: &horizon_vk::Device,
+        layout: &horizon_vk::BindGroupLayout,
         slots: u64,
         stride: u64,
-    ) -> (wgpu::Buffer, wgpu::BindGroup) {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+    ) -> (horizon_vk::Buffer, horizon_vk::BindGroup) {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack entity draws"),
             size: slots * stride,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Shader pack entity draws"),
             layout,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                     buffer: &buffer,
                     offset: 0,
-                    size: wgpu::BufferSize::new(SLOT),
+                    size: horizon_vk::BufferSize::new(SLOT),
                 }),
             }],
         });
         (buffer, group)
     }
 
-    pub fn skin_target(&self) -> &wgpu::Buffer {
+    pub fn skin_target(&self) -> &horizon_vk::Buffer {
         &self.vertices
     }
 
-    pub fn vertices(&self) -> wgpu::BufferSlice<'_> {
+    pub fn vertices(&self) -> horizon_vk::BufferSlice<'_> {
         self.vertices.slice(..)
     }
 
@@ -427,9 +427,9 @@ impl PackEntities {
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        layout: &wgpu::BindGroupLayout,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        layout: &horizon_vk::BindGroupLayout,
         entities: &[Vertex],
         spans: &[EntitySpan],
         drawn: [bool; PROGRAMS],
@@ -701,16 +701,16 @@ impl PackEntities {
 }
 
 /// Two triangles for each of `quads` quads, from vertex 0.
-pub(super) fn quad_indices(device: &wgpu::Device, quads: u32) -> wgpu::Buffer {
+pub(super) fn quad_indices(device: &horizon_vk::Device, quads: u32) -> horizon_vk::Buffer {
     let indices: Vec<u32> = (0..quads)
         .flat_map(|q| [0, 1, 2, 0, 2, 3].map(|i| q * 4 + i))
         .collect();
-    wgpu::util::DeviceExt::create_buffer_init(
+    horizon_vk::util::DeviceExt::create_buffer_init(
         device,
-        &wgpu::util::BufferInitDescriptor {
+        &horizon_vk::util::BufferInitDescriptor {
             label: Some("Shader pack entity indices"),
             contents: bytemuck::cast_slice(&indices),
-            usage: wgpu::BufferUsages::INDEX,
+            usage: horizon_vk::BufferUsages::INDEX,
         },
     )
 }

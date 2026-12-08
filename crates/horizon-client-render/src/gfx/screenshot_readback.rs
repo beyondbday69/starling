@@ -4,18 +4,18 @@ use super::{Result, ScreenshotRequest, hdr10_to_rgb16, padded_row, square_downsc
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 pub(super) struct Reader {
-    pub device: wgpu::Device,
-    pub config: wgpu::SurfaceConfiguration,
+    pub device: horizon_vk::Device,
+    pub config: horizon_vk::SurfaceConfiguration,
 }
 impl Reader {
     /// The pixels `copy_frame` read back into `buffer`, 4 bytes each, row after row.
-    fn read_frame(&self, buffer: &wgpu::Buffer) -> Result<Vec<[u8; 4]>> {
+    fn read_frame(&self, buffer: &horizon_vk::Buffer) -> Result<Vec<[u8; 4]>> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+        buffer.map_async(horizon_vk::MapMode::Read, .., move |r| {
             let _ = sender.send(r);
         });
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
+            .poll(horizon_vk::PollType::wait_indefinitely())
             .map_err(|e| e.to_string())?;
         receiver
             .recv()
@@ -39,12 +39,12 @@ impl Reader {
     pub(super) fn read_screenshot(
         &self,
         request: &ScreenshotRequest,
-        buffer: &wgpu::Buffer,
-        hdr_buffer: Option<&wgpu::Buffer>,
+        buffer: &horizon_vk::Buffer,
+        hdr_buffer: Option<&horizon_vk::Buffer>,
     ) -> Result<PendingScreenshot> {
         let bgra = matches!(
             self.config.format.remove_srgb_suffix(),
-            wgpu::TextureFormat::Bgra8Unorm
+            horizon_vk::TextureFormat::Bgra8Unorm
         );
         let mut pixels = Vec::with_capacity((self.config.width * self.config.height * 4) as usize);
         for px in self.read_frame(buffer)? {
@@ -92,8 +92,8 @@ impl Readbacks {
         &mut self,
         reader: Reader,
         request: ScreenshotRequest,
-        buffer: wgpu::Buffer,
-        hdr: Option<wgpu::Buffer>,
+        buffer: horizon_vk::Buffer,
+        hdr: Option<horizon_vk::Buffer>,
     ) -> Result<()> {
         let (sender, receiver) = mpsc::channel();
         let worker = std::thread::Builder::new()
@@ -170,18 +170,18 @@ mod tests {
                 bytes[y * row + x * 4..][..4].copy_from_slice(&[10 * x as u8, 20, 200, 0]);
             }
         }
-        let source = wgpu::util::DeviceExt::create_buffer_init(
+        let source = horizon_vk::util::DeviceExt::create_buffer_init(
             &device,
-            &wgpu::util::BufferInitDescriptor {
+            &horizon_vk::util::BufferInitDescriptor {
                 label: None,
                 contents: &bytes,
-                usage: wgpu::BufferUsages::COPY_SRC,
+                usage: horizon_vk::BufferUsages::COPY_SRC,
             },
         );
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -198,16 +198,16 @@ mod tests {
             .start(
                 Reader {
                     device,
-                    config: wgpu::SurfaceConfiguration {
-                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                        format: wgpu::TextureFormat::Bgra8Unorm,
+                    config: horizon_vk::SurfaceConfiguration {
+                        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT,
+                        format: horizon_vk::TextureFormat::Bgra8Unorm,
                         width: w,
                         height: h,
-                        present_mode: wgpu::PresentMode::Immediate,
+                        present_mode: horizon_vk::PresentMode::Immediate,
                         desired_maximum_frame_latency: 2,
-                        alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+                        alpha_mode: horizon_vk::CompositeAlphaMode::Opaque,
                         view_formats: vec![],
-                        color_space: wgpu::SurfaceColorSpace::default(),
+                        color_space: horizon_vk::SurfaceColorSpace::default(),
                     },
                 },
                 request,

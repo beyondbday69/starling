@@ -1,5 +1,5 @@
 [workspace]
-exclude = ["crates/horizon-telemetry-server", "launcher", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys", "third_party/winit", "third_party/android-activity", "tools/fixtures/paper-trace-mod"]
+exclude = ["crates/horizon-telemetry-server", "launcher", "crates/horizon-mod-registry", "third_party/naga", "third_party/libmimalloc-sys", "third_party/winit", "third_party/android-activity", "tools/fixtures/paper-trace-mod"]
 members = [
     "crates/starling-catalog",
     "crates/horizon-guest-stack",
@@ -21,6 +21,7 @@ members = [
     "crates/horizon-dualsense",
     "crates/horizon-narrator",
     "crates/horizon-threads",
+    "crates/horizon-vk",
     "crates/horizon-hdr",
     "crates/horizon-mod-abi",
     "crates/horizon-mod-loader",
@@ -100,24 +101,8 @@ type_complexity = "allow"
 needless_range_loop = "allow"
 large_enum_variant = "allow"
 
-# wgpu-hal 30.0.1 with gfx-rs/wgpu#10124: wgpu 30 creates a Vulkan descriptor
-# pool with no pool sizes while it creates the device, which Vulkan allows only
-# since 1.3.215, and Intel's Windows driver for 6th-10th gen iGPUs (HD 520/530,
-# UHD 620/630) crashes on it with an access violation (#746). It also fixes the
-# Metal backend's lookup of the CoreGraphics HDR colour space names, which handed
-# CoreGraphics a symbol's address as the string and crashed HDR output on macOS.
-# And gfx-rs/wgpu#10714: on Windows, Vulkan waits for the acquire fence only in
-# FIFO (VSync), where it was meant to pace frames; with VSync off it made every
-# frame wait for the GPU to finish the one before (#4604).
-# Drop this and the folder once a wgpu release has these fixes.
-#
-# winit 0.30.13 with an input hook on Android (`winit::platform::android::set_input_hook`): its
-# Android backend makes touches of a controller's sticks and a mouse's buttons and drops the
-# rest (hover, the wheel, the buttons' own events), and the app never sees the raw events.
-# Starling takes those there (crates/horizon-client/src/android_lib.rs). A few lines in the
-# backend, marked "Horizon's patch"; nothing changes on the other platforms.
 [patch.crates-io]
-wgpu-hal = { path = "third_party/wgpu-hal" }
+# winit 0.30.13 with an input hook on Android (`winit::platform::android::set_input_hook`): its
 winit = { path = "third_party/winit" }
 # android-activity 0.6.1 whose NativeActivity thread, the game's, has the wasm guest stack on 64-bit
 # Android (horizon-guest-stack): std's 2 MiB was too little for a wasm mod to run on it. One spawn,

@@ -4,7 +4,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::HudBatch;
-use wgpu::TextureFormat as T;
+use horizon_vk::TextureFormat as T;
 
 /// `program` writes its fragment's `gl_FragCoord.z` into colortex1 (32-bit floats) and red into
 /// colortex0; final shows colortex1's value as a 24-bit integer on the top half, and the top
@@ -55,7 +55,7 @@ fn picture(
     program: &str,
     world_depth: f32,
     celestial: &[crate::mesher::Vertex],
-) -> (Vec<[u8; 4]>, wgpu::TextureFormat) {
+) -> (Vec<[u8; 4]>, horizon_vk::TextureFormat) {
     let color = gpu.texture(T::Rgba8Unorm);
     let depth = gpu.texture(T::Depth32Float);
     // The world's depth is reverse-Z.
@@ -97,7 +97,7 @@ fn picture(
 /// 32-bit floats, else the half floats `target_format` falls back to (OpenGL without
 /// `EXT_color_buffer_float`). A render target's conversion to half floats may round to nearest
 /// or toward zero (both Vulkan and OpenGL allow either), so both half-float neighbours count.
-fn stored(depth: f64, format: wgpu::TextureFormat) -> Vec<f64> {
+fn stored(depth: f64, format: horizon_vk::TextureFormat) -> Vec<f64> {
     match format {
         T::Rgba32Float => vec![f64::from(depth as f32)],
         T::Rgba16Float => {

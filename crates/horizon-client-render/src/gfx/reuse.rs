@@ -65,11 +65,11 @@ impl<T: Clone> Kept<T> {
 #[derive(Default)]
 pub struct Reuse {
     generation: std::sync::atomic::AtomicU32,
-    shaders: Kept<wgpu::ShaderModule>,
-    bind_group_layouts: Kept<wgpu::BindGroupLayout>,
-    pipeline_layouts: Kept<wgpu::PipelineLayout>,
-    render: Kept<wgpu::RenderPipeline>,
-    tried: Kept<Option<wgpu::RenderPipeline>>,
+    shaders: Kept<horizon_vk::ShaderModule>,
+    bind_group_layouts: Kept<horizon_vk::BindGroupLayout>,
+    pipeline_layouts: Kept<horizon_vk::PipelineLayout>,
+    render: Kept<horizon_vk::RenderPipeline>,
+    tried: Kept<Option<horizon_vk::RenderPipeline>>,
 }
 
 impl Reuse {
@@ -101,7 +101,7 @@ impl Reuse {
         self.generation.load(std::sync::atomic::Ordering::Relaxed)
     }
     /// `device`'s `create_*` calls through this cache.
-    pub fn on<'a>(&'a self, device: &'a wgpu::Device) -> On<'a> {
+    pub fn on<'a>(&'a self, device: &'a horizon_vk::Device) -> On<'a> {
         On {
             reuse: self,
             device,
@@ -114,14 +114,14 @@ impl Reuse {
 /// [`Reuse`] when one with the same descriptor is kept.
 pub struct On<'a> {
     reuse: &'a Reuse,
-    device: &'a wgpu::Device,
+    device: &'a horizon_vk::Device,
     generation: u32,
 }
 impl On<'_> {
     pub fn create_shader_module(
         &self,
-        descriptor: wgpu::ShaderModuleDescriptor<'_>,
-    ) -> wgpu::ShaderModule {
+        descriptor: horizon_vk::ShaderModuleDescriptor<'_>,
+    ) -> horizon_vk::ShaderModule {
         let key = format!("{descriptor:?}");
         self.reuse.shaders.get(key, self.generation, || {
             self.device.create_shader_module(descriptor)
@@ -129,8 +129,8 @@ impl On<'_> {
     }
     pub fn create_bind_group_layout(
         &self,
-        descriptor: &wgpu::BindGroupLayoutDescriptor<'_>,
-    ) -> wgpu::BindGroupLayout {
+        descriptor: &horizon_vk::BindGroupLayoutDescriptor<'_>,
+    ) -> horizon_vk::BindGroupLayout {
         let key = format!("{descriptor:?}");
         self.reuse.bind_group_layouts.get(key, self.generation, || {
             self.device.create_bind_group_layout(descriptor)
@@ -138,8 +138,8 @@ impl On<'_> {
     }
     pub fn create_pipeline_layout(
         &self,
-        descriptor: &wgpu::PipelineLayoutDescriptor<'_>,
-    ) -> wgpu::PipelineLayout {
+        descriptor: &horizon_vk::PipelineLayoutDescriptor<'_>,
+    ) -> horizon_vk::PipelineLayout {
         let key = format!("{descriptor:?}");
         self.reuse.pipeline_layouts.get(key, self.generation, || {
             self.device.create_pipeline_layout(descriptor)
@@ -147,8 +147,8 @@ impl On<'_> {
     }
     pub fn create_render_pipeline(
         &self,
-        descriptor: &wgpu::RenderPipelineDescriptor<'_>,
-    ) -> wgpu::RenderPipeline {
+        descriptor: &horizon_vk::RenderPipelineDescriptor<'_>,
+    ) -> horizon_vk::RenderPipeline {
         let key = format!("{descriptor:?}");
         self.reuse.render.get(key, self.generation, || {
             self.device.create_render_pipeline(descriptor)
@@ -159,12 +159,16 @@ impl On<'_> {
     /// reports one, and a pipeline kept after it would be invalid.
     pub fn try_create_render_pipeline(
         &self,
-        descriptor: &wgpu::RenderPipelineDescriptor<'_>,
-    ) -> Option<wgpu::RenderPipeline> {
+        descriptor: &horizon_vk::RenderPipelineDescriptor<'_>,
+    ) -> Option<horizon_vk::RenderPipeline> {
         let key = format!("{descriptor:?}");
         self.reuse.tried.get(key, self.generation, || {
-            let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let internal = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
+            let validation = self
+                .device
+                .push_error_scope(horizon_vk::ErrorFilter::Validation);
+            let internal = self
+                .device
+                .push_error_scope(horizon_vk::ErrorFilter::Internal);
             let pipeline = self.device.create_render_pipeline(descriptor);
             let internal = pollster::block_on(internal.pop());
             match internal.or(pollster::block_on(validation.pop())) {
@@ -196,29 +200,29 @@ mod tests {
             eprintln!("no GPU device: skipped");
             return;
         };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 "@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4(0.0); }".into(),
             ),
         });
         let reuse = Reuse::default();
         reuse.begin();
         let kept = reuse.on(&device);
-        let descriptor = |entry| wgpu::RenderPipelineDescriptor {
+        let descriptor = |entry| horizon_vk::RenderPipelineDescriptor {
             label: None,
             layout: None,
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+            depth_stencil: Some(horizon_vk::DepthStencilState {
+                format: horizon_vk::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
+                depth_compare: Some(horizon_vk::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),

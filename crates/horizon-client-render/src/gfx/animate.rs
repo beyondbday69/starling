@@ -17,7 +17,7 @@
 use super::upload::Uploads;
 use crate::mipmap::Settings;
 use crate::sprites::{FrameBlend, SpriteAnimation};
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 /// Bytes of `animate.wgsl`'s `Job`.
 const JOB_BYTES: usize = 20;
@@ -43,7 +43,7 @@ struct Group {
     /// Where its jobs start in `SpriteAnimator::jobs`, in bytes.
     offset: u64,
     /// One bind group per mip level of the array (none on the CPU).
-    levels: Vec<wgpu::BindGroup>,
+    levels: Vec<horizon_vk::BindGroup>,
     /// This tick's jobs.
     jobs: Vec<u8>,
     /// Its sprite array and its frames, for the CPU.
@@ -54,13 +54,13 @@ struct Group {
 /// Where the jobs run.
 enum Writer {
     Gpu {
-        jobs: wgpu::Buffer,
-        pipeline: wgpu::ComputePipeline,
+        jobs: horizon_vk::Buffer,
+        pipeline: horizon_vk::ComputePipeline,
     },
     /// Every frames buffer's words, and the sprite arrays to copy into.
     Cpu {
         frames: Vec<Vec<u8>>,
-        textures: Vec<wgpu::Texture>,
+        textures: Vec<horizon_vk::Texture>,
     },
 }
 
@@ -157,11 +157,11 @@ impl SpriteAnimator {
     /// wide; `animations` hold their frames at that size. `compute`: whether
     /// the device says it runs compute shaders writing storage textures.
     pub fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         animations: &[SpriteAnimation],
         size: u32,
         settings: &[Settings],
-        textures: &[wgpu::Texture],
+        textures: &[horizon_vk::Texture],
         split: u32,
         compute: bool,
     ) -> Self {
@@ -258,10 +258,10 @@ impl SpriteAnimator {
         let frames: Vec<_> = frames
             .iter()
             .map(|data| {
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
                     label: Some("Animated sprite frames"),
                     contents: data,
-                    usage: wgpu::BufferUsages::STORAGE,
+                    usage: horizon_vk::BufferUsages::STORAGE,
                 })
             })
             .collect();
@@ -272,10 +272,10 @@ impl SpriteAnimator {
             offsets.push(total);
             total = (total + (count * JOB_BYTES) as u64).next_multiple_of(align);
         }
-        let jobs = device.create_buffer(&wgpu::BufferDescriptor {
+        let jobs = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Animated sprite jobs"),
             size: total.max(align),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let groups = keys
@@ -286,32 +286,36 @@ impl SpriteAnimator {
                 let texture = &textures[array as usize];
                 let levels = (0..texture.mip_level_count())
                     .map(|level| {
-                        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+                        let view = texture.create_view(&horizon_vk::TextureViewDescriptor {
                             label: Some("Animated sprites"),
-                            dimension: Some(wgpu::TextureViewDimension::D2Array),
+                            dimension: Some(horizon_vk::TextureViewDimension::D2Array),
                             base_mip_level: level,
                             mip_level_count: Some(1),
                             ..Default::default()
                         });
-                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                             label: Some("Animated sprites"),
                             layout: &layout,
                             entries: &[
-                                wgpu::BindGroupEntry {
+                                horizon_vk::BindGroupEntry {
                                     binding: 0,
                                     resource: frames[buffer].as_entire_binding(),
                                 },
-                                wgpu::BindGroupEntry {
+                                horizon_vk::BindGroupEntry {
                                     binding: 1,
-                                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                        buffer: &jobs,
-                                        offset,
-                                        size: wgpu::BufferSize::new((count * JOB_BYTES) as u64),
-                                    }),
+                                    resource: horizon_vk::BindingResource::Buffer(
+                                        horizon_vk::BufferBinding {
+                                            buffer: &jobs,
+                                            offset,
+                                            size: horizon_vk::BufferSize::new(
+                                                (count * JOB_BYTES) as u64,
+                                            ),
+                                        },
+                                    ),
                                 },
-                                wgpu::BindGroupEntry {
+                                horizon_vk::BindGroupEntry {
                                     binding: 2,
-                                    resource: wgpu::BindingResource::TextureView(&view),
+                                    resource: horizon_vk::BindingResource::TextureView(&view),
                                 },
                             ],
                         })
@@ -353,12 +357,12 @@ impl SpriteAnimator {
     /// Whether the jobs can run on the GPU: compute shaders writing a
     /// storage texture and reading two storage buffers (not OpenGL before
     /// 4.3).
-    pub fn compute(adapter: &wgpu::Adapter, device: &wgpu::Device) -> bool {
+    pub fn compute(adapter: &horizon_vk::Adapter, device: &horizon_vk::Device) -> bool {
         let limits = device.limits();
         adapter
             .get_downlevel_capabilities()
             .flags
-            .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
+            .contains(horizon_vk::DownlevelFlags::COMPUTE_SHADERS)
             && limits.max_storage_textures_per_shader_stage >= 1
             && limits.max_storage_buffers_per_shader_stage >= 2
     }
@@ -371,7 +375,7 @@ impl SpriteAnimator {
     /// [`Self::animate_with`] with the Polytone animation modes' inputs the renderer was last given.
     pub fn animate_modes(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut Uploads,
         tick: u64,
         active: Option<&[u64]>,
@@ -395,7 +399,7 @@ impl SpriteAnimator {
     /// provided.
     pub fn animate_with(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut Uploads,
         tick: u64,
         inputs: Option<&horizon_assets::animation::ModeInputs>,
@@ -417,15 +421,15 @@ impl SpriteAnimator {
                             let width = self.size >> level;
                             uploads.texture(
                                 encoder,
-                                wgpu::TexelCopyTextureInfo {
+                                horizon_vk::TexelCopyTextureInfo {
                                     texture,
                                     mip_level: level,
-                                    origin: wgpu::Origin3d {
+                                    origin: horizon_vk::Origin3d {
                                         x: 0,
                                         y: 0,
                                         z: job[0],
                                     },
-                                    aspect: wgpu::TextureAspect::All,
+                                    aspect: horizon_vk::TextureAspect::All,
                                 },
                                 width,
                                 width,
@@ -441,7 +445,7 @@ impl SpriteAnimator {
         for group in &self.groups {
             uploads.buffer(encoder, jobs, group.offset, &group.jobs);
         }
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Animated sprites"),
             timestamp_writes: timing.and_then(|t| t.compute_writes("Animated sprites")),
         });
@@ -510,14 +514,16 @@ impl SpriteAnimator {
 /// creation with a silent placeholder and reports its invalidity only when
 /// the layout is asked for — inside the scopes that error is caught, outside
 /// them it is uncaptured and panics (#3866).
-fn pipeline(device: &wgpu::Device) -> Option<(wgpu::ComputePipeline, wgpu::BindGroupLayout)> {
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+fn pipeline(
+    device: &horizon_vk::Device,
+) -> Option<(horizon_vk::ComputePipeline, horizon_vk::BindGroupLayout)> {
+    let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+    let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
+    let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("Animated sprites"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("animate.wgsl").into()),
+        source: horizon_vk::ShaderSource::Wgsl(include_str!("animate.wgsl").into()),
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipeline = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
         label: Some("Animated sprites"),
         layout: None,
         module: &module,
@@ -846,7 +852,7 @@ mod tests {
         }
     }
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
@@ -854,38 +860,38 @@ mod tests {
 
     /// Every layer's full mip chain, layer major.
     fn read_back(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        texture: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        texture: &horizon_vk::Texture,
     ) -> Vec<Vec<u8>> {
         let layers = texture.depth_or_array_layers();
         let mut out = vec![Vec::new(); layers as usize];
         for level in 0..texture.mip_level_count() {
             let edge = texture.width() >> level;
-            let padded = (edge * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            let padded = (edge * 4).next_multiple_of(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: u64::from(padded * edge * layers),
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let mut encoder = device.create_command_encoder(&Default::default());
             encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
+                horizon_vk::TexelCopyTextureInfo {
                     texture,
                     mip_level: level,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
+                    origin: horizon_vk::Origin3d::ZERO,
+                    aspect: horizon_vk::TextureAspect::All,
                 },
-                wgpu::TexelCopyBufferInfo {
+                horizon_vk::TexelCopyBufferInfo {
                     buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
+                    layout: horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(padded),
                         rows_per_image: Some(edge),
                     },
                 },
-                wgpu::Extent3d {
+                horizon_vk::Extent3d {
                     width: edge,
                     height: edge,
                     depth_or_array_layers: layers,
@@ -894,8 +900,10 @@ mod tests {
             queue.submit([encoder.finish()]);
             buffer
                 .slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             let data = buffer.slice(..).get_mapped_range().unwrap();
             for (layer, image) in data.chunks((padded * edge) as usize).enumerate() {
                 for row in image.chunks(padded as usize) {
@@ -949,20 +957,20 @@ mod tests {
         let split = 2;
         let textures: Vec<_> = (0..3)
             .map(|_| {
-                device.create_texture(&wgpu::TextureDescriptor {
+                device.create_texture(&horizon_vk::TextureDescriptor {
                     label: None,
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: size,
                         height: size,
                         depth_or_array_layers: split,
                     },
                     mip_level_count: size.trailing_zeros() + 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::STORAGE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST,
+                    dimension: horizon_vk::TextureDimension::D2,
+                    format: horizon_vk::TextureFormat::Rgba8Unorm,
+                    usage: horizon_vk::TextureUsages::STORAGE_BINDING
+                        | horizon_vk::TextureUsages::COPY_SRC
+                        | horizon_vk::TextureUsages::COPY_DST,
                     view_formats: &[],
                 })
             })

@@ -118,7 +118,10 @@ impl Screens {
 
     /// The names of every named sub-screen.
     pub fn screen_names(&self) -> impl Iterator<Item = &str> {
-        self.screens.keys().filter(|s| !s.is_empty()).map(String::as_str)
+        self.screens
+            .keys()
+            .filter(|s| !s.is_empty())
+            .map(String::as_str)
     }
 
     /// The profile whose values are all those of `value`.

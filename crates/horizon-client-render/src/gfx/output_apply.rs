@@ -91,15 +91,15 @@ fn name(encoding: Option<hdr::Output>) -> &'static str {
 /// The swapchain's configuration for `encoding`: `config` (what every pipeline draws in), or
 /// HDR10 or scRGB.
 pub(super) fn surface_config(
-    config: &wgpu::SurfaceConfiguration,
+    config: &horizon_vk::SurfaceConfiguration,
     encoding: Option<hdr::Output>,
-) -> wgpu::SurfaceConfiguration {
+) -> horizon_vk::SurfaceConfiguration {
     let mut config = config.clone();
     if let Some(output) = encoding {
         config.format = output.format();
         config.view_formats = vec![output.format()];
         config.color_space = output.color_space();
-        config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        config.usage = horizon_vk::TextureUsages::RENDER_ATTACHMENT;
     }
     config
 }
@@ -192,7 +192,10 @@ fn poll_display(
 
 /// What `surface` offers now (`None` offscreen): Vulkan's offered formats can change with
 /// desktop HDR or the window's output, and a display can offer the other encoding.
-fn offer(surface: Option<&wgpu::Surface>, adapter: &wgpu::Adapter) -> Option<Option<hdr::Output>> {
+fn offer(
+    surface: Option<&horizon_vk::Surface>,
+    adapter: &horizon_vk::Adapter,
+) -> Option<Option<hdr::Output>> {
     Some(hdr::output(&surface?.get_capabilities(adapter)))
 }
 
@@ -278,8 +281,12 @@ impl Renderer {
         encoding: hdr::Output,
         output: &EffectiveOutput,
     ) -> std::result::Result<hdr::Hdr, String> {
-        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = self
+            .device
+            .push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let memory = self
+            .device
+            .push_error_scope(horizon_vk::ErrorFilter::OutOfMemory);
         let mut hdr = match &self.hdr {
             Some(hdr) => hdr.retargeted(&self.device, &self.queue, encoding),
             None => {
@@ -387,7 +394,7 @@ impl Renderer {
 
     /// The swapchain's configuration: `config` (what every pipeline draws in), or
     /// HDR10 or scRGB while HDR output is on.
-    pub(super) fn surface_config(&self) -> wgpu::SurfaceConfiguration {
+    pub(super) fn surface_config(&self) -> horizon_vk::SurfaceConfiguration {
         surface_config(&self.config, self.hdr.as_ref().map(|hdr| hdr.output))
     }
 
@@ -769,7 +776,7 @@ mod tests {
                 NO_PACK,
                 self.caps,
                 reading,
-                wgpu::TextureFormat::Bgra8UnormSrgb,
+                horizon_vk::TextureFormat::Bgra8UnormSrgb,
             );
             assert_eq!(
                 frame == self.applied.frame,

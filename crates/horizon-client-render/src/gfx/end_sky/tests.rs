@@ -36,7 +36,7 @@ fn geometry_matches_pre_residency_vertex_snapshots() {
     }
 }
 
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
     let instance = crate::gfx::test_gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     eprintln!("End sky test adapter: {:?}", adapter.get_info());
@@ -59,7 +59,7 @@ fn resident_buffer_survives_frames_and_refreshes_with_the_atlas() {
         u64::from(VERTICES) * size_of::<Vertex>() as u64
     );
     // Immutable: steady-state frames cannot upload into this buffer.
-    assert_eq!(first.usage(), wgpu::BufferUsages::VERTEX);
+    assert_eq!(first.usage(), horizon_vk::BufferUsages::VERTEX);
     for _ in 0..600 {
         sky.prepare(&device, Some(uv));
         assert_eq!(sky.mesh.as_ref().unwrap().1, first);
@@ -91,45 +91,45 @@ fn separate_draws_match_combined_celestial_pixels() {
         eprintln!("no GPU adapter: skipped");
         return;
     };
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("End sky differential shader"),
-        source: wgpu::ShaderSource::Wgsl(crate::gfx::entity_shader().into()),
+        source: horizon_vk::ShaderSource::Wgsl(crate::gfx::entity_shader().into()),
     });
-    let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: Some("End sky differential pipeline"),
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &shader,
             entry_point: Some("vs_entity"),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
+            buffers: &[Some(horizon_vk::VertexBufferLayout {
                 array_stride: size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: horizon_vk::VertexStepMode::Vertex,
                 attributes: &attributes,
             })],
         },
-        primitive: wgpu::PrimitiveState {
+        primitive: horizon_vk::PrimitiveState {
             cull_mode: None,
             ..Default::default()
         },
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &shader,
             entry_point: Some("fs_celestial"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::SrcAlpha,
-                        dst_factor: wgpu::BlendFactor::One,
-                        operation: wgpu::BlendOperation::Add,
+            targets: &[Some(horizon_vk::ColorTargetState {
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                blend: Some(horizon_vk::BlendState {
+                    color: horizon_vk::BlendComponent {
+                        src_factor: horizon_vk::BlendFactor::SrcAlpha,
+                        dst_factor: horizon_vk::BlendFactor::One,
+                        operation: horizon_vk::BlendOperation::Add,
                     },
-                    alpha: wgpu::BlendComponent::OVER,
+                    alpha: horizon_vk::BlendComponent::OVER,
                 }),
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
@@ -138,21 +138,21 @@ fn separate_draws_match_combined_celestial_pixels() {
     let texture = |pixels: &[u8], width, height| {
         device.create_texture_with_data(
             &queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width,
                     height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             pixels,
         )
     };
@@ -170,35 +170,35 @@ fn separate_draws_match_combined_celestial_pixels() {
     let atlas = texture(&pixels, 16, 16).create_view(&Default::default());
     let lightmap = texture(&[255; 4], 1, 1).create_view(&Default::default());
     let sampler = device.create_sampler(&Default::default());
-    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+    let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: size_of::<Globals>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
         entries: &[
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 0,
                 resource: uniform.as_entire_binding(),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(&atlas),
+                resource: horizon_vk::BindingResource::TextureView(&atlas),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::Sampler(&sampler),
+                resource: horizon_vk::BindingResource::Sampler(&sampler),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::TextureView(&lightmap),
+                resource: horizon_vk::BindingResource::TextureView(&lightmap),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 4,
-                resource: wgpu::BindingResource::Sampler(&sampler),
+                resource: horizon_vk::BindingResource::Sampler(&sampler),
             },
         ],
     });
@@ -208,51 +208,52 @@ fn separate_draws_match_combined_celestial_pixels() {
     resident.prepare(&device, Some(uv));
     let first = resident.mesh.as_ref().unwrap().1.clone();
     let render = |sky: &EndSky, flash: &[Vertex], combined: bool| {
-        let target = device.create_texture(&wgpu::TextureDescriptor {
+        let target = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 64,
                 height: 64,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
         let mut vertices = if combined { vertices(uv) } else { Vec::new() };
         vertices.extend_from_slice(flash);
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let buffer = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 64 * 64 * 4,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &group, &[]);
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(indices.slice(..), horizon_vk::IndexFormat::Uint32);
             if !combined {
                 sky.draw(&mut pass);
             }
@@ -263,9 +264,9 @@ fn separate_draws_match_combined_celestial_pixels() {
         }
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(256),
                     rows_per_image: Some(64),
@@ -276,8 +277,10 @@ fn separate_draws_match_combined_celestial_pixels() {
         queue.submit([encoder.finish()]);
         readback
             .slice(..)
-            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         readback.slice(..).get_mapped_range().unwrap().to_vec()
     };
     let mut cases = 0;

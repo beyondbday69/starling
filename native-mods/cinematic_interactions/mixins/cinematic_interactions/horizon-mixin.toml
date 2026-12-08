@@ -383,7 +383,7 @@ target = "horizon_client_render::gfx::reuse::On<'_>::create_shader_module"
 helper = "dx12_terrain.rs"
 bindings = [
   { name = "this", ty = "&On<'_>", value = "self" },
-  { name = "descriptor", ty = "&wgpu::ShaderModuleDescriptor<'_>", value = "&descriptor" },
+  { name = "descriptor", ty = "&horizon_vk::ShaderModuleDescriptor<'_>", value = "&descriptor" },
 ]
 
 # The wheel at the stonecutter pages through the shapes round the blade.

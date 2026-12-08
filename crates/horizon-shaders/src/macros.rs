@@ -13,16 +13,71 @@ use std::collections::BTreeMap;
 /// sampler by the declared type (`sampler2DShadow`), so they always are. `HIGHER_SHADOWCOLOR`:
 /// `shadowcolor2` to `shadowcolor7` beside the first two. `FADE_VARIABLE`: terrain vertex
 /// programs can read the section's visibility transition as `mc_chunkFade`.
-const FEATURES: [&str; 9] = [
+const FEATURES: [&str; 10] = [
     "BLOCK_EMISSION_ATTRIBUTE",
     "COMPUTE_SHADERS",
     "CUSTOM_IMAGES",
     "ENTITY_TRANSLUCENT",
     "FADE_VARIABLE",
     "HIGHER_SHADOWCOLOR",
+    "PER_BUFFER_BLENDING",
     "REVERSED_CULLING",
     "SEPARATE_HARDWARE_SAMPLERS",
     "SSBO",
+];
+
+/// Packed Iris version reported to packs (1.11.2 -> 11102).
+pub const IRIS_VERSION: u32 = 11102;
+
+/// Vulkan/SPIR-V compiler preamble macros defined when preprocessing a shader stage.
+const COMPILER_PREAMBLE: &[&str] = &[
+    "GL_AMD_gpu_shader_half_float",
+    "GL_AMD_shader_ballot",
+    "GL_AMD_shader_trinary_minmax",
+    "GL_ARB_compute_shader",
+    "GL_ARB_conservative_depth",
+    "GL_ARB_derivative_control",
+    "GL_ARB_enhanced_layouts",
+    "GL_ARB_explicit_attrib_location",
+    "GL_ARB_explicit_uniform_location",
+    "GL_ARB_fragment_coord_conventions",
+    "GL_ARB_gpu_shader5",
+    "GL_ARB_sample_shading",
+    "GL_ARB_separate_shader_objects",
+    "GL_ARB_shader_bit_encoding",
+    "GL_ARB_shader_draw_parameters",
+    "GL_ARB_shader_group_vote",
+    "GL_ARB_shader_image_load_store",
+    "GL_ARB_shader_image_size",
+    "GL_ARB_shader_storage_buffer_object",
+    "GL_ARB_shader_texture_lod",
+    "GL_ARB_shading_language_420pack",
+    "GL_ARB_shading_language_packing",
+    "GL_ARB_texture_cube_map_array",
+    "GL_ARB_texture_gather",
+    "GL_ARB_texture_multisample",
+    "GL_ARB_texture_query_lod",
+    "GL_ARB_uniform_buffer_object",
+    "GL_EXT_control_flow_attributes",
+    "GL_EXT_demote_to_helper_invocation",
+    "GL_EXT_nonuniform_qualifier",
+    "GL_EXT_samplerless_texture_functions",
+    "GL_EXT_scalar_block_layout",
+    "GL_EXT_shader_image_load_formatted",
+    "GL_EXT_shader_integer_mix",
+    "GL_EXT_subgroup_uniform_control_flow",
+    "GL_EXT_terminate_invocation",
+    "GL_EXT_texture_array",
+    "GL_FRAGMENT_PRECISION_HIGH",
+    "GL_KHR_shader_subgroup_arithmetic",
+    "GL_KHR_shader_subgroup_ballot",
+    "GL_KHR_shader_subgroup_basic",
+    "GL_KHR_shader_subgroup_clustered",
+    "GL_KHR_shader_subgroup_quad",
+    "GL_KHR_shader_subgroup_shuffle",
+    "GL_KHR_shader_subgroup_shuffle_relative",
+    "GL_KHR_shader_subgroup_vote",
+    "GL_core_profile",
 ];
 
 /// Whether `name` is one of [`FEATURES`], in any case.
@@ -123,31 +178,33 @@ impl Macros {
     pub fn standard() -> Self {
         let mut m = Self::default();
         m.define("MC_VERSION", MC_VERSION.to_string());
+        // Omit `MC_OS_MAC` on macOS: packs test it to switch off Apple OpenGL limits
+        // (colored lighting, image stores, per-buffer blending) that MoltenVK/Metal supports.
         let os = match std::env::consts::OS {
-            "windows" => "MC_OS_WINDOWS",
-            "macos" => "MC_OS_MAC",
-            "linux" => "MC_OS_LINUX",
-            _ => "MC_OS_OTHER",
+            "windows" => Some("MC_OS_WINDOWS"),
+            "linux" | "android" => Some("MC_OS_LINUX"),
+            "macos" => None,
+            _ => Some("MC_OS_OTHER"),
         };
-        m.define(os, "");
-        // What Iris 1.11.7 reports on 26.3, whatever the pack's `#version` (observed with a probe
-        // pack): its GL context's 3.3. Packs then take the paths they take there; the
-        // translation itself reads GLSL up to 4.60.
-        m.define("MC_GL_VERSION", "330");
-        m.define("MC_GLSL_VERSION", "330");
+        if let Some(os) = os {
+            m.define(os, "");
+        }
+        m.define("MC_GL_VERSION", "460");
+        m.define("MC_GLSL_VERSION", "460");
         for (i, stage) in RENDER_STAGES.iter().enumerate() {
             m.define(format!("MC_RENDER_STAGE_{stage}"), i.to_string());
         }
         m.define("MC_RENDER_QUALITY", "1.0");
         m.define("MC_SHADOW_QUALITY", "1.0");
         m.define("MC_HAND_DEPTH", "0.125");
-        m.define("MAX_COLOR_BUFFERS", "16");
-        // The normal and specular maps are on (OptiFine's shaders.txt, H: their options, on by
-        // default; Iris 1.11.7 defines both too, with or without a resource pack's maps).
+        m.define("MAX_COLOR_BUFFERS", "32");
         m.define("MC_NORMAL_MAP", "");
         m.define("MC_SPECULAR_MAP", "");
-        // No `IS_IRIS`, `IRIS_VERSION` or `IRIS_HAS_*`: Horizon is not that loader and does not
-        // claim its identity (spec OQ-2, docs/cleanroom/README.md). Packs take their other path.
+        m.define("IS_IRIS", "");
+        m.define("IRIS_VERSION", IRIS_VERSION.to_string());
+        for feature in FEATURES {
+            m.define(format!("IRIS_FEATURE_{feature}"), "");
+        }
         // Distant Horizons' block materials, which Iris defines with or without the mod (packs
         // compare ids with them unguarded: Exposa's `blockID == DH_BLOCK_LEAVES`), numbered as
         // the mod's `EDhApiBlockMaterial` numbers them.
@@ -167,15 +224,153 @@ impl Macros {
         m
     }
 
-    /// The macros the renderer adds: the mipmap levels terrain is drawn with (`MC_MIPMAP_LEVEL`,
-    /// Iris's: it follows the Mipmap Levels option), and `OTHER` as the GL vendor and renderer
-    /// (OptiFine's shaders.txt, E and F: one of each is defined). Horizon draws through wgpu, not
-    /// a GL driver, so a pack's paths for one driver (an NVIDIA extension it takes behind
-    /// `MC_GL_VENDOR_NVIDIA`) are not there to take.
+    /// Renderer macros using generic vendor/renderer strings and `mipmap_levels`.
     pub fn define_renderer(&mut self, mipmap_levels: u32) {
         self.define("MC_GL_VENDOR_OTHER", "");
         self.define("MC_GL_RENDERER_OTHER", "");
         self.define("MC_MIPMAP_LEVEL", mipmap_levels.to_string());
+    }
+
+    /// Renderer macros classified from the Vulkan adapter's vendor and device name.
+    pub fn define_adapter(
+        &mut self,
+        vendor_name: &str,
+        renderer_name: &str,
+        mipmap_levels: u32,
+        per_buffer_blending: bool,
+    ) {
+        for v in [
+            "MC_GL_VENDOR_ATI",
+            "MC_GL_VENDOR_INTEL",
+            "MC_GL_VENDOR_NVIDIA",
+            "MC_GL_VENDOR_AMD",
+            "MC_GL_VENDOR_XORG",
+            "MC_GL_VENDOR_OTHER",
+        ] {
+            self.undef(v);
+        }
+        for r in [
+            "MC_GL_RENDERER_RADEON",
+            "MC_GL_RENDERER_GALLIUM",
+            "MC_GL_RENDERER_INTEL",
+            "MC_GL_RENDERER_GEFORCE",
+            "MC_GL_RENDERER_QUADRO",
+            "MC_GL_RENDERER_MESA",
+            "MC_GL_RENDERER_APPLE",
+            "MC_GL_RENDERER_OTHER",
+        ] {
+            self.undef(r);
+        }
+        let vendor = vendor_name.to_ascii_lowercase();
+        let vendor_sym = if vendor.starts_with("ati") {
+            "MC_GL_VENDOR_ATI"
+        } else if vendor.starts_with("intel") {
+            "MC_GL_VENDOR_INTEL"
+        } else if vendor.starts_with("nvidia") {
+            "MC_GL_VENDOR_NVIDIA"
+        } else if vendor.starts_with("amd") || vendor.starts_with("radv") {
+            "MC_GL_VENDOR_AMD"
+        } else if vendor.starts_with("x.org") {
+            "MC_GL_VENDOR_XORG"
+        } else {
+            "MC_GL_VENDOR_OTHER"
+        };
+        let renderer = renderer_name.to_ascii_lowercase();
+        let renderer_sym = if renderer.starts_with("amd")
+            || renderer.starts_with("ati")
+            || renderer.starts_with("radeon")
+        {
+            "MC_GL_RENDERER_RADEON"
+        } else if renderer.starts_with("gallium") {
+            "MC_GL_RENDERER_GALLIUM"
+        } else if renderer.starts_with("intel") {
+            "MC_GL_RENDERER_INTEL"
+        } else if renderer.starts_with("geforce") || renderer.starts_with("nvidia") {
+            "MC_GL_RENDERER_GEFORCE"
+        } else if renderer.starts_with("quadro") || renderer.starts_with("nvs") {
+            "MC_GL_RENDERER_QUADRO"
+        } else if renderer.starts_with("mesa") {
+            "MC_GL_RENDERER_MESA"
+        } else if renderer.starts_with("apple") {
+            "MC_GL_RENDERER_APPLE"
+        } else {
+            "MC_GL_RENDERER_OTHER"
+        };
+        self.define(vendor_sym, "");
+        self.define(renderer_sym, "");
+        self.define("MC_MIPMAP_LEVEL", mipmap_levels.to_string());
+        if !per_buffer_blending {
+            self.undef("IRIS_FEATURE_PER_BUFFER_BLENDING");
+        }
+    }
+
+    /// Defines `MC_TEXTURE_FORMAT_<NAME>` (and `_<VERSION>`) from `optifine/texture.properties`.
+    pub fn define_texture_format(&mut self, properties_text: &str) {
+        for raw in properties_text.lines() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            if key.trim() != "format" {
+                continue;
+            }
+            let val = value.trim();
+            if val.is_empty() {
+                continue;
+            }
+            let (name, version) = match val.split_once('/') {
+                Some((n, v)) => (n.trim(), Some(v.trim()).filter(|v| !v.is_empty())),
+                None => (val, None),
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let sym = format!(
+                "MC_TEXTURE_FORMAT_{}",
+                name.to_ascii_uppercase().replace('-', "_")
+            );
+            self.define(&sym, "");
+            if let Some(ver) = version {
+                self.define(format!("{sym}_{}", ver.replace(['.', '-'], "_")), "");
+            }
+        }
+    }
+
+    /// Defines compiler-level Vulkan/SPIR-V preamble macros and the stage macro (`GL_*_SHADER`)
+    /// when preprocessing a shader stage file.
+    pub(crate) fn define_compiler_stage(&mut self, path: &str) {
+        for ext in COMPILER_PREAMBLE {
+            self.define(*ext, "1");
+        }
+        self.define("VULKAN", "100");
+        let lower = path.to_ascii_lowercase();
+        let stage = if lower.ends_with(".vsh") {
+            Some("GL_VERTEX_SHADER")
+        } else if lower.ends_with(".fsh") {
+            Some("GL_FRAGMENT_SHADER")
+        } else if lower.ends_with(".gsh") {
+            Some("GL_GEOMETRY_SHADER")
+        } else if lower.ends_with(".csh") {
+            Some("GL_COMPUTE_SHADER")
+        } else {
+            None
+        };
+        if let Some(stage) = stage {
+            self.define(stage, "1");
+        }
+    }
+
+    /// Defines `IRIS_FEATURE_<NAME>` matching the case a pack wrote if that feature is supported.
+    pub(crate) fn sync_requested_features(&mut self, properties: &crate::Properties) {
+        for key in ["iris.features.optional", "iris.features.required"] {
+            if let Some(val) = properties.get(key) {
+                for raw_name in val.split_whitespace() {
+                    if is_feature(raw_name) {
+                        self.define(format!("IRIS_FEATURE_{raw_name}"), "");
+                    }
+                }
+            }
+        }
     }
 
     /// A note for each feature `iris.features.required` names that Horizon lacks; a name matches
@@ -541,13 +736,11 @@ mod tests {
         .map_err(|e| format!("{e:?}"))
     }
 
-    /// Packs see GL and GLSL 3.3, and no other loader's identity (spec OQ-2): a declaration made
-    /// only under that condition is seen.
     #[test]
-    fn programs_see_gl_33_and_no_other_loader() {
-        let fsh = "#version 330\nout vec4 c;\n\
-                   #if MC_GL_VERSION == 330 && MC_GLSL_VERSION == 330 && !defined IS_IRIS \\\n\
-                   && !defined IRIS_VERSION && !defined IRIS_HAS_TRANSLUCENCY_SORTING\n\
+    fn programs_see_gl_46_and_iris_identity() {
+        let fsh = "#version 460\nout vec4 c;\n\
+                   #if MC_GL_VERSION == 460 && MC_GLSL_VERSION == 460 && defined IS_IRIS \\\n\
+                   && IRIS_VERSION == 11102 && MAX_COLOR_BUFFERS == 32\n\
                    const float v = 1.0;\n#endif\n\
                    void main() { c = vec4(v); }\n";
         translates(fsh, &Macros::standard()).unwrap();
@@ -578,10 +771,10 @@ mod tests {
         translates(fsh, &Macros::standard()).unwrap();
     }
 
-    /// A required feature Horizon has loads without a note, one it lacks gets a note, whatever the
-    /// case it is written in; no `IRIS_FEATURE_*` macro is defined either way (spec OQ-2).
+    /// Supported required features load without notes and define their `IRIS_FEATURE_*` macro;
+    /// unsupported required features still produce a note.
     #[test]
-    fn required_features_are_noted_and_never_defined() {
+    fn required_features_are_noted_and_supported_defined() {
         let properties = crate::Properties::parse(
             "iris.features.optional = COMPUTE_SHADERS ssbo NOT_A_FEATURE\n\
              iris.features.required = BLOCK_EMISSION_ATTRIBUTE HIGHER_SHADOWCOLOR custom_images \
@@ -594,8 +787,9 @@ mod tests {
         );
         let mut m = Macros::standard();
         m.define_renderer(4);
-        let iris: Vec<_> = m.0.keys().filter(|name| name.contains("IRIS")).collect();
-        assert!(iris.is_empty(), "{iris:?}");
+        assert!(m.is_defined("IRIS_FEATURE_CUSTOM_IMAGES"));
+        assert!(m.is_defined("IRIS_FEATURE_SSBO"));
+        assert!(m.is_defined("IRIS_FEATURE_COMPUTE_SHADERS"));
     }
 
     #[test]

@@ -56,41 +56,41 @@ struct Params {
 }
 
 struct Pipelines {
-    prepare_luma: wgpu::ComputePipeline,
-    luma_pyramid: wgpu::ComputePipeline,
-    scd_histogram: wgpu::ComputePipeline,
-    scd_divergence: wgpu::ComputePipeline,
-    scd_finalize: wgpu::ComputePipeline,
-    search: wgpu::ComputePipeline,
-    filter: wgpu::ComputePipeline,
-    scale: wgpu::ComputePipeline,
+    prepare_luma: horizon_vk::ComputePipeline,
+    luma_pyramid: horizon_vk::ComputePipeline,
+    scd_histogram: horizon_vk::ComputePipeline,
+    scd_divergence: horizon_vk::ComputePipeline,
+    scd_finalize: horizon_vk::ComputePipeline,
+    search: horizon_vk::ComputePipeline,
+    filter: horizon_vk::ComputePipeline,
+    scale: horizon_vk::ComputePipeline,
 }
 
 /// One frame parity's bindings: which luma pyramid is this frame's.
 struct Frame {
     /// This frame's luma at the display size, where `prepare_luma` writes.
-    luma0: wgpu::TextureView,
-    luma_pyramid: [wgpu::BindGroup; LEVELS - 1],
-    scd_histogram: wgpu::BindGroup,
-    search: [wgpu::BindGroup; LEVELS],
-    scale: [wgpu::BindGroup; LEVELS - 1],
+    luma0: horizon_vk::TextureView,
+    luma_pyramid: [horizon_vk::BindGroup; LEVELS - 1],
+    scd_histogram: horizon_vk::BindGroup,
+    search: [horizon_vk::BindGroup; LEVELS],
+    scale: [horizon_vk::BindGroup; LEVELS - 1],
 }
 
 pub struct OpticalFlow {
     display: [u32; 2],
     pipelines: Pipelines,
     /// One per level, the level's constants (the passes outside the search use level 0's).
-    params: Vec<wgpu::Buffer>,
+    params: Vec<horizon_vk::Buffer>,
     /// The bindings of the frames whose luma lands in pyramid 0, and in pyramid 1.
     frames: [Frame; 2],
-    filter: [wgpu::BindGroup; LEVELS],
-    scd_divergence: wgpu::BindGroup,
-    scd_finalize: wgpu::BindGroup,
-    scd_histogram: wgpu::Buffer,
-    scd_previous_histogram: wgpu::Buffer,
-    scd_temp: wgpu::Buffer,
-    scd_output: wgpu::Buffer,
-    vectors: wgpu::TextureView,
+    filter: [horizon_vk::BindGroup; LEVELS],
+    scd_divergence: horizon_vk::BindGroup,
+    scd_finalize: horizon_vk::BindGroup,
+    scd_histogram: horizon_vk::Buffer,
+    scd_previous_histogram: horizon_vk::Buffer,
+    scd_temp: horizon_vk::Buffer,
+    scd_output: horizon_vk::Buffer,
+    vectors: horizon_vk::TextureView,
     flow_sizes: [[u32; 2]; LEVELS],
     /// `resourceFrameIndex` and `frameIndex`.
     resource_frame: u32,
@@ -99,79 +99,79 @@ pub struct OpticalFlow {
 }
 
 fn texture(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     label: &str,
     size: [u32; 2],
-    format: wgpu::TextureFormat,
-) -> wgpu::TextureView {
+    format: horizon_vk::TextureFormat,
+) -> horizon_vk::TextureView {
     device
-        .create_texture(&wgpu::TextureDescriptor {
+        .create_texture(&horizon_vk::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0].max(1),
                 height: size[1].max(1),
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::STORAGE_BINDING
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::STORAGE_BINDING
+                | horizon_vk::TextureUsages::TEXTURE_BINDING
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         })
         .create_view(&Default::default())
 }
 
-fn buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+fn buffer(device: &horizon_vk::Device, label: &str, size: u64) -> horizon_vk::Buffer {
+    device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some(label),
         size,
-        usage: wgpu::BufferUsages::STORAGE
-            | wgpu::BufferUsages::COPY_DST
-            | wgpu::BufferUsages::COPY_SRC,
+        usage: horizon_vk::BufferUsages::STORAGE
+            | horizon_vk::BufferUsages::COPY_DST
+            | horizon_vk::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
 }
 
 /// Bind `entries` (binding number, resource) for `pipeline`'s own layout.
 fn bind(
-    device: &wgpu::Device,
-    pipeline: &wgpu::ComputePipeline,
-    entries: &[(u32, wgpu::BindingResource)],
-) -> wgpu::BindGroup {
+    device: &horizon_vk::Device,
+    pipeline: &horizon_vk::ComputePipeline,
+    entries: &[(u32, horizon_vk::BindingResource)],
+) -> horizon_vk::BindGroup {
     let entries: Vec<_> = entries
         .iter()
-        .map(|(binding, resource)| wgpu::BindGroupEntry {
+        .map(|(binding, resource)| horizon_vk::BindGroupEntry {
             binding: *binding,
             resource: resource.clone(),
         })
         .collect();
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+    device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: Some("Optical flow"),
         layout: &pipeline.get_bind_group_layout(0),
         entries: &entries,
     })
 }
 
-fn view(v: &wgpu::TextureView) -> wgpu::BindingResource<'_> {
-    wgpu::BindingResource::TextureView(v)
+fn view(v: &horizon_vk::TextureView) -> horizon_vk::BindingResource<'_> {
+    horizon_vk::BindingResource::TextureView(v)
 }
 
-fn whole(b: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
+fn whole(b: &horizon_vk::Buffer) -> horizon_vk::BindingResource<'_> {
     b.as_entire_binding()
 }
 
 impl OpticalFlow {
     /// For frames of `display` size.
-    pub fn new(device: &wgpu::Device, display: [u32; 2]) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub fn new(device: &horizon_vk::Device, display: [u32; 2]) -> Self {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Optical flow"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("optical_flow.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("optical_flow.wgsl").into()),
         });
         let pipeline = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: None,
                 module: &module,
@@ -192,15 +192,15 @@ impl OpticalFlow {
         };
         let params: Vec<_> = (0..LEVELS)
             .map(|_| {
-                device.create_buffer(&wgpu::BufferDescriptor {
+                device.create_buffer(&horizon_vk::BufferDescriptor {
                     label: Some("Optical flow constants"),
                     size: std::mem::size_of::<Params>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 })
             })
             .collect();
-        let luma: [Vec<wgpu::TextureView>; 2] = [0, 1].map(|_| {
+        let luma: [Vec<horizon_vk::TextureView>; 2] = [0, 1].map(|_| {
             (0..LEVELS)
                 .map(|k| {
                     let size = display.map(|v| (v >> k).max(1));
@@ -208,7 +208,7 @@ impl OpticalFlow {
                         device,
                         "Optical flow luma",
                         size,
-                        wgpu::TextureFormat::R32Float,
+                        horizon_vk::TextureFormat::R32Float,
                     )
                 })
                 .collect()
@@ -218,10 +218,10 @@ impl OpticalFlow {
         for l in 1..LEVELS {
             flow_sizes[l] = flow_sizes[l - 1].map(|v| v.div_ceil(2));
         }
-        let flow = |label| -> Vec<wgpu::TextureView> {
+        let flow = |label| -> Vec<horizon_vk::TextureView> {
             flow_sizes
                 .iter()
-                .map(|&size| texture(device, label, size, wgpu::TextureFormat::Rg32Sint))
+                .map(|&size| texture(device, label, size, horizon_vk::TextureFormat::Rg32Sint))
                 .collect()
         };
         // Per level: the scaled prediction from the level above, the search's vectors and
@@ -346,10 +346,10 @@ impl OpticalFlow {
     /// frame, resize, teleport).
     pub fn dispatch(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        color: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        color: &horizon_vk::TextureView,
         reset: bool,
     ) {
         let reset = reset || self.first;
@@ -388,15 +388,16 @@ impl OpticalFlow {
         );
         let p = &self.pipelines;
         let [w, h] = self.display;
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Optical flow"),
             timestamp_writes: None,
         });
-        let mut run = |pipeline: &wgpu::ComputePipeline, group: &wgpu::BindGroup, x, y, z| {
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(x, y, z);
-        };
+        let mut run =
+            |pipeline: &horizon_vk::ComputePipeline, group: &horizon_vk::BindGroup, x, y, z| {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, group, &[]);
+                pass.dispatch_workgroups(x, y, z);
+            };
         run(
             &p.prepare_luma,
             &prepare,
@@ -458,13 +459,13 @@ impl OpticalFlow {
     /// This frame's vectors, one per `BLOCK_SIZE` block: `Rg32Sint`, the display size
     /// over `BLOCK_SIZE` rounded up,
     /// holding the values FSR's `R16G16_SINT` optical flow vector texture holds.
-    pub fn vectors(&self) -> &wgpu::TextureView {
+    pub fn vectors(&self) -> &horizon_vk::TextureView {
         &self.vectors
     }
 
     /// FSR's scene change detection texture (`R32_UINT`, 3 texels) as a storage
     /// buffer of 3 `u32`: element `i` holds texel `i`'s value.
-    pub fn scene_change(&self) -> &wgpu::Buffer {
+    pub fn scene_change(&self) -> &horizon_vk::Buffer {
         &self.scd_output
     }
 }
@@ -486,19 +487,19 @@ pub(super) mod tests {
 
     /// A default-limits device that can write the optical-flow storage format,
     /// or `None` with an observable reason when no suitable adapter is available.
-    pub fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    pub fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let adapter = crate::gfx::test_gpu::adapter()?;
         if !crate::gfx::test_gpu::supports_texture_usage(
             &adapter,
-            wgpu::TextureFormat::Rg32Sint,
-            wgpu::TextureUsages::STORAGE_BINDING,
+            horizon_vk::TextureFormat::Rg32Sint,
+            horizon_vk::TextureUsages::STORAGE_BINDING,
         ) {
             return None;
         }
         if !adapter
-            .get_texture_format_features(wgpu::TextureFormat::Rg32Sint)
+            .get_texture_format_features(horizon_vk::TextureFormat::Rg32Sint)
             .flags
-            .contains(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY)
+            .contains(horizon_vk::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY)
         {
             let info = adapter.get_info();
             eprintln!(
@@ -538,29 +539,29 @@ pub(super) mod tests {
     }
 
     pub fn upload(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         size: [u32; 2],
         pixels: &[u8],
-    ) -> wgpu::TextureView {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+    ) -> horizon_vk::TextureView {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0],
                 height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         queue.write_texture(
             texture.as_image_copy(),
             pixels,
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(size[0] * 4),
                 rows_per_image: None,
@@ -572,25 +573,25 @@ pub(super) mod tests {
 
     /// `texture`'s texels (`texel` bytes each), row by row.
     pub fn read(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        texture: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        texture: &horizon_vk::Texture,
         texel: u32,
     ) -> Vec<u8> {
         let size = texture.size();
         let row = (size.width * texel).next_multiple_of(256);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(row * size.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(row),
                     rows_per_image: None,
@@ -599,8 +600,12 @@ pub(super) mod tests {
             size,
         );
         queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        buffer
+            .slice(..)
+            .map_async(horizon_vk::MapMode::Read, |_| {});
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let mapped = buffer.slice(..).get_mapped_range().unwrap();
         mapped
             .chunks(row as usize)
@@ -609,10 +614,10 @@ pub(super) mod tests {
     }
 
     fn run(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         flow: &mut OpticalFlow,
-        color: &wgpu::TextureView,
+        color: &horizon_vk::TextureView,
         reset: bool,
     ) {
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -620,7 +625,11 @@ pub(super) mod tests {
         queue.submit([encoder.finish()]);
     }
 
-    fn vectors(device: &wgpu::Device, queue: &wgpu::Queue, flow: &OpticalFlow) -> Vec<[i32; 2]> {
+    fn vectors(
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        flow: &OpticalFlow,
+    ) -> Vec<[i32; 2]> {
         read(device, queue, flow.vectors.texture(), 8)
             .chunks(8)
             .map(|c| {
@@ -632,18 +641,22 @@ pub(super) mod tests {
             .collect()
     }
 
-    fn scd(device: &wgpu::Device, queue: &wgpu::Queue, flow: &OpticalFlow) -> u32 {
+    fn scd(device: &horizon_vk::Device, queue: &horizon_vk::Queue, flow: &OpticalFlow) -> u32 {
         let mut encoder = device.create_command_encoder(&Default::default());
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 12,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_buffer_to_buffer(flow.scene_change(), 0, &buffer, 0, 12);
         queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        buffer
+            .slice(..)
+            .map_async(horizon_vk::MapMode::Read, |_| {});
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
         u32::from_le_bytes(bytes[4..8].try_into().unwrap())
     }

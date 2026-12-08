@@ -53,7 +53,7 @@ fn hdr_lighting_is_greyed_only_where_the_running_pack_lights_the_world() {
     assert_eq!(item.blocked(&s, &out.with_pack(true, None)), lights);
     let float = EffectiveOutput {
         frame: crate::gfx::FrameConfiguration {
-            format: wgpu::TextureFormat::Rgba16Float,
+            format: horizon_vk::TextureFormat::Rgba16Float,
             ..out.frame
         },
         ..out

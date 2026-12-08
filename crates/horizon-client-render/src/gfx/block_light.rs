@@ -27,35 +27,35 @@ const COLOR_RANGE: f32 = 4.0;
 pub type LightTable = FxHashMap<u32, ([f32; 3], u8)>;
 
 pub struct BlockLight {
-    texture: wgpu::Texture,
-    pub view: wgpu::TextureView,
+    texture: horizon_vk::Texture,
+    pub view: horizon_vk::TextureView,
     /// `block_light_grid`: the grid's corner, camera-relative, and the side of a cell.
-    pub grid: wgpu::Buffer,
+    pub grid: horizon_vk::Buffer,
     table: LightTable,
     /// The world corner and the sources' revision the texture was last built for.
     built: Option<([i32; 3], u64)>,
 }
 
 impl BlockLight {
-    pub fn new(device: &wgpu::Device, table: LightTable) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+    pub fn new(device: &horizon_vk::Device, table: LightTable) -> Self {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Native shader pack block light colours"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: SIZE,
                 height: SIZE,
                 depth_or_array_layers: SIZE,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D3,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            dimension: horizon_vk::TextureDimension::D3,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let grid = device.create_buffer(&wgpu::BufferDescriptor {
+        let grid = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Native shader pack block light grid"),
             size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Self {
@@ -71,7 +71,7 @@ impl BlockLight {
     /// `sections`' sources) changed.
     pub fn update(
         &mut self,
-        queue: &wgpu::Queue,
+        queue: &horizon_vk::Queue,
         camera: DVec3,
         sections: &FxHashMap<SectionKey, Vec<([i32; 3], u32)>>,
         revision: u64,
@@ -96,7 +96,7 @@ impl BlockLight {
         queue.write_texture(
             self.texture.as_image_copy(),
             &cells,
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(SIZE * 4),
                 rows_per_image: Some(SIZE),

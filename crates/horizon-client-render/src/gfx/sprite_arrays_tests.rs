@@ -11,7 +11,7 @@ fn a_pass_samples_a_sprite_layer_sharp() {
     else {
         return;
     };
-    let gl = device.adapter_info().backend == wgpu::Backend::Gl;
+    let gl = device.adapter_info().backend == horizon_vk::Backend::Gl;
     // two arrays of two 2 by 2 layers; array 1's layer 1 red, green / blue, white
     let layers = super::array_layers(2, gl);
     let quad = [
@@ -20,20 +20,21 @@ fn a_pass_samples_a_sprite_layer_sharp() {
         [0, 0, 255, 255],
         [255; 4],
     ];
-    let textures: Vec<wgpu::Texture> = (0..2)
+    let textures: Vec<horizon_vk::Texture> = (0..2)
         .map(|array| {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
+            let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: 2,
                     height: 2,
                     depth_or_array_layers: layers,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
             let mut texels = vec![0u8; 16 * layers as usize];
@@ -43,7 +44,7 @@ fn a_pass_samples_a_sprite_layer_sharp() {
             queue.write_texture(
                 texture.as_image_copy(),
                 &texels,
-                wgpu::TexelCopyBufferLayout {
+                horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(8),
                     rows_per_image: Some(2),
@@ -53,15 +54,15 @@ fn a_pass_samples_a_sprite_layer_sharp() {
             texture
         })
         .collect();
-    let unused = textures[0].create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
+    let unused = textures[0].create_view(&horizon_vk::TextureViewDescriptor {
+        dimension: Some(horizon_vk::TextureViewDimension::D2Array),
         ..Default::default()
     });
     let views = super::sprite_views(&textures, &unused, Some(1));
     let nearest = device.create_sampler(&super::SPRITE_NEAREST);
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(
+        source: horizon_vk::ShaderSource::Wgsl(
             "@group(0) @binding(0) var sprites: texture_2d_array<f32>;
              @group(0) @binding(1) var sprites_1: texture_2d_array<f32>;
              @group(0) @binding(2) var nearest: sampler;
@@ -80,10 +81,10 @@ fn a_pass_samples_a_sprite_layer_sharp() {
             .into(),
         ),
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: None,
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
@@ -92,65 +93,65 @@ fn a_pass_samples_a_sprite_layer_sharp() {
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &shader,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+            targets: &[Some(horizon_vk::TextureFormat::Rgba8Unorm.into())],
         }),
         multiview_mask: None,
         cache: None,
     });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
         entries: &[
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&views[0]),
+                resource: horizon_vk::BindingResource::TextureView(&views[0]),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(&views[1]),
+                resource: horizon_vk::BindingResource::TextureView(&views[1]),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::Sampler(&nearest),
+                resource: horizon_vk::BindingResource::Sampler(&nearest),
             },
         ],
     });
-    let target = device.create_texture(&wgpu::TextureDescriptor {
+    let target = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 5,
             height: 1,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let out = device.create_buffer(&wgpu::BufferDescriptor {
+    let out = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
-        size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        size: u64::from(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT),
+        usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let view = target.create_view(&Default::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -161,19 +162,22 @@ fn a_pass_samples_a_sprite_layer_sharp() {
     }
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &out,
-            layout: wgpu::TexelCopyBufferLayout {
+            layout: horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+                bytes_per_row: Some(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT),
                 rows_per_image: None,
             },
         },
         target.size(),
     );
     queue.submit([encoder.finish()]);
-    out.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    out.slice(..)
+        .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     let texels = out.slice(..).get_mapped_range().unwrap()[..20].to_vec();
     let mut expected = quad.as_flattened().to_vec();
     expected.extend([0, 0, 0, 0]);

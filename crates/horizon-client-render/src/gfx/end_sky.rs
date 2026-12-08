@@ -1,18 +1,18 @@
 //! The End sky's six tiled faces, retained for the lifetime of the renderer's atlas.
 use crate::mesher::Vertex;
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 const VERTICES: u32 = 6 * 16 * 16 * 4;
 
 #[derive(Default)]
 pub(super) struct EndSky {
-    mesh: Option<([f32; 4], wgpu::Buffer)>,
+    mesh: Option<([f32; 4], horizon_vk::Buffer)>,
 }
 
 impl EndSky {
     /// Called only when the End sky is enabled. Rebuild on atlas UV changes;
     /// resource reload and device recreation also replace the owning renderer.
-    pub(super) fn prepare(&mut self, device: &wgpu::Device, uv: Option<[f32; 4]>) {
+    pub(super) fn prepare(&mut self, device: &horizon_vk::Device, uv: Option<[f32; 4]>) {
         let Some(uv) = uv else {
             self.mesh = None;
             return;
@@ -21,16 +21,16 @@ impl EndSky {
             return;
         }
         let vertices = vertices(uv);
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let buffer = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("End sky vertices"),
             contents: bytemuck::cast_slice(&vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
         self.mesh = Some((uv, buffer));
     }
 
     /// The celestial pipeline, atlas bind group and quad indices are already bound.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(super) fn draw(&self, pass: &mut horizon_vk::RenderPass<'_>) {
         if let Some((_, buffer)) = &self.mesh {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw_indexed(0..VERTICES / 4 * 6, 0, 0..1);

@@ -16,14 +16,14 @@ use std::time::{Duration, Instant};
 /// Timestamp pairs per frame at most: a pass, a part or an encoder span takes one.
 const CAPACITY: u32 = 128;
 const TIMESTAMP_BYTES: u64 = CAPACITY as u64 * 16;
-const _: () = assert!(TIMESTAMP_BYTES.is_multiple_of(wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT));
+const _: () = assert!(TIMESTAMP_BYTES.is_multiple_of(horizon_vk::QUERY_RESOLVE_BUFFER_ALIGNMENT));
 /// Pipeline statistics queries per frame at most: a counted pass or a segment of one takes one.
 const STATS_CAPACITY: u32 = 32;
-const STAT_FLAGS: wgpu::PipelineStatisticsTypes =
-    wgpu::PipelineStatisticsTypes::VERTEX_SHADER_INVOCATIONS
-        .union(wgpu::PipelineStatisticsTypes::CLIPPER_INVOCATIONS)
-        .union(wgpu::PipelineStatisticsTypes::CLIPPER_PRIMITIVES_OUT)
-        .union(wgpu::PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS);
+const STAT_FLAGS: horizon_vk::PipelineStatisticsTypes =
+    horizon_vk::PipelineStatisticsTypes::VERTEX_SHADER_INVOCATIONS
+        .union(horizon_vk::PipelineStatisticsTypes::CLIPPER_INVOCATIONS)
+        .union(horizon_vk::PipelineStatisticsTypes::CLIPPER_PRIMITIVES_OUT)
+        .union(horizon_vk::PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS);
 const STAT_BYTES: u64 = 32;
 const BUFFER_BYTES: u64 = TIMESTAMP_BYTES + STATS_CAPACITY as u64 * STAT_BYTES;
 /// Timed frames each pass's median is taken over.
@@ -123,7 +123,7 @@ pub struct TimedFrames {
 /// The GPU's pass timings for a capture, with the adapter they were taken on.
 #[derive(Clone, Debug)]
 pub struct GpuReadout {
-    pub adapter: wgpu::AdapterInfo,
+    pub adapter: horizon_vk::AdapterInfo,
     /// Horizon's own passes.
     pub own: Option<Readings>,
     /// The running shader pack's passes.
@@ -180,7 +180,10 @@ struct Entry {
 }
 
 /// A closure that records one part of a compute pass.
-pub type Part<'f> = (&'static str, &'f mut dyn FnMut(&mut wgpu::ComputePass<'_>));
+pub type Part<'f> = (
+    &'static str,
+    &'f mut dyn FnMut(&mut horizon_vk::ComputePass<'_>),
+);
 
 enum Stage {
     /// The next frame is timed.
@@ -194,9 +197,9 @@ enum Stage {
 }
 
 pub struct PassTiming {
-    queries: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    read: wgpu::Buffer,
+    queries: horizon_vk::QuerySet,
+    resolve: horizon_vk::Buffer,
+    read: horizon_vk::Buffer,
     period_ns: f32,
     stage: Stage,
     /// The spans of the timed frame, in order.
@@ -212,7 +215,7 @@ pub struct PassTiming {
     want_detail: bool,
     kind: FrameKind,
     /// Created by the first `set_detail(true)` on a device with pipeline statistics.
-    stats: Option<wgpu::QuerySet>,
+    stats: Option<horizon_vk::QuerySet>,
     /// The statistics queries of the timed frame, in query order.
     segments: Vec<Segment>,
     /// Each counted pass's last `WINDOW` counters frames.
@@ -222,7 +225,7 @@ pub struct PassTiming {
     /// Each part's last `WINDOW` times, by (pass, part).
     part_samples: Vec<(String, String, VecDeque<f32>)>,
     /// `mark`'s pipeline, for the target format it was made for.
-    marker: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    marker: Option<(horizon_vk::TextureFormat, horizon_vk::RenderPipeline)>,
     /// Least time between timed frames.
     pub gap: Duration,
     /// When the last timed frame began.
@@ -234,14 +237,14 @@ pub struct PassTiming {
 
 impl PassTiming {
     /// `None` when the device can't time passes.
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
+    pub fn new(device: &horizon_vk::Device, queue: &horizon_vk::Queue) -> Option<Self> {
         let has = device.features();
-        if !has.contains(wgpu::Features::TIMESTAMP_QUERY) {
+        if !has.contains(horizon_vk::Features::TIMESTAMP_QUERY) {
             return None;
         }
         let size = BUFFER_BYTES;
         let buffer = |label, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some(label),
                 size,
                 usage,
@@ -249,31 +252,31 @@ impl PassTiming {
             })
         };
         Some(Self {
-            queries: device.create_query_set(&wgpu::QuerySetDescriptor {
+            queries: device.create_query_set(&horizon_vk::QuerySetDescriptor {
                 label: Some("Shader pack pass timing"),
-                ty: wgpu::QueryType::Timestamp,
+                ty: horizon_vk::QueryType::Timestamp,
                 count: CAPACITY * 2,
             }),
             resolve: buffer(
                 "Shader pack timing resolve",
-                wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                horizon_vk::BufferUsages::QUERY_RESOLVE | horizon_vk::BufferUsages::COPY_SRC,
             ),
             read: buffer(
                 "Shader pack timing read",
-                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             ),
             period_ns: queue.get_timestamp_period(),
             stage: Stage::Idle,
             entries: Vec::new(),
             stamps_used: 0,
             last_pass: None,
-            parts_mode: if has.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES) {
+            parts_mode: if has.contains(horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_PASSES) {
                 PartsMode::InsidePasses
             } else {
                 PartsMode::SeparatePasses
             },
-            encoder_stamps: has.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
-            counters: has.contains(wgpu::Features::PIPELINE_STATISTICS_QUERY),
+            encoder_stamps: has.contains(horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
+            counters: has.contains(horizon_vk::Features::PIPELINE_STATISTICS_QUERY),
             fragment_unit: None,
             want_detail: false,
             kind: FrameKind::Plain,
@@ -291,17 +294,17 @@ impl PassTiming {
     }
 
     /// The features detail timing wants that the adapter has.
-    pub fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    pub fn features(adapter: &horizon_vk::Adapter) -> horizon_vk::Features {
         adapter.features()
-            & (wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES
-                | wgpu::Features::PIPELINE_STATISTICS_QUERY)
+            & (horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_PASSES
+                | horizon_vk::Features::PIPELINE_STATISTICS_QUERY)
     }
 
     /// A timer that records parts the given way.
     #[cfg(test)]
     pub fn with_parts_mode(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         mode: PartsMode,
     ) -> Option<Self> {
         let mut timing = Self::new(device, queue)?;
@@ -359,7 +362,7 @@ impl PassTiming {
 
     /// At the start of a frame's passes: moves the last timed frame along, and decides whether
     /// this one is timed.
-    pub fn begin(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    pub fn begin(&mut self, device: &horizon_vk::Device, queue: &horizon_vk::Queue) {
         match &self.stage {
             // A timed frame that was never submitted: time this one instead.
             Stage::Recording => self.stage = Stage::Idle,
@@ -378,7 +381,7 @@ impl PassTiming {
                 let flag = mapped.clone();
                 self.read
                     .slice(..bytes)
-                    .map_async(wgpu::MapMode::Read, move |r| {
+                    .map_async(horizon_vk::MapMode::Read, move |r| {
                         flag.store(r.is_ok(), Ordering::Release)
                     });
                 self.stage = Stage::Reading(mapped, bytes);
@@ -391,9 +394,9 @@ impl PassTiming {
             _ => {}
         }
         if self.want_detail && self.counters && self.stats.is_none() {
-            self.stats = Some(device.create_query_set(&wgpu::QuerySetDescriptor {
+            self.stats = Some(device.create_query_set(&horizon_vk::QuerySetDescriptor {
                 label: Some("Pass pipeline statistics"),
-                ty: wgpu::QueryType::PipelineStatistics(STAT_FLAGS),
+                ty: horizon_vk::QueryType::PipelineStatistics(STAT_FLAGS),
                 count: STATS_CAPACITY,
             }));
             self.fragment_unit = calibrate_fragment_unit(device, queue);
@@ -421,7 +424,7 @@ impl PassTiming {
     }
 
     /// Timestamp writes for the pass `name`, in a timed frame.
-    pub fn writes(&mut self, name: &str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+    pub fn writes(&mut self, name: &str) -> Option<horizon_vk::RenderPassTimestampWrites<'_>> {
         let i = self.push_pass(name)?;
         Some(stamps(&self.queries, i))
     }
@@ -429,7 +432,10 @@ impl PassTiming {
     /// Timestamp writes for the compute pass `name`, in a timed frame. Shader packs' compute
     /// passes come as `<program> (compute)`, apart from the fragment program of the same name
     /// (`deferred2.csh` beside `deferred2.fsh`), whose time theirs would otherwise add to.
-    pub fn compute_writes(&mut self, name: &str) -> Option<wgpu::ComputePassTimestampWrites<'_>> {
+    pub fn compute_writes(
+        &mut self,
+        name: &str,
+    ) -> Option<horizon_vk::ComputePassTimestampWrites<'_>> {
         let i = self.push_pass(name)?;
         Some(compute_stamps(&self.queries, i))
     }
@@ -480,7 +486,7 @@ impl PassTiming {
     /// Starts an encoder-level span `name` (a timed frame, on a device that can); give the result to `encoder_end`.
     pub fn encoder_begin(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         name: &str,
     ) -> Option<usize> {
         if !self.recording() || self.kind == FrameKind::Counters || !self.encoder_stamps {
@@ -492,7 +498,7 @@ impl PassTiming {
     }
 
     /// Ends the span `encoder_begin` started.
-    pub fn encoder_end(&mut self, encoder: &mut wgpu::CommandEncoder, entry: Option<usize>) {
+    pub fn encoder_end(&mut self, encoder: &mut horizon_vk::CommandEncoder, entry: Option<usize>) {
         if let Some(s) = entry.and_then(|i| self.entries[i].stamp) {
             encoder.write_timestamp(&self.queries, 2 * s + 1);
         }
@@ -502,14 +508,14 @@ impl PassTiming {
     /// the next pass counts from there, not from when the GPU queued it behind them.
     pub fn mark(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         (target, format): super::timing::Target,
     ) {
         if self.marker.as_ref().is_none_or(|(f, _)| *f != format) {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: Some("Shader pack timing mark"),
-                source: wgpu::ShaderSource::Wgsl(super::timing::MARKER.into()),
+                source: horizon_vk::ShaderSource::Wgsl(super::timing::MARKER.into()),
             });
             let pipeline = super::timing::end_pipeline(device, &module, format);
             self.marker = Some((format, pipeline));
@@ -519,15 +525,15 @@ impl PassTiming {
             return;
         };
         let (_, pipeline) = self.marker.as_ref().expect("made above");
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Shader pack timing mark"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             timestamp_writes: Some(stamps(&self.queries, i)),
@@ -539,7 +545,7 @@ impl PassTiming {
     }
 
     /// After the frame is submitted.
-    pub fn submitted(&mut self, queue: &wgpu::Queue) {
+    pub fn submitted(&mut self, queue: &horizon_vk::Queue) {
         if !matches!(self.stage, Stage::Recording) {
             return;
         }
@@ -759,11 +765,14 @@ impl PassTiming {
 }
 
 /// Draws a full-screen triangle on a small target with a statistics query and reads the count, once at setup.
-fn calibrate_fragment_unit(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<FragmentUnit> {
+fn calibrate_fragment_unit(
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
+) -> Option<FragmentUnit> {
     const SIDE: u32 = 64;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("Fragment counter calibration"),
-        source: wgpu::ShaderSource::Wgsl(
+        source: horizon_vk::ShaderSource::Wgsl(
             "@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
                 let p = vec2<f32>(f32((v << 1u) & 2u), f32(v & 2u));
                 return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
@@ -772,10 +781,10 @@ fn calibrate_fragment_unit(device: &wgpu::Device, queue: &wgpu::Queue) -> Option
                 .into(),
         ),
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: None,
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &module,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
@@ -784,58 +793,59 @@ fn calibrate_fragment_unit(device: &wgpu::Device, queue: &wgpu::Queue) -> Option
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &module,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+            targets: &[Some(horizon_vk::TextureFormat::Rgba8Unorm.into())],
         }),
         multiview_mask: None,
         cache: None,
     });
     let target = device
-        .create_texture(&wgpu::TextureDescriptor {
+        .create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: SIDE,
                 height: SIDE,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         })
         .create_view(&Default::default());
-    let queries = device.create_query_set(&wgpu::QuerySetDescriptor {
+    let queries = device.create_query_set(&horizon_vk::QuerySetDescriptor {
         label: None,
-        ty: wgpu::QueryType::PipelineStatistics(
-            wgpu::PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS,
+        ty: horizon_vk::QueryType::PipelineStatistics(
+            horizon_vk::PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS,
         ),
         count: 1,
     });
     let buffer = |usage| {
-        device.create_buffer(&wgpu::BufferDescriptor {
+        device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 8,
             usage,
             mapped_at_creation: false,
         })
     };
-    let resolve = buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
-    let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+    let resolve =
+        buffer(horizon_vk::BufferUsages::QUERY_RESOLVE | horizon_vk::BufferUsages::COPY_SRC);
+    let read = buffer(horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ);
     let mut encoder = device.create_command_encoder(&Default::default());
     {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Discard,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                    store: horizon_vk::StoreOp::Discard,
                 },
             })],
             ..Default::default()
@@ -848,8 +858,10 @@ fn calibrate_fragment_unit(device: &wgpu::Device, queue: &wgpu::Queue) -> Option
     encoder.resolve_query_set(&queries, 0..1, &resolve, 0);
     encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, 8);
     queue.submit([encoder.finish()]);
-    read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+    read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .ok()?;
     let count = u64::from_le_bytes(
         read.slice(..).get_mapped_range().ok()?[..8]
             .try_into()
@@ -995,11 +1007,11 @@ fn median(window: &VecDeque<f32>) -> f32 {
 }
 
 fn begin<'e>(
-    encoder: &'e mut wgpu::CommandEncoder,
+    encoder: &'e mut horizon_vk::CommandEncoder,
     label: &str,
-    timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
-) -> wgpu::ComputePass<'e> {
-    encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+    timestamp_writes: Option<horizon_vk::ComputePassTimestampWrites<'_>>,
+) -> horizon_vk::ComputePass<'e> {
+    encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
         label: Some(label),
         timestamp_writes,
     })
@@ -1007,7 +1019,7 @@ fn begin<'e>(
 
 /// A compute pass `name` made of `parts`: one pass, or in a parts frame each part timed.
 pub fn compute_parts(
-    encoder: &mut wgpu::CommandEncoder,
+    encoder: &mut horizon_vk::CommandEncoder,
     timing: Option<&mut PassTiming>,
     name: &str,
     parts: &mut [Part<'_>],
@@ -1057,16 +1069,16 @@ pub fn compute_parts(
 
 /// A render pass whose open statistics query ends when it drops, so none is left open at the pass's end.
 pub struct CountedPass<'e> {
-    pass: wgpu::RenderPass<'e>,
+    pass: horizon_vk::RenderPass<'e>,
     counting: bool,
     owner: Option<usize>,
     pixels: u64,
     /// The draw group being timed (`stage`): its timestamp pair and the timer's queries.
-    stage: Option<(u32, wgpu::QuerySet)>,
+    stage: Option<(u32, horizon_vk::QuerySet)>,
 }
 
 impl<'e> std::ops::Deref for CountedPass<'e> {
-    type Target = wgpu::RenderPass<'e>;
+    type Target = horizon_vk::RenderPass<'e>;
     fn deref(&self) -> &Self::Target {
         &self.pass
     }
@@ -1091,7 +1103,7 @@ impl Drop for CountedPass<'_> {
 
 impl<'e> CountedPass<'e> {
     /// A pass that never counts.
-    pub fn plain(pass: wgpu::RenderPass<'e>) -> Self {
+    pub fn plain(pass: horizon_vk::RenderPass<'e>) -> Self {
         Self {
             pass,
             counting: false,
@@ -1141,7 +1153,7 @@ impl<'e> CountedPass<'e> {
 /// Counts `pass` as the segment `first` of the pass the timer's last `writes` made, in a counters frame.
 pub fn counted<'e>(
     timing: Option<&mut PassTiming>,
-    pass: wgpu::RenderPass<'e>,
+    pass: horizon_vk::RenderPass<'e>,
     pixels: u64,
     first: &str,
 ) -> CountedPass<'e> {
@@ -1189,8 +1201,8 @@ fn record<'a>(
 }
 
 /// Pass `i`'s beginning and end timestamps.
-fn stamps(queries: &wgpu::QuerySet, i: u32) -> wgpu::RenderPassTimestampWrites<'_> {
-    wgpu::RenderPassTimestampWrites {
+fn stamps(queries: &horizon_vk::QuerySet, i: u32) -> horizon_vk::RenderPassTimestampWrites<'_> {
+    horizon_vk::RenderPassTimestampWrites {
         query_set: queries,
         beginning_of_pass_write_index: Some(2 * i),
         end_of_pass_write_index: Some(2 * i + 1),
@@ -1198,8 +1210,11 @@ fn stamps(queries: &wgpu::QuerySet, i: u32) -> wgpu::RenderPassTimestampWrites<'
 }
 
 /// The compute pass's twin of `stamps`.
-fn compute_stamps(queries: &wgpu::QuerySet, i: u32) -> wgpu::ComputePassTimestampWrites<'_> {
-    wgpu::ComputePassTimestampWrites {
+fn compute_stamps(
+    queries: &horizon_vk::QuerySet,
+    i: u32,
+) -> horizon_vk::ComputePassTimestampWrites<'_> {
+    horizon_vk::ComputePassTimestampWrites {
         query_set: queries,
         beginning_of_pass_write_index: Some(2 * i),
         end_of_pass_write_index: Some(2 * i + 1),
@@ -1490,16 +1505,17 @@ mod tests {
     out[id.x] = a;
 }";
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
+        let instance =
+            horizon_vk::Instance::new(horizon_vk::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        let needed =
-            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES;
+        let needed = horizon_vk::Features::TIMESTAMP_QUERY
+            | horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_PASSES;
         if !adapter.features().contains(needed) {
             return None;
         }
         eprintln!("pass parts on {}", adapter.get_info().name);
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
             required_features: needed,
             ..Default::default()
         }))
@@ -1508,8 +1524,8 @@ mod tests {
 
     /// The pass's median and its parts' medians after 20 timed frames of light, heavy, light2.
     fn timed_parts(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         mode: Option<PartsMode>,
     ) -> (f32, Vec<(String, f32)>) {
         let mut timing = match mode {
@@ -1518,12 +1534,12 @@ mod tests {
         }
         .unwrap();
         timing.set_detail(true);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: horizon_vk::ShaderSource::Wgsl(SHADER.into()),
         });
         let pipeline = |entry| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                 label: None,
                 layout: None,
                 module: &module,
@@ -1533,24 +1549,24 @@ mod tests {
             })
         };
         let (light, heavy) = (pipeline("light"), pipeline("heavy"));
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 256 * 256 * 4,
-            usage: wgpu::BufferUsages::STORAGE,
+            usage: horizon_vk::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let bind = |pipeline: &wgpu::ComputePipeline| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind = |pipeline: &horizon_vk::ComputePipeline| {
+            device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry {
+                entries: &[horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: buffer.as_entire_binding(),
                 }],
             })
         };
         let (light_group, heavy_group) = (bind(&light), bind(&heavy));
-        let run = |pass: &mut wgpu::ComputePass<'_>, pipeline, group, n| {
+        let run = |pass: &mut horizon_vk::ComputePass<'_>, pipeline, group, n| {
             pass.set_bind_group(0, group, &[]);
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(n, 1, 1);
@@ -1571,7 +1587,9 @@ mod tests {
             );
             queue.submit([encoder.finish()]);
             timing.submitted(queue);
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
         }
         let parent = timing.medians().into_iter().find(|m| m.0 == "parts");
         let mut parts = timing.part_medians();
@@ -1609,19 +1627,20 @@ mod tests {
     const QUAD_COUNT: u32 = 8;
     const SIDE: u32 = 64;
 
-    fn stats_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    fn stats_device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
+        let instance =
+            horizon_vk::Instance::new(horizon_vk::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        let needed = wgpu::Features::TIMESTAMP_QUERY
-            | wgpu::Features::PIPELINE_STATISTICS_QUERY
-            | wgpu::Features::SHADER_EARLY_DEPTH_TEST;
-        if adapter.get_info().backend != wgpu::Backend::Vulkan
+        let needed = horizon_vk::Features::TIMESTAMP_QUERY
+            | horizon_vk::Features::PIPELINE_STATISTICS_QUERY
+            | horizon_vk::Features::SHADER_EARLY_DEPTH_TEST;
+        if adapter.get_info().backend != horizon_vk::Backend::Vulkan
             || !adapter.features().contains(needed)
         {
             return None;
         }
         eprintln!("pass counters on {}", adapter.get_info().name);
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
             required_features: needed,
             ..Default::default()
         }))
@@ -1629,91 +1648,91 @@ mod tests {
     }
 
     struct Scene {
-        color: wgpu::TextureView,
-        depth: wgpu::TextureView,
-        pipeline: wgpu::RenderPipeline,
+        color: horizon_vk::TextureView,
+        depth: horizon_vk::TextureView,
+        pipeline: horizon_vk::RenderPipeline,
     }
 
     impl Scene {
-        fn new(device: &wgpu::Device) -> Self {
+        fn new(device: &horizon_vk::Device) -> Self {
             let target = |format, label| {
                 device
-                    .create_texture(&wgpu::TextureDescriptor {
+                    .create_texture(&horizon_vk::TextureDescriptor {
                         label: Some(label),
-                        size: wgpu::Extent3d {
+                        size: horizon_vk::Extent3d {
                             width: SIDE,
                             height: SIDE,
                             depth_or_array_layers: 1,
                         },
                         mip_level_count: 1,
                         sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
+                        dimension: horizon_vk::TextureDimension::D2,
                         format,
-                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT,
                         view_formats: &[],
                     })
                     .create_view(&Default::default())
             };
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: None,
-                source: wgpu::ShaderSource::Wgsl(QUADS.into()),
+                source: horizon_vk::ShaderSource::Wgsl(QUADS.into()),
             });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: None,
                 layout: None,
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some("vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
                 primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: Some(horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    depth_compare: Some(horizon_vk::CompareFunction::Less),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &module,
                     entry_point: Some("fs"),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+                    targets: &[Some(horizon_vk::TextureFormat::Rgba8Unorm.into())],
                 }),
                 multiview_mask: None,
                 cache: None,
             });
             Self {
-                color: target(wgpu::TextureFormat::Rgba8Unorm, "color"),
-                depth: target(wgpu::TextureFormat::Depth32Float, "depth"),
+                color: target(horizon_vk::TextureFormat::Rgba8Unorm, "color"),
+                depth: target(horizon_vk::TextureFormat::Depth32Float, "depth"),
                 pipeline,
             }
         }
 
         fn pass<'e>(
             &self,
-            encoder: &'e mut wgpu::CommandEncoder,
-            timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
-        ) -> wgpu::RenderPass<'e> {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            encoder: &'e mut horizon_vk::CommandEncoder,
+            timestamp_writes: Option<horizon_vk::RenderPassTimestampWrites<'_>>,
+        ) -> horizon_vk::RenderPass<'e> {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: None,
                 timestamp_writes,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &self.color,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                     view: &self.depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                    depth_ops: Some(horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(1.0),
+                        store: horizon_vk::StoreOp::Discard,
                     }),
                     stencil_ops: None,
                 }),
@@ -1724,13 +1743,13 @@ mod tests {
         }
     }
 
-    fn near_first(pass: &mut wgpu::RenderPass<'_>) {
+    fn near_first(pass: &mut horizon_vk::RenderPass<'_>) {
         for k in 0..QUAD_COUNT {
             pass.draw(0..6, k..k + 1);
         }
     }
 
-    fn far_first(pass: &mut wgpu::RenderPass<'_>) {
+    fn far_first(pass: &mut horizon_vk::RenderPass<'_>) {
         for k in (0..QUAD_COUNT).rev() {
             pass.draw(0..6, k..k + 1);
         }
@@ -1739,8 +1758,8 @@ mod tests {
     /// Starts the next frame of the wanted kind (frames alternate), and returns it recording.
     fn frame_of_kind(
         timing: &mut PassTiming,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         counts: bool,
     ) {
         for _ in 0..6 {
@@ -1748,20 +1767,24 @@ mod tests {
             if timing.recording() && (timing.counters_frame() == counts) {
                 return;
             }
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
         }
         panic!("no frame of the wanted kind");
     }
 
     fn finish(
         timing: &mut PassTiming,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: horizon_vk::CommandEncoder,
     ) {
         queue.submit([encoder.finish()]);
         timing.submitted(queue);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
     }
 
     #[test]
@@ -1806,7 +1829,9 @@ mod tests {
         finish(&mut timing, &device, &queue, encoder);
         for _ in 0..4 {
             timing.begin(&device, &queue);
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
         }
 
         let counters = timing.counter_medians();
@@ -1858,22 +1883,24 @@ mod tests {
     #[ignore = "daily"]
     fn stages_split_a_render_pass_in_a_plain_frame_and_kept_frames_hold_them() {
         let _gpu = crate::gfx::test_gpu::lock();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance =
+            horizon_vk::Instance::new(horizon_vk::InstanceDescriptor::new_without_display_handle());
         let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
             return;
         };
-        let needed = wgpu::Features::TIMESTAMP_QUERY
-            | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES
-            | wgpu::Features::SHADER_EARLY_DEPTH_TEST;
+        let needed = horizon_vk::Features::TIMESTAMP_QUERY
+            | horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_PASSES
+            | horizon_vk::Features::SHADER_EARLY_DEPTH_TEST;
         if !adapter.features().contains(needed) {
             eprintln!("no GPU with timestamps inside passes: skipped");
             return;
         }
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: needed,
-            ..Default::default()
-        }))
-        .unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+                required_features: needed,
+                ..Default::default()
+            }))
+            .unwrap();
         device.on_uncaptured_error(std::sync::Arc::new(|e| panic!("{e}")));
         let scene = Scene::new(&device);
         let mut timing = PassTiming::new(&device, &queue).unwrap();

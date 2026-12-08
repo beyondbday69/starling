@@ -423,10 +423,10 @@ impl Game<'_> {
             .renderer
             .as_ref()
             .map_or("", |r| match r.config.present_mode {
-                wgpu::PresentMode::Immediate => " (immediate)",
-                wgpu::PresentMode::Mailbox => " (mailbox)",
-                wgpu::PresentMode::Fifo => " (fifo)",
-                wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)",
+                horizon_vk::PresentMode::Immediate => " (immediate)",
+                horizon_vk::PresentMode::Mailbox => " (mailbox)",
+                horizon_vk::PresentMode::Fifo => " (fifo)",
+                horizon_vk::PresentMode::FifoRelaxed => " (fifo relaxed)",
                 _ => "",
             });
         let refresh = self.debug_refresh_rate().map_or("0".into(), |mhz| {
@@ -502,7 +502,7 @@ impl Game<'_> {
                     framebuffer[0],
                     framebuffer[1],
                     // Metal adapters report no PCI vendor.
-                    if info.vendor == 0 && info.backend == wgpu::Backend::Metal {
+                    if info.vendor == 0 && info.backend == horizon_vk::Backend::Metal {
                         "Apple".into()
                     } else {
                         debug_overlay::vendor_name(info.vendor)
@@ -531,11 +531,11 @@ impl Game<'_> {
                 d.group("system", [format!("Resolution Scale: {scale}% (dynamic)")]);
             }
             let kind = match info.device_type {
-                wgpu::DeviceType::IntegratedGpu => " (iGPU)",
-                wgpu::DeviceType::DiscreteGpu => " (dGPU)",
-                wgpu::DeviceType::VirtualGpu => " (vGPU)",
-                wgpu::DeviceType::Cpu => " (software)",
-                wgpu::DeviceType::Other => "",
+                horizon_vk::DeviceType::IntegratedGpu => " (iGPU)",
+                horizon_vk::DeviceType::DiscreteGpu => " (dGPU)",
+                horizon_vk::DeviceType::VirtualGpu => " (vGPU)",
+                horizon_vk::DeviceType::Cpu => " (software)",
+                horizon_vk::DeviceType::Other => "",
             };
             let driver = format!("{} {}", info.driver, info.driver_info);
             d.group(

@@ -72,11 +72,11 @@ pub fn phase(v: &WeatherVertex, time: Time) -> [f32; 2] {
 }
 
 /// One kind's sprite copied out of the shared atlas: the sprite's rectangle (bits) and its view.
-type Sprite = Option<([u32; 4], wgpu::TextureView)>;
+type Sprite = Option<([u32; 4], horizon_vk::TextureView)>;
 
 /// The pack's weather vertices and the rain and snow sprites, kept across frames.
 pub struct PackWeather {
-    vertices: wgpu::Buffer,
+    vertices: horizon_vk::Buffer,
     capacity: usize,
     scratch: Vec<Vertex>,
     sprites: [Sprite; 2],
@@ -85,7 +85,7 @@ pub struct PackWeather {
 }
 
 impl PackWeather {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &horizon_vk::Device) -> Self {
         Self {
             vertices: Self::buffer(device, 64),
             capacity: 64,
@@ -95,11 +95,11 @@ impl PackWeather {
         }
     }
 
-    fn buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    fn buffer(device: &horizon_vk::Device, capacity: usize) -> horizon_vk::Buffer {
+        device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack weather"),
             size: (capacity * std::mem::size_of::<Vertex>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
@@ -108,13 +108,13 @@ impl PackWeather {
     /// the sprites they read. `None` when there is none.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut super::upload::Uploads,
-        atlas: &wgpu::Texture,
+        atlas: &horizon_vk::Texture,
         weather: &[WeatherVertex],
         time: Time,
-        indices: &wgpu::Buffer,
+        indices: &horizon_vk::Buffer,
     ) -> Option<Weather> {
         if weather.is_empty() {
             return None;
@@ -170,11 +170,11 @@ impl PackWeather {
 /// A texture holding the atlas's texels under `rect` (normalised x, y, width, height), as
 /// Horizon's weather shader reads them (`weather_texel`).
 pub(super) fn copy_sprite(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
-    atlas: &wgpu::Texture,
+    device: &horizon_vk::Device,
+    encoder: &mut horizon_vk::CommandEncoder,
+    atlas: &horizon_vk::Texture,
     rect: [f32; 4],
-) -> wgpu::TextureView {
+) -> horizon_vk::TextureView {
     let size = [atlas.width() as f32, atlas.height() as f32];
     let origin = [0, 1].map(|i| (rect[i] * size[i]).round() as u32);
     let extent = [0, 1].map(|i| ((rect[i + 2] * size[i]).round() as u32).max(1));
@@ -185,37 +185,37 @@ pub(super) fn copy_sprite(
                 .max(1),
         )
     });
-    let size = wgpu::Extent3d {
+    let size = horizon_vk::Extent3d {
         width: extent[0],
         height: extent[1],
         depth_or_array_layers: 1,
     };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.create_texture(&horizon_vk::TextureDescriptor {
         label: Some("Shader pack weather sprite"),
         size,
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+        dimension: horizon_vk::TextureDimension::D2,
         format: atlas.format(),
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
         view_formats: &[],
     });
     encoder.copy_texture_to_texture(
-        wgpu::TexelCopyTextureInfo {
+        horizon_vk::TexelCopyTextureInfo {
             texture: atlas,
             mip_level: 0,
-            origin: wgpu::Origin3d {
+            origin: horizon_vk::Origin3d {
                 x: origin[0],
                 y: origin[1],
                 z: 0,
             },
-            aspect: wgpu::TextureAspect::All,
+            aspect: horizon_vk::TextureAspect::All,
         },
-        wgpu::TexelCopyTextureInfo {
+        horizon_vk::TexelCopyTextureInfo {
             texture: &texture,
             mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
+            origin: horizon_vk::Origin3d::ZERO,
+            aspect: horizon_vk::TextureAspect::All,
         },
         size,
     );

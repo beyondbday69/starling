@@ -12,7 +12,7 @@ use winit::{
 struct Frames {
     window: Arc<Window>,
     compositor: Compositor,
-    textures: [wgpu::Texture; 2],
+    textures: [horizon_vk::Texture; 2],
 }
 
 impl Frames {
@@ -24,35 +24,37 @@ impl Frames {
                     .with_inner_size(winit::dpi::PhysicalSize::new(640, 360)),
             )?,
         );
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(
-            Box::new(window.clone()),
-        ));
+        let instance = horizon_vk::Instance::new(
+            horizon_vk::InstanceDescriptor::new_with_display_handle(Box::new(window.clone())),
+        );
         let surface = instance.create_surface(window.clone())?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))?;
+        let adapter = pollster::block_on(instance.request_adapter(
+            &horizon_vk::RequestAdapterOptions {
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            },
+        ))?;
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
         let textures = [[0, 0, 255, 255], [255, 0, 0, 255]].map(|pixel| {
-            let size = wgpu::Extent3d {
+            let size = horizon_vk::Extent3d {
                 width: 320,
                 height: 360,
                 depth_or_array_layers: 1,
             };
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
+            let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Offscreen view"),
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Bgra8Unorm,
-                usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Bgra8Unorm,
+                usage: horizon_vk::TextureUsages::COPY_SRC | horizon_vk::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
             queue.write_texture(
                 texture.as_image_copy(),
                 &pixel.repeat(320 * 360),
-                wgpu::TexelCopyBufferLayout {
+                horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(320 * 4),
                     rows_per_image: Some(360),

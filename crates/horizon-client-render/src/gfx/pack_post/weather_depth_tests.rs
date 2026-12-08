@@ -1,7 +1,7 @@
 //! Original synthetic weather oracle: no pack assets or external shader algorithms.
 use super::*;
+use horizon_vk::util::DeviceExt;
 use std::io::{Cursor, Write};
-use wgpu::util::DeviceExt;
 
 #[test]
 #[ignore = "requires a host GPU; missing adapter is a failure"]
@@ -10,11 +10,12 @@ fn rain_and_snow_leave_depth_alone_whatever_rain_depth_says() {
     let instance = crate::gfx::test_gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     eprintln!("Weather depth GPU: {:?}", adapter.get_info());
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: adapter.limits(),
-        ..Default::default()
-    }))
-    .unwrap();
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .unwrap();
     let mut depth_failures = Vec::new();
     // Iris 1.11.7 left no rain or snow in `depthtex0` with `rain.depth` absent, true or false,
     // drawn by `gbuffers_weather` or its fallback (probe packs of ours, #10492).
@@ -27,19 +28,19 @@ fn rain_and_snow_leave_depth_alone_whatever_rain_depth_says() {
                 let mut encoder = device.create_command_encoder(&Default::default());
                 let targets = post.targets.as_ref().unwrap();
                 let color = &targets.color[0].as_ref().unwrap()[0];
-                encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                     color_attachments: &[attach(
                         color,
-                        wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLUE),
-                            store: wgpu::StoreOp::Store,
+                        horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLUE),
+                            store: horizon_vk::StoreOp::Store,
                         },
                     )],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                         view: &targets.depth,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(0.5),
-                            store: wgpu::StoreOp::Store,
+                        depth_ops: Some(horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(0.5),
+                            store: horizon_vk::StoreOp::Store,
                         }),
                         stencil_ops: None,
                     }),
@@ -59,9 +60,13 @@ fn rain_and_snow_leave_depth_alone_whatever_rain_depth_says() {
                 let depths = readback(&device, &mut encoder, &targets.depth_texture);
                 queue.submit([encoder.finish()]);
                 for buffer in [&colors, &depths] {
-                    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+                    buffer
+                        .slice(..)
+                        .map_async(horizon_vk::MapMode::Read, |_| {});
                 }
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                device
+                    .poll(horizon_vk::PollType::wait_indefinitely())
+                    .unwrap();
                 let colors = colors.slice(..).get_mapped_range().unwrap();
                 let depths = depths.slice(..).get_mapped_range().unwrap();
                 for y in 0..size[1] as usize {
@@ -105,9 +110,9 @@ fn rain_and_snow_leave_depth_alone_whatever_rain_depth_says() {
 }
 
 fn pack(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    adapter: &wgpu::Adapter,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
+    adapter: &horizon_vk::Adapter,
     program: &str,
     property: &str,
 ) -> PackPost {
@@ -149,18 +154,18 @@ fn pack(
     assert!(post.notes.is_empty(), "{:?}", post.notes);
     assert_eq!(post.weather.as_ref().unwrap().name, program);
     let lightmap = device
-        .create_texture(&wgpu::TextureDescriptor {
+        .create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&Default::default());
@@ -169,7 +174,7 @@ fn pack(
         queue,
         adapter,
         post,
-        wgpu::TextureFormat::Rgba8Unorm,
+        horizon_vk::TextureFormat::Rgba8Unorm,
         World {
             atlas: None,
             material_maps: None,
@@ -195,7 +200,7 @@ fn pack(
     post
 }
 
-fn geometry(device: &wgpu::Device) -> Weather {
+fn geometry(device: &horizon_vk::Device) -> Weather {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     for quad in 0..6u32 {
@@ -225,15 +230,21 @@ fn geometry(device: &wgpu::Device) -> Weather {
         indices.extend([0, 1, 2, 0, 2, 3].map(|i| quad * 4 + i));
     }
     let buffer = |contents: &[u8], usage| {
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents,
             usage,
         })
     };
     Weather {
-        vertices: buffer(bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
-        indices: buffer(bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
+        vertices: buffer(
+            bytemuck::cast_slice(&vertices),
+            horizon_vk::BufferUsages::VERTEX,
+        ),
+        indices: buffer(
+            bytemuck::cast_slice(&indices),
+            horizon_vk::BufferUsages::INDEX,
+        ),
         quads: [0..3, 3..6],
         sprites: [None, None],
         generation: 1,
@@ -241,28 +252,28 @@ fn geometry(device: &wgpu::Device) -> Weather {
 }
 
 fn readback(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
-    texture: &wgpu::Texture,
-) -> wgpu::Buffer {
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+    device: &horizon_vk::Device,
+    encoder: &mut horizon_vk::CommandEncoder,
+    texture: &horizon_vk::Texture,
+) -> horizon_vk::Buffer {
+    let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: u64::from(256 * texture.height()),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
+        horizon_vk::TexelCopyTextureInfo {
             aspect: if texture.format().is_depth_stencil_format() {
-                wgpu::TextureAspect::DepthOnly
+                horizon_vk::TextureAspect::DepthOnly
             } else {
-                wgpu::TextureAspect::All
+                horizon_vk::TextureAspect::All
             },
             ..texture.as_image_copy()
         },
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
+            layout: horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(256),
                 rows_per_image: None,

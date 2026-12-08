@@ -11,8 +11,8 @@
 mod stitch;
 
 pub(super) struct PackAtlas {
-    texture: wgpu::Texture,
-    pub view: wgpu::TextureView,
+    texture: horizon_vk::Texture,
+    pub view: horizon_vk::TextureView,
     /// Sprites per row.
     pub columns: u32,
     /// A sprite's edge in pixels, at the first level.
@@ -31,9 +31,9 @@ struct Stitched {
     rects: Vec<[u32; 3]>,
     padding: u32,
     material: bool,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: horizon_vk::RenderPipeline,
     /// One per sprite array.
-    groups: Vec<wgpu::BindGroup>,
+    groups: Vec<horizon_vk::BindGroup>,
 }
 
 /// One sprite drawn into one level of a stitched atlas (`BLIT`'s instance).
@@ -113,9 +113,9 @@ impl PackAtlas {
     /// Copies `layers` layers of `arrays` (`split` per array, `sprite` pixels wide, `levels`
     /// mip levels); `None` when the grid is larger than the device allows.
     pub fn new(
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        arrays: &[wgpu::Texture],
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        arrays: &[horizon_vk::Texture],
         split: u32,
         layers: u32,
         sprite: u32,
@@ -133,9 +133,9 @@ impl PackAtlas {
 
     /// Encoded material channels must select an existing texel, including at distance.
     pub fn material(
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        arrays: &[wgpu::Texture],
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        arrays: &[horizon_vk::Texture],
         split: u32,
         layers: u32,
     ) -> Option<Self> {
@@ -143,9 +143,9 @@ impl PackAtlas {
     }
 
     fn with_levels(
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        arrays: &[wgpu::Texture],
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        arrays: &[horizon_vk::Texture],
         split: u32,
         layers: u32,
         sprite: u32,
@@ -160,20 +160,20 @@ impl PackAtlas {
         }
         // Levels past a sprite's single pixel would mix neighbours: stop there.
         let levels = levels.min(sprite.ilog2() + 1);
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Shader pack block atlas"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: columns * sprite,
                 height: rows * sprite,
                 depth_or_array_layers: 1,
             },
             mip_level_count: levels,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                | horizon_vk::TextureUsages::COPY_DST
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
@@ -195,9 +195,9 @@ impl PackAtlas {
     /// Levels option and the anisotropy bit; `None` when they don't fit the device.
     #[allow(clippy::too_many_arguments)]
     pub fn stitched(
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        arrays: &[wgpu::Texture],
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        arrays: &[horizon_vk::Texture],
         split: u32,
         sprite: u32,
         native: &[u32],
@@ -243,9 +243,9 @@ impl PackAtlas {
     /// Companion maps use the colour atlas's coordinates, not a second packing.
     pub fn material_for(
         &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        arrays: &[wgpu::Texture],
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        arrays: &[horizon_vk::Texture],
         layers: u32,
     ) -> Option<Self> {
         let Some(stitched) = &self.stitched else {
@@ -267,9 +267,9 @@ impl PackAtlas {
 
     #[allow(clippy::too_many_arguments)]
     fn with_rects(
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        arrays: &[wgpu::Texture],
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        arrays: &[horizon_vk::Texture],
         split: u32,
         sprite: u32,
         size: [u32; 2],
@@ -278,67 +278,69 @@ impl PackAtlas {
         levels: u32,
         material: bool,
     ) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Shader pack block atlas"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0],
                 height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: levels,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                | horizon_vk::TextureUsages::COPY_DST
+                | horizon_vk::TextureUsages::COPY_SRC
+                | horizon_vk::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Shader pack atlas sprites"),
-            source: wgpu::ShaderSource::Wgsl(BLIT.into()),
+            source: horizon_vk::ShaderSource::Wgsl(BLIT.into()),
         });
-        let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Shader pack atlas sprites"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Shader pack atlas sprites"),
-            bind_group_layouts: &[Some(&group_layout)],
-            ..Default::default()
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let group_layout =
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
+                label: Some("Shader pack atlas sprites"),
+                entries: &[horizon_vk::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: false },
+                        view_dimension: horizon_vk::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Shader pack atlas sprites"),
+                bind_group_layouts: &[Some(&group_layout)],
+                ..Default::default()
+            });
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Shader pack atlas sprites"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+                buffers: &[Some(horizon_vk::VertexBufferLayout {
                     array_stride: std::mem::size_of::<BlitSprite>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Sint32x4, 1 => Uint32x4],
+                    step_mode: horizon_vk::VertexStepMode::Instance,
+                    attributes: &horizon_vk::vertex_attr_array![0 => Sint32x4, 1 => Uint32x4],
                 })],
             },
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &module,
                 entry_point: Some(if material { "fs_material" } else { "fs" }),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+                targets: &[Some(horizon_vk::TextureFormat::Rgba8Unorm.into())],
             }),
             multiview_mask: None,
             cache: None,
@@ -346,14 +348,14 @@ impl PackAtlas {
         let groups = arrays
             .iter()
             .map(|array| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("Shader pack atlas sprites"),
                     layout: &group_layout,
-                    entries: &[wgpu::BindGroupEntry {
+                    entries: &[horizon_vk::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&array.create_view(
-                            &wgpu::TextureViewDescriptor {
-                                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                        resource: horizon_vk::BindingResource::TextureView(&array.create_view(
+                            &horizon_vk::TextureViewDescriptor {
+                                dimension: Some(horizon_vk::TextureViewDimension::D2Array),
                                 ..Default::default()
                             },
                         )),
@@ -412,9 +414,9 @@ impl PackAtlas {
     /// Copies `layers` from the sprite arrays again, every level.
     pub fn copy(
         &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        arrays: &[wgpu::Texture],
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        arrays: &[horizon_vk::Texture],
         layers: impl IntoIterator<Item = u32>,
     ) {
         if let Some(stitched) = &self.stitched {
@@ -428,27 +430,27 @@ impl PackAtlas {
             for level in 0..self.texture.mip_level_count() {
                 let edge = self.sprite >> level;
                 encoder.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo {
+                    horizon_vk::TexelCopyTextureInfo {
                         texture: array,
                         mip_level: level,
-                        origin: wgpu::Origin3d {
+                        origin: horizon_vk::Origin3d {
                             x: 0,
                             y: 0,
                             z: layer % self.split,
                         },
-                        aspect: wgpu::TextureAspect::All,
+                        aspect: horizon_vk::TextureAspect::All,
                     },
-                    wgpu::TexelCopyTextureInfo {
+                    horizon_vk::TexelCopyTextureInfo {
                         texture: &self.texture,
                         mip_level: level,
-                        origin: wgpu::Origin3d {
+                        origin: horizon_vk::Origin3d {
                             x: column * edge,
                             y: row * edge,
                             z: 0,
                         },
-                        aspect: wgpu::TextureAspect::All,
+                        aspect: horizon_vk::TextureAspect::All,
                     },
-                    wgpu::Extent3d {
+                    horizon_vk::Extent3d {
                         width: edge,
                         height: edge,
                         depth_or_array_layers: 1,
@@ -463,8 +465,8 @@ impl PackAtlas {
     fn draw_sprites(
         &self,
         stitched: &Stitched,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         layers: impl IntoIterator<Item = u32>,
     ) {
         let mut layers: Vec<u32> = layers
@@ -499,30 +501,32 @@ impl PackAtlas {
                 });
             }
         }
-        let buffer = wgpu::util::DeviceExt::create_buffer_init(
+        let buffer = horizon_vk::util::DeviceExt::create_buffer_init(
             device,
-            &wgpu::util::BufferInitDescriptor {
+            &horizon_vk::util::BufferInitDescriptor {
                 label: Some("Shader pack atlas sprites"),
                 contents: bytemuck::cast_slice(&sprites),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: horizon_vk::BufferUsages::VERTEX,
             },
         );
         let per_level = layers.len() as u32;
         for level in 0..levels {
-            let view = self.texture.create_view(&wgpu::TextureViewDescriptor {
-                base_mip_level: level,
-                mip_level_count: Some(1),
-                ..Default::default()
-            });
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let view = self
+                .texture
+                .create_view(&horizon_vk::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                });
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("Shader pack atlas sprites"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Load,
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
@@ -915,30 +919,31 @@ mod tests {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&Default::default())).unwrap();
         let (split, layers, sprite) = (3u32, 5u32, 2u32);
-        let arrays: Vec<wgpu::Texture> = (0..2)
+        let arrays: Vec<horizon_vk::Texture> = (0..2)
             .map(|a| {
                 let count = (layers - a * split).min(split);
                 let pixels: Vec<u8> = (0..count)
                     .flat_map(|l| [(a * split + l) as u8 * 40, 0, 0, 255].repeat(4))
                     .collect();
-                wgpu::util::DeviceExt::create_texture_with_data(
+                horizon_vk::util::DeviceExt::create_texture_with_data(
                     &device,
                     &queue,
-                    &wgpu::TextureDescriptor {
+                    &horizon_vk::TextureDescriptor {
                         label: None,
-                        size: wgpu::Extent3d {
+                        size: horizon_vk::Extent3d {
                             width: sprite,
                             height: sprite,
                             depth_or_array_layers: count,
                         },
                         mip_level_count: 1,
                         sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+                        dimension: horizon_vk::TextureDimension::D2,
+                        format: horizon_vk::TextureFormat::Rgba8Unorm,
+                        usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                            | horizon_vk::TextureUsages::COPY_SRC,
                         view_formats: &[],
                     },
-                    wgpu::util::TextureDataOrder::LayerMajor,
+                    horizon_vk::util::TextureDataOrder::LayerMajor,
                     &pixels,
                 )
             })
@@ -946,31 +951,33 @@ mod tests {
         let mut encoder = device.create_command_encoder(&Default::default());
         let atlas = PackAtlas::new(&device, &mut encoder, &arrays, split, layers, sprite).unwrap();
         assert_eq!((atlas.columns, atlas.size()), (3, [6, 4]));
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
+        let read = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 256 * 4,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
             atlas.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(256),
                     rows_per_image: None,
                 },
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: 6,
                 height: 4,
                 depth_or_array_layers: 1,
             },
         );
         queue.submit([encoder.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let data = read.slice(..).get_mapped_range().unwrap();
         let red = |x: usize, y: usize| data[y * 256 + x * 4];
         // Layer 4 (second array, its second layer) is in row 1, column 1.
@@ -982,10 +989,10 @@ mod tests {
     /// them: each layer scaled up by whole pixels at level 0, its own pixels from the level where
     /// it has its own size. Every pixel of a layer's own image differs: (layer, x, y, 255).
     pub(super) fn upscaled_array(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         native: &[u32],
-    ) -> wgpu::Texture {
+    ) -> horizon_vk::Texture {
         let sprite = native.iter().copied().max().unwrap();
         let levels = sprite.ilog2() + 1;
         let mut data = Vec::new();
@@ -1006,24 +1013,25 @@ mod tests {
                 }
             }
         }
-        wgpu::util::DeviceExt::create_texture_with_data(
+        horizon_vk::util::DeviceExt::create_texture_with_data(
             device,
             queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: sprite,
                     height: sprite,
                     depth_or_array_layers: native.len() as u32,
                 },
                 mip_level_count: levels,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &data,
         )
     }
@@ -1049,31 +1057,33 @@ mod tests {
             atlas.rects_table(),
             [9 | 1 << 16, 2, 1 | 1 << 16, 4, 9 | 5 << 16, 1]
         );
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
+        let read = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 256 * 8,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
             atlas.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(256),
                     rows_per_image: None,
                 },
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: 16,
                 height: 8,
                 depth_or_array_layers: 1,
             },
         );
         queue.submit([encoder.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let data = read.slice(..).get_mapped_range().unwrap();
         let at = |x: usize, y: usize| {
             let i = y * 256 + x * 4;
@@ -1138,24 +1148,25 @@ mod tests {
                 ]
             };
             let pixels: Vec<_> = markers.iter().flat_map(|m| m.repeat(4)).collect();
-            let array = wgpu::util::DeviceExt::create_texture_with_data(
+            let array = horizon_vk::util::DeviceExt::create_texture_with_data(
                 &device,
                 &queue,
-                &wgpu::TextureDescriptor {
+                &horizon_vk::TextureDescriptor {
                     label: None,
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: 2,
                         height: 2,
                         depth_or_array_layers: 3,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    dimension: horizon_vk::TextureDimension::D2,
+                    format: horizon_vk::TextureFormat::Rgba8Unorm,
+                    usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                        | horizon_vk::TextureUsages::COPY_DST,
                     view_formats: &[],
                 },
-                wgpu::util::TextureDataOrder::LayerMajor,
+                horizon_vk::util::TextureDataOrder::LayerMajor,
                 &pixels,
             );
             let arrays = [array];
@@ -1173,7 +1184,7 @@ mod tests {
                 queue.write_texture(
                     arrays[0].as_image_copy(),
                     &changed.repeat(12),
-                    wgpu::TexelCopyBufferLayout {
+                    horizon_vk::TexelCopyBufferLayout {
                         bytes_per_row: Some(8),
                         rows_per_image: Some(2),
                         offset: 0,
@@ -1182,17 +1193,17 @@ mod tests {
                 );
                 material.copy(&device, &mut encoder, &arrays, [0]);
             }
-            let read = device.create_buffer(&wgpu::BufferDescriptor {
+            let read = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: 256 * 8,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
             encoder.copy_texture_to_buffer(
                 material.texture.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
+                horizon_vk::TexelCopyBufferInfo {
                     buffer: &read,
-                    layout: wgpu::TexelCopyBufferLayout {
+                    layout: horizon_vk::TexelCopyBufferLayout {
                         bytes_per_row: Some(256),
                         ..Default::default()
                     },
@@ -1201,8 +1212,10 @@ mod tests {
             );
             queue.submit([encoder.finish()]);
             encoder = device.create_command_encoder(&Default::default());
-            read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             let data = read.slice(..).get_mapped_range().unwrap();
             // Independent, hand-worked colour rectangles, including all padding pixels.
             for (layer, [x, y, side]) in [[9usize, 1, 2], [1, 1, 4], [9, 5, 1]]
@@ -1249,18 +1262,18 @@ mod tests {
             return;
         };
         let (device, _) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 16,
                 height: 16,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());

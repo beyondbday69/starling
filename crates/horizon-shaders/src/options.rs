@@ -86,8 +86,6 @@ pub fn with_options(pack: &Pack, macros: &crate::Macros) -> crate::Macros {
     out
 }
 
-/// The macros `shaders.properties` is read with: the pack's options over `macros`. No
-/// `IRIS_FEATURE_<name>` is among them (spec OQ-2), so what a pack puts behind one is not read.
 pub fn properties_macros(pack: &Pack, macros: &crate::Macros) -> crate::Macros {
     with_options(pack, macros)
 }
@@ -102,6 +100,7 @@ pub fn read_properties(
 ) -> (crate::Properties, Vec<String>) {
     let text = pack.read_text("shaders.properties").unwrap_or_default();
     let properties = crate::Properties::parse(&text, &properties_macros(pack, macros));
+    macros.sync_requested_features(&properties);
     let notes = crate::Macros::feature_notes(&properties);
     (properties, notes)
 }
@@ -422,18 +421,15 @@ iris.features.required = NOT_A_FEATURE
         let (properties, notes) = read_properties(&pack, &mut macros);
         assert_eq!(properties.get("screen"), Some("x"));
         assert_eq!(properties.get("vendor"), Some("other"));
-        assert!(!macros.is_defined("IRIS_FEATURE_SSBO"));
+        assert!(macros.is_defined("IRIS_FEATURE_SSBO"));
         assert_eq!(
             notes,
             ["the pack requires `NOT_A_FEATURE`, which is not supported yet"]
         );
     }
 
-    /// Neither `shaders.properties` nor the programs see an `IRIS_FEATURE_<name>` (spec OQ-2):
-    /// what a pack puts behind one is skipped, for an optional, a required, an unlisted and an
-    /// unknown feature alike, and a required feature Horizon has gets no note.
     #[test]
-    fn properties_and_programs_see_no_feature_macro() {
+    fn properties_and_programs_see_supported_feature_macros() {
         let bytes = crate::pack::tests::zip(&[(
             "shaders/shaders.properties",
             "iris.features.required = COMPUTE_SHADERS\n\
@@ -447,9 +443,9 @@ iris.features.required = NOT_A_FEATURE
         let mut macros = crate::Macros::standard();
         let (properties, notes) = read_properties(&pack, &mut macros);
         let read = |name: &str| properties.get(&format!("uniform.float.{name}")).is_some();
-        assert!(!read("optional") && !read("required") && !read("unlisted") && !read("unknown"));
+        assert!(read("optional") && read("required") && read("unlisted") && !read("unknown"));
         assert!(notes.is_empty());
-        assert!(!macros.is_defined("IRIS_FEATURE_CUSTOM_IMAGES"));
+        assert!(macros.is_defined("IRIS_FEATURE_CUSTOM_IMAGES"));
     }
 
     #[test]

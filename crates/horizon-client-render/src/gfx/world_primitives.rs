@@ -56,14 +56,14 @@ struct Globals {
 /// The pipelines and buffers that draw a [`Batch`].
 pub struct WorldPrimitives {
     /// Depth tested, then seen through walls.
-    quad_pipelines: [wgpu::RenderPipeline; 2],
-    line_pipelines: [wgpu::RenderPipeline; 2],
-    layout: wgpu::BindGroupLayout,
-    globals: wgpu::Buffer,
-    sampler: wgpu::Sampler,
-    quads: wgpu::Buffer,
-    lines: wgpu::Buffer,
-    indices: wgpu::Buffer,
+    quad_pipelines: [horizon_vk::RenderPipeline; 2],
+    line_pipelines: [horizon_vk::RenderPipeline; 2],
+    layout: horizon_vk::BindGroupLayout,
+    globals: horizon_vk::Buffer,
+    sampler: horizon_vk::Sampler,
+    quads: horizon_vk::Buffer,
+    lines: horizon_vk::Buffer,
+    indices: horizon_vk::Buffer,
     index_quads: u32,
     group: Option<AtlasGroup>,
     quad_vertices: Vec<Vertex>,
@@ -78,87 +78,90 @@ pub struct WorldPrimitives {
 }
 
 struct AtlasGroup {
-    view: wgpu::TextureView,
-    group: wgpu::BindGroup,
+    view: horizon_vk::TextureView,
+    group: horizon_vk::BindGroup,
 }
 
 /// Copies bytes into a buffer as part of the frame (the renderer's staging uploads, or the
 /// queue in a test). The callback consumes the bytes before returning; they may be reused.
-pub type Upload<'u> = &'u mut dyn FnMut(&wgpu::Buffer, &[u8]);
+pub type Upload<'u> = &'u mut dyn FnMut(&horizon_vk::Buffer, &[u8]);
 
 impl WorldPrimitives {
     /// Pipelines drawing into `color_format` over a reversed Depth32Float depth, decoding their
     /// colours where the frame holds linear light (`linear`).
-    pub fn new(device: &wgpu::Device, (color_format, linear): (wgpu::TextureFormat, bool)) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub fn new(
+        device: &horizon_vk::Device,
+        (color_format, linear): (horizon_vk::TextureFormat, bool),
+    ) -> Self {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("World primitives"),
-            source: wgpu::ShaderSource::Wgsl(shader().into()),
+            source: horizon_vk::ShaderSource::Wgsl(shader().into()),
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("World primitives"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                    visibility: horizon_vk::ShaderStages::VERTEX,
+                    ty: horizon_vk::BindingType::Buffer {
+                        ty: horizon_vk::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("World primitives"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let quad_attributes =
-            wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint32];
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("World primitives"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let quad_attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint32];
         let line_attributes =
-            wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Unorm8x4,3=>Float32];
-        let quad_buffers = [Some(wgpu::VertexBufferLayout {
+            horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Unorm8x4,3=>Float32];
+        let quad_buffers = [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &quad_attributes,
         })];
-        let line_buffers = [Some(wgpu::VertexBufferLayout {
+        let line_buffers = [Some(horizon_vk::VertexBufferLayout {
             array_stride: 32,
-            step_mode: wgpu::VertexStepMode::Instance,
+            step_mode: horizon_vk::VertexStepMode::Instance,
             attributes: &line_attributes,
         })];
         let pipeline = |label: &str,
                         entry: [&str; 2],
-                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                        buffers: &[Option<horizon_vk::VertexBufferLayout<'_>>],
                         topology,
                         through: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some(entry[0]),
                     compilation_options: Default::default(),
                     buffers,
                 },
-                primitive: wgpu::PrimitiveState {
+                primitive: horizon_vk::PrimitiveState {
                     topology,
                     // Seen from inside or behind as well: a box around the camera, a beam.
                     cull_mode: None,
@@ -166,29 +169,29 @@ impl WorldPrimitives {
                 },
                 // Blended over what is drawn, writing no depth: a translucent box doesn't hide
                 // the primitives behind it. Reversed depth: nearer is greater.
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: Some(horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(false),
                     depth_compare: Some(if through {
-                        wgpu::CompareFunction::Always
+                        horizon_vk::CompareFunction::Always
                     } else {
-                        wgpu::CompareFunction::GreaterEqual
+                        horizon_vk::CompareFunction::GreaterEqual
                     }),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some(entry[1]),
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants: &super::linear_blend::frame_constants(color_format, linear),
                         ..Default::default()
                     },
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format: color_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
+                        blend: Some(horizon_vk::BlendState::ALPHA_BLENDING),
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
@@ -197,8 +200,8 @@ impl WorldPrimitives {
         };
         let quads = ["vs_quad", "fs_quad"];
         let lines = ["vs_line", "fs_line"];
-        let list = wgpu::PrimitiveTopology::TriangleList;
-        let strip = wgpu::PrimitiveTopology::TriangleStrip;
+        let list = horizon_vk::PrimitiveTopology::TriangleList;
+        let strip = horizon_vk::PrimitiveTopology::TriangleStrip;
         let quad_pipelines = [
             pipeline("World primitives", quads, &quad_buffers, list, false),
             pipeline(
@@ -220,10 +223,10 @@ impl WorldPrimitives {
             ),
         ];
         let buffer = |label, size, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: usage | wgpu::BufferUsages::COPY_DST,
+                usage: usage | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         };
@@ -233,16 +236,20 @@ impl WorldPrimitives {
             globals: buffer(
                 "World primitive globals",
                 std::mem::size_of::<Globals>() as u64,
-                wgpu::BufferUsages::UNIFORM,
+                horizon_vk::BufferUsages::UNIFORM,
             ),
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+            sampler: device.create_sampler(&horizon_vk::SamplerDescriptor {
                 label: Some("World primitives"),
                 ..Default::default()
             }),
             layout,
-            quads: buffer("World primitive quads", 0, wgpu::BufferUsages::VERTEX),
-            lines: buffer("World primitive lines", 0, wgpu::BufferUsages::VERTEX),
-            indices: buffer("World primitive indices", 0, wgpu::BufferUsages::INDEX),
+            quads: buffer("World primitive quads", 0, horizon_vk::BufferUsages::VERTEX),
+            lines: buffer("World primitive lines", 0, horizon_vk::BufferUsages::VERTEX),
+            indices: buffer(
+                "World primitive indices",
+                0,
+                horizon_vk::BufferUsages::INDEX,
+            ),
             index_quads: 0,
             group: None,
             quad_vertices: Vec::new(),
@@ -257,14 +264,20 @@ impl WorldPrimitives {
     /// Reserves CPU and GPU geometry storage for `quads` and `lines`, total across both depth
     /// modes. Call before preparing a frame, at setup to avoid growth during submission. Only
     /// index growth uploads the full index array; prepare geometry again after buffer growth.
-    pub fn reserve(&mut self, device: &wgpu::Device, upload: Upload<'_>, quads: u32, lines: u32) {
+    pub fn reserve(
+        &mut self,
+        device: &horizon_vk::Device,
+        upload: Upload<'_>,
+        quads: u32,
+        lines: u32,
+    ) {
         self.quad_vertices
             .reserve((quads as usize * 4).saturating_sub(self.quad_vertices.len()));
         self.line_instances
             .reserve((lines as usize).saturating_sub(self.line_instances.len()));
-        let grow = |buffer: &mut wgpu::Buffer, bytes: u64| {
+        let grow = |buffer: &mut horizon_vk::Buffer, bytes: u64| {
             if buffer.size() < bytes {
-                *buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                *buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                     label: Some("World primitives"),
                     size: bytes.next_power_of_two(),
                     usage: buffer.usage(),
@@ -281,7 +294,7 @@ impl WorldPrimitives {
     }
 
     /// Reserves the shared quad indices for `quads` quads; growth uploads the full array.
-    fn reserve_indices(&mut self, device: &wgpu::Device, upload: Upload<'_>, quads: u32) {
+    fn reserve_indices(&mut self, device: &horizon_vk::Device, upload: Upload<'_>, quads: u32) {
         if quads > self.index_quads {
             let capacity = quads.next_power_of_two();
             self.index_data.extend(
@@ -290,7 +303,7 @@ impl WorldPrimitives {
             self.index_quads = capacity;
             let bytes: &[u8] = bytemuck::cast_slice(&self.index_data);
             if self.indices.size() < bytes.len() as u64 {
-                self.indices = device.create_buffer(&wgpu::BufferDescriptor {
+                self.indices = device.create_buffer(&horizon_vk::BufferDescriptor {
                     label: Some("World primitives"),
                     size: (bytes.len() as u64).next_power_of_two(),
                     usage: self.indices.usage(),
@@ -307,12 +320,12 @@ impl WorldPrimitives {
     /// frames within that capacity reuse it. Bindings are rebuilt only when the atlas view changes.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         upload: Upload<'_>,
         batch: &Batch<'_>,
         view_proj: Mat4,
         viewport: [u32; 2],
-        atlas: &wgpu::TextureView,
+        atlas: &horizon_vk::TextureView,
     ) -> bool {
         let quads = [batch.quads, batch.quads_through].map(|q| (q.len() / 4) as u32);
         let lines = [batch.lines, batch.lines_through].map(|l| l.len() as u32);
@@ -352,21 +365,21 @@ impl WorldPrimitives {
         if self.group.as_ref().is_none_or(|g| g.view != *atlas) {
             self.group = Some(AtlasGroup {
                 view: atlas.clone(),
-                group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+                group: device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("World primitives"),
                     layout: &self.layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: self.globals.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(atlas),
+                            resource: horizon_vk::BindingResource::TextureView(atlas),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                         },
                     ],
                 }),
@@ -381,7 +394,12 @@ impl WorldPrimitives {
     /// depth-tested quads and lines, then those seen through walls over everything, then the
     /// mods' pipeline quads in the order queued. Leaves the pass with its own pipeline, bind
     /// group 0 and buffers.
-    pub fn draw_through(&self, pass: &mut wgpu::RenderPass<'_>, next: &mut usize, stage: usize) {
+    pub fn draw_through(
+        &self,
+        pass: &mut horizon_vk::RenderPass<'_>,
+        next: &mut usize,
+        stage: usize,
+    ) {
         let (first, last) = (*next, stage.min(STAGES - 1));
         if first > last {
             return;
@@ -406,7 +424,7 @@ impl WorldPrimitives {
             if !quad_range.is_empty() {
                 pass.set_pipeline(&self.quad_pipelines[through]);
                 pass.set_vertex_buffer(0, self.quads.slice(..));
-                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
                 pass.draw_indexed(quad_range.start * 6..quad_range.end * 6, 0, 0..1);
             }
             if !line_range.is_empty() {
@@ -501,7 +519,7 @@ mod tests {
         ]
     }
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
@@ -548,23 +566,23 @@ mod tests {
             eprintln!("no GPU adapter: skipped");
             return;
         };
-        let atlas = device.create_texture(&wgpu::TextureDescriptor {
+        let atlas = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let atlas_view = atlas.create_view(&Default::default());
         let mut primitives =
-            WorldPrimitives::new(&device, (wgpu::TextureFormat::Rgba8Unorm, false));
+            WorldPrimitives::new(&device, (horizon_vk::TextureFormat::Rgba8Unorm, false));
         let view_proj = Mat4::IDENTITY;
         let red = quad(view_proj, [0.0, 0.0, 32.0, 32.0], 2.0, RED);
         let blue = quad(view_proj, [32.0, 32.0, 64.0, 64.0], 2.0, BLUE);
@@ -697,7 +715,7 @@ mod tests {
         primitives.prepare(
             &device,
             &mut |buffer, bytes| {
-                if buffer.usage().contains(wgpu::BufferUsages::INDEX) {
+                if buffer.usage().contains(horizon_vk::BufferUsages::INDEX) {
                     index_upload.extend_from_slice(bytemuck::cast_slice::<u8, u32>(bytes));
                 }
             },
@@ -735,18 +753,18 @@ mod tests {
         assert!(view_proj.project_point3(Vec3::new(0.0, 0.0, -10.0)).z < wall);
         assert!(view_proj.project_point3(Vec3::new(0.0, 0.0, -2.0)).z > wall);
 
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = horizon_vk::TextureFormat::Rgba8Unorm;
         let texture = |size: u32, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: size,
                     height: size,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
                 usage,
                 view_formats: &[],
@@ -755,23 +773,23 @@ mod tests {
         let color = texture(
             SIZE,
             format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         );
         let depth = texture(
             SIZE,
-            wgpu::TextureFormat::Depth32Float,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            horizon_vk::TextureFormat::Depth32Float,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT,
         );
         // The atlas: one white texel, what plain colours sample.
         let atlas = texture(
             1,
             format,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
         );
         queue.write_texture(
             atlas.as_image_copy(),
             &[255; 4],
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(4),
                 rows_per_image: None,
@@ -821,12 +839,12 @@ mod tests {
         let replacement = texture(
             1,
             format,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
         );
         queue.write_texture(
             replacement.as_image_copy(),
             &[255, 255, 128, 255],
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(4),
                 rows_per_image: None,
@@ -857,22 +875,22 @@ mod tests {
         {
             let color_view = color.create_view(&Default::default());
             let depth_view = depth.create_view(&Default::default());
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &color_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                     view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wall),
-                        store: wgpu::StoreOp::Store,
+                    depth_ops: Some(horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(wall),
+                        store: horizon_vk::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -880,17 +898,17 @@ mod tests {
             });
             primitives.draw_through(&mut pass, &mut 0, STAGES - 1);
         }
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(SIZE * SIZE * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
             color.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(SIZE * 4),
                     rows_per_image: None,
@@ -899,8 +917,12 @@ mod tests {
             color.size(),
         );
         queue.submit([encoder.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        readback
+            .slice(..)
+            .map_async(horizon_vk::MapMode::Read, |_| {});
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let texels = readback.slice(..).get_mapped_range().unwrap().to_vec();
         let at = |x: u32, y: u32| {
             let i = ((y * SIZE + x) * 4) as usize;

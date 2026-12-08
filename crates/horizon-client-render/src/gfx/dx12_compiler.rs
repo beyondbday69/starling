@@ -25,10 +25,10 @@ pub(super) const DLL: &str = "dxcompiler.dll";
 /// Whether `info`, opened on an FXC instance, should be opened again with DXC:
 /// an integrated GPU on DirectX 12, unless `forced` (`WGPU_DX12_COMPILER` is
 /// set, so its compiler is already the one every instance uses).
-pub(super) fn wants_dxc(info: &wgpu::AdapterInfo, forced: bool) -> bool {
+pub(super) fn wants_dxc(info: &horizon_vk::AdapterInfo, forced: bool) -> bool {
     !forced
-        && info.backend == wgpu::Backend::Dx12
-        && info.device_type == wgpu::DeviceType::IntegratedGpu
+        && info.backend == horizon_vk::Backend::Dx12
+        && info.device_type == horizon_vk::DeviceType::IntegratedGpu
 }
 
 /// Whether `WGPU_DX12_COMPILER` names the compiler.
@@ -47,8 +47,8 @@ pub(super) fn bundled_dll() -> Option<PathBuf> {
 /// The compiler setting that loads `dll`, and fails the instance (rather
 /// than falling back to FXC on its own) when it doesn't load: `open_backend`
 /// then keeps the FXC instance it already has.
-pub(super) fn dxc(dll: &std::path::Path) -> wgpu::Dx12Compiler {
-    wgpu::Dx12Compiler::DynamicDxc {
+pub(super) fn dxc(dll: &std::path::Path) -> horizon_vk::Dx12Compiler {
+    horizon_vk::Dx12Compiler::DynamicDxc {
         dxc_path: dll.to_string_lossy().into_owned(),
     }
 }
@@ -56,7 +56,7 @@ pub(super) fn dxc(dll: &std::path::Path) -> wgpu::Dx12Compiler {
 /// Whether the DXC instance offered the adapter the FXC instance had: on a
 /// laptop with two GPUs, the same request should pick the same one, and the
 /// game must not switch GPUs because the compiler changed.
-pub(super) fn same_adapter(fxc: &wgpu::AdapterInfo, dxc: &wgpu::AdapterInfo) -> bool {
+pub(super) fn same_adapter(fxc: &horizon_vk::AdapterInfo, dxc: &horizon_vk::AdapterInfo) -> bool {
     fxc.backend == dxc.backend
         && fxc.vendor == dxc.vendor
         && fxc.device == dxc.device
@@ -68,8 +68,11 @@ pub(super) fn same_adapter(fxc: &wgpu::AdapterInfo, dxc: &wgpu::AdapterInfo) -> 
 mod tests {
     use super::*;
 
-    fn adapter(backend: wgpu::Backend, device_type: wgpu::DeviceType) -> wgpu::AdapterInfo {
-        wgpu::AdapterInfo {
+    fn adapter(
+        backend: horizon_vk::Backend,
+        device_type: horizon_vk::DeviceType,
+    ) -> horizon_vk::AdapterInfo {
+        horizon_vk::AdapterInfo {
             name: "Intel(R) Iris(R) Xe Graphics".into(),
             vendor: 0x8086,
             device: 0x9a49,
@@ -87,7 +90,7 @@ mod tests {
 
     #[test]
     fn only_integrated_gpus_on_directx_12_get_dxc() {
-        use wgpu::{Backend, DeviceType};
+        use horizon_vk::{Backend, DeviceType};
         assert!(wants_dxc(
             &adapter(Backend::Dx12, DeviceType::IntegratedGpu),
             false
@@ -111,19 +114,25 @@ mod tests {
 
     #[test]
     fn wgpu_dx12_compiler_overrides_the_choice() {
-        let igpu = adapter(wgpu::Backend::Dx12, wgpu::DeviceType::IntegratedGpu);
+        let igpu = adapter(
+            horizon_vk::Backend::Dx12,
+            horizon_vk::DeviceType::IntegratedGpu,
+        );
         assert!(!wants_dxc(&igpu, true));
     }
 
     #[test]
     fn the_dxc_instance_must_offer_the_same_gpu() {
-        let igpu = adapter(wgpu::Backend::Dx12, wgpu::DeviceType::IntegratedGpu);
+        let igpu = adapter(
+            horizon_vk::Backend::Dx12,
+            horizon_vk::DeviceType::IntegratedGpu,
+        );
         assert!(same_adapter(&igpu, &igpu.clone()));
-        let dgpu = wgpu::AdapterInfo {
+        let dgpu = horizon_vk::AdapterInfo {
             name: "NVIDIA GeForce RTX 3050 Ti Laptop GPU".into(),
             vendor: 0x10de,
             device: 0x25a0,
-            device_type: wgpu::DeviceType::DiscreteGpu,
+            device_type: horizon_vk::DeviceType::DiscreteGpu,
             device_pci_bus_id: "0000:01:00.0".into(),
             ..igpu.clone()
         };

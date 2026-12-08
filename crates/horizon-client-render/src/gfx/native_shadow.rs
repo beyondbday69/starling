@@ -148,14 +148,14 @@ pub struct ShadowGrid<'a> {
     pub cells: u32,
     pub steps: bool,
     pub material: &'a horizon_shader_api::check::CheckedStage,
-    pub layout: &'a wgpu::BindGroupLayout,
-    pub normals: &'a wgpu::TextureView,
+    pub layout: &'a horizon_vk::BindGroupLayout,
+    pub normals: &'a horizon_vk::TextureView,
 }
 
 /// `shadow_color`'s format: under 0.2 it holds linear light, which 8 bits would band.
-fn shadow_color(api: Api) -> wgpu::TextureFormat {
+fn shadow_color(api: Api) -> horizon_vk::TextureFormat {
     match api {
-        Api::V0_1 => wgpu::TextureFormat::Rgba8Unorm,
+        Api::V0_1 => horizon_vk::TextureFormat::Rgba8Unorm,
         Api::V0_2 => super::native_post::INTERMEDIATE,
     }
 }
@@ -181,7 +181,7 @@ pub fn camera(settings: &Settings) -> Shadow {
 }
 
 /// `settings` with the resolution `device` can make.
-pub fn fitted(device: &wgpu::Device, settings: &Settings) -> Settings {
+pub fn fitted(device: &horizon_vk::Device, settings: &Settings) -> Settings {
     Settings {
         resolution: settings
             .resolution
@@ -214,57 +214,57 @@ pub fn distortion(distance: f32, resolution: u32) -> f32 {
 /// so everything is lit) for a pack without `[shadow]`; the same with translucent terrain drawn
 /// in, and that terrain's colour.
 pub struct ShadowMap {
-    depth: wgpu::Texture,
-    pub view: wgpu::TextureView,
-    translucent: wgpu::Texture,
-    pub translucent_view: wgpu::TextureView,
-    pub color_view: wgpu::TextureView,
-    pub sampler: wgpu::Sampler,
+    depth: horizon_vk::Texture,
+    pub view: horizon_vk::TextureView,
+    translucent: horizon_vk::Texture,
+    pub translucent_view: horizon_vk::TextureView,
+    pub color_view: horizon_vk::TextureView,
+    pub sampler: horizon_vk::Sampler,
     /// The 1×1 map still holds the zeroes it was made with.
     blank_uncleared: bool,
 }
 
 impl ShadowMap {
-    pub fn new(device: &wgpu::Device, settings: Option<&Settings>, api: Api) -> Self {
+    pub fn new(device: &horizon_vk::Device, settings: Option<&Settings>, api: Api) -> Self {
         let size = settings.map_or(1, |s| s.resolution);
         let texture = |label, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: size,
                     height: size,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::RENDER_ATTACHMENT
                     | usage,
                 view_formats: &[],
             })
         };
         let depth = texture(
             "Native shader pack shadow map",
-            wgpu::TextureFormat::Depth32Float,
-            wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureFormat::Depth32Float,
+            horizon_vk::TextureUsages::COPY_SRC,
         );
         let translucent = texture(
             "Native shader pack translucent shadow map",
-            wgpu::TextureFormat::Depth32Float,
-            wgpu::TextureUsages::COPY_DST,
+            horizon_vk::TextureFormat::Depth32Float,
+            horizon_vk::TextureUsages::COPY_DST,
         );
         let color = texture(
             "Native shader pack shadow colour",
             shadow_color(api),
-            wgpu::TextureUsages::empty(),
+            horizon_vk::TextureUsages::empty(),
         );
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Native shader pack shadow comparison"),
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(horizon_vk::CompareFunction::LessEqual),
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
             ..Default::default()
         });
         Self {
@@ -281,39 +281,39 @@ impl ShadowMap {
     /// A depth pass into the map that clears it to "far".
     pub fn begin<'e>(
         &self,
-        encoder: &'e mut wgpu::CommandEncoder,
+        encoder: &'e mut horizon_vk::CommandEncoder,
         label: &str,
         timing: Option<&mut super::pack_timing::PassTiming>,
-    ) -> wgpu::RenderPass<'e> {
-        self.depth_pass(encoder, label, wgpu::LoadOp::Clear(1.0), timing)
+    ) -> horizon_vk::RenderPass<'e> {
+        self.depth_pass(encoder, label, horizon_vk::LoadOp::Clear(1.0), timing)
     }
 
     /// A depth pass that adds to the map. Entities draw here, after the translucent map was
     /// copied: where one casts, the solid map is the darker and decides.
     pub fn begin_entities<'e>(
         &self,
-        encoder: &'e mut wgpu::CommandEncoder,
+        encoder: &'e mut horizon_vk::CommandEncoder,
         label: &str,
-    ) -> wgpu::RenderPass<'e> {
-        self.depth_pass(encoder, label, wgpu::LoadOp::Load, None)
+    ) -> horizon_vk::RenderPass<'e> {
+        self.depth_pass(encoder, label, horizon_vk::LoadOp::Load, None)
     }
 
     fn depth_pass<'e>(
         &self,
-        encoder: &'e mut wgpu::CommandEncoder,
+        encoder: &'e mut horizon_vk::CommandEncoder,
         label: &str,
-        load: wgpu::LoadOp<f32>,
+        load: horizon_vk::LoadOp<f32>,
         timing: Option<&mut super::pack_timing::PassTiming>,
-    ) -> wgpu::RenderPass<'e> {
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    ) -> horizon_vk::RenderPass<'e> {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some(label),
             timestamp_writes: timing.and_then(|t| t.writes(label)),
             color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &self.view,
-                depth_ops: Some(wgpu::Operations {
+                depth_ops: Some(horizon_vk::Operations {
                     load,
-                    store: wgpu::StoreOp::Store,
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -325,32 +325,32 @@ impl ShadowMap {
     /// goes on drawing into, and the colour cleared to white (nothing to pass through).
     pub fn begin_translucent<'e>(
         &self,
-        encoder: &'e mut wgpu::CommandEncoder,
+        encoder: &'e mut horizon_vk::CommandEncoder,
         label: &str,
         timing: Option<&mut super::pack_timing::PassTiming>,
-    ) -> wgpu::RenderPass<'e> {
+    ) -> horizon_vk::RenderPass<'e> {
         encoder.copy_texture_to_texture(
             self.depth.as_image_copy(),
             self.translucent.as_image_copy(),
             self.depth.size(),
         );
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some(label),
             timestamp_writes: timing.and_then(|t| t.writes(label)),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &self.color_view,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::WHITE),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &self.translucent_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -359,7 +359,7 @@ impl ShadowMap {
     }
 
     /// Clears the 1×1 map of a pack without `[shadow]` once.
-    pub fn clear_blank(&mut self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn clear_blank(&mut self, encoder: &mut horizon_vk::CommandEncoder) {
         if std::mem::take(&mut self.blank_uncleared) {
             drop(self.begin(encoder, "Native shader pack shadow map clear", None));
             drop(self.begin_translucent(encoder, "Native shader pack shadow colour clear", None));
@@ -371,17 +371,17 @@ impl ShadowMap {
 /// where they run, its flat ones, and the frame they read (group 3, the uniform alone: the
 /// stages' own group 3 also holds the map being drawn).
 pub struct NativeShadow {
-    pub solid: wgpu::RenderPipeline,
-    pub flat: Option<wgpu::RenderPipeline>,
+    pub solid: horizon_vk::RenderPipeline,
+    pub flat: Option<horizon_vk::RenderPipeline>,
     /// The translucent terrain's draws into the translucent map and the colour, instanced and
     /// flat.
-    pub translucent: wgpu::RenderPipeline,
-    pub flat_translucent: Option<wgpu::RenderPipeline>,
+    pub translucent: horizon_vk::RenderPipeline,
+    pub flat_translucent: Option<horizon_vk::RenderPipeline>,
     /// The entities' draw, with the entities' group 0 (`ENTITY_ENTRIES`).
-    pub entity: wgpu::RenderPipeline,
-    pub group: wgpu::BindGroup,
+    pub entity: horizon_vk::RenderPipeline,
+    pub group: horizon_vk::BindGroup,
     /// `[displacement]`'s grid (gfx/displace.rs's shadow list).
-    pub displaced: Option<wgpu::RenderPipeline>,
+    pub displaced: Option<horizon_vk::RenderPipeline>,
 }
 
 /// The entity draw's shader.
@@ -395,55 +395,55 @@ fn entity_source() -> String {
 
 /// The shadow pass's entity pipeline: the entities' vertices and group 0, the frame at group 3.
 fn entity_pipeline(
-    device: &wgpu::Device,
-    entities: &wgpu::BindGroupLayout,
-    frame_layout: &wgpu::BindGroupLayout,
-) -> wgpu::RenderPipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    device: &horizon_vk::Device,
+    entities: &horizon_vk::BindGroupLayout,
+    frame_layout: &horizon_vk::BindGroupLayout,
+) -> horizon_vk::RenderPipeline {
+    let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("Native shader pack entity shadow"),
-        source: wgpu::ShaderSource::Wgsl(entity_source().into()),
+        source: horizon_vk::ShaderSource::Wgsl(entity_source().into()),
     });
-    let mut groups: [Option<&wgpu::BindGroupLayout>; GROUP as usize + 1] = Default::default();
+    let mut groups: [Option<&horizon_vk::BindGroupLayout>; GROUP as usize + 1] = Default::default();
     groups[0] = Some(entities);
     groups[GROUP as usize] = Some(frame_layout);
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
         label: Some("Native shader pack entity shadow"),
         bind_group_layouts: &groups,
         ..Default::default()
     });
     let attributes =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32, 3 => Unorm8x4];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        horizon_vk::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32, 3 => Unorm8x4];
+    device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: Some("Native shader pack entity shadow"),
         layout: Some(&layout),
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &module,
             entry_point: Some("horizon_entity_shadow_vs"),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
+            buffers: &[Some(horizon_vk::VertexBufferLayout {
                 array_stride: std::mem::size_of::<super::Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: horizon_vk::VertexStepMode::Vertex,
                 attributes: &attributes,
             })],
         },
         // Both sides, as the terrain: thin parts (ears, item quads) cast from either.
-        primitive: wgpu::PrimitiveState {
+        primitive: horizon_vk::PrimitiveState {
             cull_mode: None,
             ..Default::default()
         },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
+        depth_stencil: Some(horizon_vk::DepthStencilState {
+            format: horizon_vk::TextureFormat::Depth32Float,
             depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            depth_compare: Some(horizon_vk::CompareFunction::LessEqual),
             stencil: Default::default(),
-            bias: wgpu::DepthBiasState {
+            bias: horizon_vk::DepthBiasState {
                 constant: 0,
                 slope_scale: 1.5,
                 clamp: 0.0,
             },
         }),
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &module,
             entry_point: Some("horizon_entity_shadow_fs"),
             compilation_options: Default::default(),
@@ -524,7 +524,7 @@ fn shader_source(
 
 impl NativeShadow {
     pub fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         shape: &TerrainShape<'_>,
         frame: &super::native_post::NativeFrame,
         solid_materials: &[u32],
@@ -553,28 +553,28 @@ impl NativeShadow {
                 ("horizon_displace_steps", f64::from(u8::from(g.steps))),
             ]);
         }
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Native shader pack shadow"),
-            source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+            source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
         });
         // The frame alone, and under `[displacement]` the height maps its grid moves by.
-        let frame_entry = wgpu::BindGroupLayoutEntry {
+        let frame_entry = horizon_vk::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            visibility: horizon_vk::ShaderStages::VERTEX,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
-                min_binding_size: wgpu::BufferSize::new(size_of::<FrameInputs>() as u64),
+                min_binding_size: horizon_vk::BufferSize::new(size_of::<FrameInputs>() as u64),
             },
             count: None,
         };
-        let normals_entry = wgpu::BindGroupLayoutEntry {
+        let normals_entry = horizon_vk::BindGroupLayoutEntry {
             binding: 12,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2Array,
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+            ty: horizon_vk::BindingType::Texture {
+                sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                view_dimension: horizon_vk::TextureViewDimension::D2Array,
                 multisampled: false,
             },
             count: None,
@@ -582,65 +582,66 @@ impl NativeShadow {
         let layout_entries: Vec<_> = std::iter::once(frame_entry)
             .chain(grid.is_some().then_some(normals_entry))
             .collect();
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Native shader pack shadow frame"),
-            entries: &layout_entries,
-        });
-        let group_entries: Vec<_> = std::iter::once(wgpu::BindGroupEntry {
+        let frame_layout =
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
+                label: Some("Native shader pack shadow frame"),
+                entries: &layout_entries,
+            });
+        let group_entries: Vec<_> = std::iter::once(horizon_vk::BindGroupEntry {
             binding: 0,
             resource: frame.buffer.as_entire_binding(),
         })
-        .chain(grid.as_ref().map(|g| wgpu::BindGroupEntry {
+        .chain(grid.as_ref().map(|g| horizon_vk::BindGroupEntry {
             binding: 12,
-            resource: wgpu::BindingResource::TextureView(g.normals),
+            resource: horizon_vk::BindingResource::TextureView(g.normals),
         }))
         .collect();
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Native shader pack shadow frame"),
             layout: &frame_layout,
             entries: &group_entries,
         });
-        let layout = |flat: Option<&wgpu::BindGroupLayout>| {
-            let mut groups: [Option<&wgpu::BindGroupLayout>; GROUP as usize + 1] =
+        let layout = |flat: Option<&horizon_vk::BindGroupLayout>| {
+            let mut groups: [Option<&horizon_vk::BindGroupLayout>; GROUP as usize + 1] =
                 Default::default();
             groups[0] = Some(shape.globals);
             groups[1] = flat;
             groups[GROUP as usize] = Some(&frame_layout);
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                 label: Some("Native shader pack shadow"),
                 bind_group_layouts: &groups,
                 ..Default::default()
             })
         };
-        let instance_attributes = wgpu::vertex_attr_array![5=>Float32x4];
-        let vertices = wgpu::VertexBufferLayout {
+        let instance_attributes = horizon_vk::vertex_attr_array![5=>Float32x4];
+        let vertices = horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<super::TerrainVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &super::TERRAIN_ATTRIBUTES,
         };
-        let instances = wgpu::VertexBufferLayout {
+        let instances = horizon_vk::VertexBufferLayout {
             array_stride: 16,
-            step_mode: wgpu::VertexStepMode::Instance,
+            step_mode: horizon_vk::VertexStepMode::Instance,
             attributes: &instance_attributes,
         };
-        let color_target = [Some(wgpu::ColorTargetState {
+        let color_target = [Some(horizon_vk::ColorTargetState {
             format: shadow_color(frame.api),
             blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
+            write_mask: horizon_vk::ColorWrites::ALL,
         })];
-        let pipeline_with = |layout: &wgpu::PipelineLayout,
+        let pipeline_with = |layout: &horizon_vk::PipelineLayout,
                              vertex: &str,
-                             buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                             buffers: &[Option<horizon_vk::VertexBufferLayout<'_>>],
                              fragment: &str| {
             let translucent = fragment == "horizon_shadow_fs_translucent";
-            let options = wgpu::PipelineCompilationOptions {
+            let options = horizon_vk::PipelineCompilationOptions {
                 constants: &constants,
                 ..Default::default()
             };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some("Native shader pack shadow"),
                 layout: Some(layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some(vertex),
                     compilation_options: options.clone(),
@@ -648,23 +649,23 @@ impl NativeShadow {
                 },
                 // Both sides: the quads that face the light are drawn (`facing_runs`), and
                 // plants' crossed quads cast from either side.
-                primitive: wgpu::PrimitiveState {
+                primitive: horizon_vk::PrimitiveState {
                     cull_mode: None,
                     ..Default::default()
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: Some(horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    depth_compare: Some(horizon_vk::CompareFunction::LessEqual),
                     stencil: Default::default(),
-                    bias: wgpu::DepthBiasState {
+                    bias: horizon_vk::DepthBiasState {
                         constant: 0,
                         slope_scale: 1.5,
                         clamp: 0.0,
                     },
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &module,
                     entry_point: Some(fragment),
                     compilation_options: options,
@@ -674,9 +675,9 @@ impl NativeShadow {
                 cache: None,
             })
         };
-        let pipeline = |layout: &wgpu::PipelineLayout,
+        let pipeline = |layout: &horizon_vk::PipelineLayout,
                         vertex: &str,
-                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                        buffers: &[Option<horizon_vk::VertexBufferLayout<'_>>],
                         translucent: bool| {
             let fragment = if translucent {
                 "horizon_shadow_fs_translucent"

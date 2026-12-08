@@ -1,4 +1,4 @@
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 /// Sample the production WGSL with the production nearest/no-mipmap atlas sampler.
 #[test]
@@ -7,11 +7,12 @@ fn crack_samples_stay_aligned_between_stages() {
     let _gpu = crate::gfx::test_gpu::lock();
     let instance = crate::gfx::test_gpu::instance();
     let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        pollster::block_on(instance.request_adapter(&horizon_vk::RequestAdapterOptions::default()))
             .unwrap();
     eprintln!("crack sampling adapter: {:?}", adapter.get_info());
     let (device, queue) =
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).unwrap();
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor::default()))
+            .unwrap();
     #[repr(C)]
     #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
     struct Case {
@@ -73,11 +74,11 @@ struct Case { uv: vec2<f32>, stage: u32, extent: u32 }
         vec2<u32>(round(textureSampleLevel(atlas, atlas_sampler, old_uv, 0.0).rg * 255.0)));
 }"#
     );
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("Crack sampling regression"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: horizon_vk::ShaderSource::Wgsl(source.into()),
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipeline = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
         label: None,
         layout: None,
         module: &shader,
@@ -92,62 +93,62 @@ struct Case { uv: vec2<f32>, stage: u32, extent: u32 }
         .collect();
     let atlas = device.create_texture_with_data(
         &queue,
-        &wgpu::TextureDescriptor {
+        &horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 4096,
                 height: 64,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         },
-        wgpu::util::TextureDataOrder::LayerMajor,
+        horizon_vk::util::TextureDataOrder::LayerMajor,
         &pixels,
     );
     let view = atlas.create_view(&Default::default());
-    let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
-    let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor::default());
+    let input = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
         label: None,
         contents: bytemuck::cast_slice(&cases),
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: horizon_vk::BufferUsages::STORAGE,
     });
     let size = (expected.len() * 16) as u64;
-    let output = device.create_buffer(&wgpu::BufferDescriptor {
+    let output = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+    let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
         entries: &[
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 0,
                 resource: input.as_entire_binding(),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 1,
                 resource: output.as_entire_binding(),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::TextureView(&view),
+                resource: horizon_vk::BindingResource::TextureView(&view),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::Sampler(&sampler),
+                resource: horizon_vk::BindingResource::Sampler(&sampler),
             },
         ],
     });
@@ -161,8 +162,10 @@ struct Case { uv: vec2<f32>, stage: u32, extent: u32 }
     encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, size);
     queue.submit([encoder.finish()]);
     let (tx, rx) = std::sync::mpsc::channel();
-    readback.map_async(wgpu::MapMode::Read, .., move |r| tx.send(r).unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    readback.map_async(horizon_vk::MapMode::Read, .., move |r| tx.send(r).unwrap());
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     rx.recv().unwrap().unwrap();
     let mapped = readback.get_mapped_range(..).unwrap();
     let actual: &[[u32; 4]] = bytemuck::cast_slice(&mapped);

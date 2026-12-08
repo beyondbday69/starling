@@ -31,7 +31,7 @@ pub(crate) fn held(settings: &Graphics, driver: Option<&str>) -> bool {
 
 /// The graphics driver this window's HDR output starts on ([`driver_fingerprint`]), with the
 /// system's version as crash reports name it (`crash::operating_system`), read once a run.
-pub(crate) fn window_driver(info: &wgpu::AdapterInfo) -> String {
+pub(crate) fn window_driver(info: &horizon_vk::AdapterInfo) -> String {
     static OS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     driver_fingerprint(info, OS.get_or_init(crate::crash::operating_system))
 }
@@ -40,7 +40,7 @@ pub(crate) fn window_driver(info: &wgpu::AdapterInfo) -> String {
 /// adapter's vendor and device IDs and its name, the driver's name and its version, and the
 /// system's version `os`. Another GPU, a driver update or a system update reads differently:
 /// Metal names no driver, so on macOS the driver updates with the system.
-pub fn driver_fingerprint(info: &wgpu::AdapterInfo, os: &str) -> String {
+pub fn driver_fingerprint(info: &horizon_vk::AdapterInfo, os: &str) -> String {
     let adapter = format!(
         "{:?} {:04x}:{:04x} {}",
         info.backend, info.vendor, info.device, info.name
@@ -88,8 +88,8 @@ pub struct FrameRequest {
 /// What a renderer's frame is drawn in, and what the hand, overlays and HUD draw on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameConfiguration {
-    pub(crate) format: wgpu::TextureFormat,
-    pub(crate) overlay_format: wgpu::TextureFormat,
+    pub(crate) format: horizon_vk::TextureFormat,
+    pub(crate) overlay_format: horizon_vk::TextureFormat,
     /// The layered float HDR frame: an 8-bit HUD target and an R8 coverage target beside it.
     pub(crate) hud_layer: bool,
     /// The frame holds linear light, not vanilla's gamma (`linear_blend::stores_linear`).
@@ -168,8 +168,8 @@ impl EffectiveOutput {
         held: false,
         encoding: None,
         frame: FrameConfiguration {
-            format: wgpu::TextureFormat::Bgra8Unorm,
-            overlay_format: wgpu::TextureFormat::Bgra8Unorm,
+            format: horizon_vk::TextureFormat::Bgra8Unorm,
+            overlay_format: horizon_vk::TextureFormat::Bgra8Unorm,
             hud_layer: false,
             linear_light: false,
         },
@@ -246,7 +246,7 @@ pub(crate) fn resolve_frame(
     request: FrameRequest,
     caps: OutputCapabilities,
     reading: DisplayReading,
-    swapchain: wgpu::TextureFormat,
+    swapchain: horizon_vk::TextureFormat,
 ) -> FrameConfiguration {
     let wanted = wanted(settings, caps, reading);
     let (format, hud_layer) = super::frame_configuration(
@@ -322,7 +322,7 @@ pub(crate) fn lifts_world(
 pub(crate) mod tests {
     use super::*;
     use crate::gfx::{LINEAR_FRAME, WIDE_FRAME};
-    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb};
+    use horizon_vk::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb};
 
     /// A window whose display offers `hdr` and reports `system` HDR at 400/1000 nits, on a
     /// device that draws every frame.
@@ -545,15 +545,15 @@ pub(crate) mod tests {
     #[test]
     fn the_driver_fingerprint_is_one_line_that_changes_with_the_driver() {
         let os = "windows (x86_64) version Windows 11 (26200.7019)";
-        let info = wgpu::AdapterInfo {
+        let info = horizon_vk::AdapterInfo {
             name: "NVIDIA GeForce RTX 4090".into(),
             vendor: 0x10de,
             device: 0x2684,
-            device_type: wgpu::DeviceType::DiscreteGpu,
+            device_type: horizon_vk::DeviceType::DiscreteGpu,
             device_pci_bus_id: "0000:01:00.0".into(),
             driver: "NVIDIA".into(),
             driver_info: "581.57\n".into(),
-            backend: wgpu::Backend::Vulkan,
+            backend: horizon_vk::Backend::Vulkan,
             subgroup_min_size: 32,
             subgroup_max_size: 32,
             transient_saves_memory: None,
@@ -570,13 +570,13 @@ pub(crate) mod tests {
             fingerprint
         );
         // Metal names no driver: a macOS update is what changes it.
-        let metal = wgpu::AdapterInfo {
+        let metal = horizon_vk::AdapterInfo {
             name: "Apple M3".into(),
             vendor: 0,
             device: 0,
             driver: String::new(),
             driver_info: String::new(),
-            backend: wgpu::Backend::Metal,
+            backend: horizon_vk::Backend::Metal,
             ..info.clone()
         };
         let sonoma = driver_fingerprint(&metal, "macos (aarch64) version macOS 14.6");
@@ -589,15 +589,15 @@ pub(crate) mod tests {
             sonoma
         );
         let other = [
-            wgpu::AdapterInfo {
+            horizon_vk::AdapterInfo {
                 driver_info: "582.02".into(),
                 ..info.clone()
             },
-            wgpu::AdapterInfo {
-                backend: wgpu::Backend::Dx12,
+            horizon_vk::AdapterInfo {
+                backend: horizon_vk::Backend::Dx12,
                 ..info.clone()
             },
-            wgpu::AdapterInfo {
+            horizon_vk::AdapterInfo {
                 device: 0x2704,
                 ..info.clone()
             },

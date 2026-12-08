@@ -459,6 +459,13 @@ impl Game<'_> {
                     Ok(mut pack) => {
                         let mut macros = Macros::standard();
                         renderer.define_pack_macros(&mut macros);
+                        if let Ok(tex_props) = self
+                            .pack
+                            .source
+                            .read("assets/minecraft/optifine/texture.properties")
+                        {
+                            macros.define_texture_format(&String::from_utf8_lossy(&tex_props));
+                        }
                         // Its conditionals test the pack's options too.
                         let (mut properties, notes) =
                             horizon_shaders::read_properties(&pack, &mut macros);
@@ -487,6 +494,11 @@ impl Game<'_> {
                             // or the stage files and the properties disagree about the options.
                             macros = Macros::standard();
                             renderer.define_pack_macros(&mut macros);
+                            if let Ok(tex_props) =
+                                resources.read("assets/minecraft/optifine/texture.properties")
+                            {
+                                macros.define_texture_format(&String::from_utf8_lossy(&tex_props));
+                            }
                             properties = horizon_shaders::read_properties(&pack, &mut macros).0;
                         }
                         let separate_ao = properties

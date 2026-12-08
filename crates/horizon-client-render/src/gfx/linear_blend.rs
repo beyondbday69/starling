@@ -11,7 +11,7 @@
 /// `FrameRequest::linear_blend`): only the float frame. Where the device can't draw that, the
 /// 0.2 pack runs on the 8-bit frame, which keeps vanilla's gamma, as `"gamma"` does: eight bits
 /// of linear light would band in the darks.
-pub(super) fn stores_linear(linear: bool, format: wgpu::TextureFormat) -> bool {
+pub(super) fn stores_linear(linear: bool, format: horizon_vk::TextureFormat) -> bool {
     linear && format == super::LINEAR_FRAME
 }
 
@@ -19,7 +19,7 @@ pub(super) fn stores_linear(linear: bool, format: wgpu::TextureFormat) -> bool {
 /// (hdr_light.wgsl): light written, not marked, on the float frame; and decoded where the
 /// frame holds linear light (`linear`).
 pub(super) fn frame_constants(
-    format: wgpu::TextureFormat,
+    format: horizon_vk::TextureFormat,
     linear: bool,
 ) -> [(&'static str, f64); 2] {
     [
@@ -33,12 +33,12 @@ pub(super) fn frame_constants(
 
 /// The world's clear colour, given in vanilla's gamma, as a frame that holds linear light
 /// (`linear`) stores it.
-pub(super) fn stored_clear(color: wgpu::Color, linear: bool) -> wgpu::Color {
+pub(super) fn stored_clear(color: horizon_vk::Color, linear: bool) -> horizon_vk::Color {
     if !linear {
         return color;
     }
     let decode = |v: f64| v.max(0.0).powf(2.2);
-    wgpu::Color {
+    horizon_vk::Color {
         r: decode(color.r),
         g: decode(color.g),
         b: decode(color.b),

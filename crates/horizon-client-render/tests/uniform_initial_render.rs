@@ -1,7 +1,7 @@
 //! Original synthetic rendering controls for ordinary uniform initial values.
 use horizon_client_render::gfx::pack_uniforms::Value;
 use horizon_shaders::{Origin, Preprocessed, Target, translate_composite};
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 fn source(code: &str) -> Preprocessed {
     Preprocessed {
@@ -28,67 +28,68 @@ fn authored_defaults_render_and_runtime_values_override_including_zero() {
         &source("uniform float gain = 0.375; uniform mat3 basis = mat3(2.0); uniform mat4 transform = mat4(1.0); uniform vec3 tint = vec3(0.125,0.25,0.5); uniform float points[2] = float[](0.0625,0.125); uniform int mode = 3; uniform bool enabled = true; out vec4 color; void main() { color = vec4(gain * basis[0][0] * transform[2][2], tint.g + points[1], float(mode), enabled ? 1.0 : 0.0); }"),
         Target::Buffers,
     ).unwrap();
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
+    let instance = horizon_vk::Instance::new(
+        horizon_vk::InstanceDescriptor::new_without_display_handle().with_env(),
+    );
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
         .expect("GPU adapter required; missing adapter is not a pass");
     eprintln!("Uniform defaults GPU: {:?}", adapter.get_info());
-    assert_ne!(adapter.get_info().device_type, wgpu::DeviceType::Cpu);
+    assert_ne!(adapter.get_info().device_type, horizon_vk::DeviceType::Cpu);
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-    let vertex = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let vertex = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(program.vertex)),
+        source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(program.vertex)),
     });
-    let fragment = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let fragment = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(program.fragment)),
+        source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(program.fragment)),
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: None,
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &vertex,
             entry_point: Some("main"),
             compilation_options: Default::default(),
             buffers: &[],
         },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleStrip,
+        primitive: horizon_vk::PrimitiveState {
+            topology: horizon_vk::PrimitiveTopology::TriangleStrip,
             ..Default::default()
         },
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &fragment,
             entry_point: Some("main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba32Float,
+            targets: &[Some(horizon_vk::ColorTargetState {
+                format: horizon_vk::TextureFormat::Rgba32Float,
                 blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
         cache: None,
     });
-    let target = device.create_texture(&wgpu::TextureDescriptor {
+    let target = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 1,
             height: 1,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba32Float,
+        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+    let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: 256,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     for (name, zero_buffer, overrides, expected) in [
@@ -126,15 +127,15 @@ fn authored_defaults_render_and_runtime_values_override_including_zero() {
                 .unwrap();
             value.write(&uniform.ty, &mut bytes, uniform.offset as usize);
         }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let buffer = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some(name),
             contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
+            usage: horizon_vk::BufferUsages::UNIFORM,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
                 resource: buffer.as_entire_binding(),
             }],
@@ -142,15 +143,15 @@ fn authored_defaults_render_and_runtime_values_override_including_zero() {
         let view = target.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
                     depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
@@ -161,15 +162,15 @@ fn authored_defaults_render_and_runtime_values_override_including_zero() {
         }
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(256),
                     rows_per_image: Some(1),
                 },
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
@@ -178,8 +179,10 @@ fn authored_defaults_render_and_runtime_values_override_including_zero() {
         queue.submit([encoder.finish()]);
         readback
             .slice(..)
-            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         {
             let mapped = readback.slice(..).get_mapped_range().unwrap();
             let actual: &[f32] = bytemuck::cast_slice(&mapped[..16]);

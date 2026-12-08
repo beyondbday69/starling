@@ -1,22 +1,17 @@
-//! HDR metadata for the swapchain: the Vulkan calls the game crate, which
-//! forbids unsafe code, can't make itself. wgpu sets no HDR metadata, and
-//! without it a compositor may clip or tone-map everything above 1.0 (80 nits)
-//! of an scRGB swapchain.
+//! HDR metadata for the swapchain: the Vulkan calls the crates that forbid unsafe code can't make.
+//! Without it a compositor may clip or tone-map everything above 1.0 (80 nits) of an scRGB swapchain.
 
 #[cfg(target_os = "linux")]
 pub mod wayland;
 
-/// The opt-in for wgpu's experimental features, which device creation refuses without.
-/// The game crates forbid unsafe code, so the acknowledgment lives here. Only the
-/// ray-query feature is ever asked for, with a plain device as the fallback.
-pub fn enable_experimental_features() -> wgpu::ExperimentalFeatures {
+/// The opt-in for experimental Vulkan features (hardware ray queries), which device creation
+/// refuses without. The game crates forbid unsafe code, so the acknowledgment lives here.
+pub fn enable_experimental_features() -> horizon_vk::ExperimentalFeatures {
     // Safety: the token itself opens nothing; it only permits the request.
-    unsafe { wgpu::ExperimentalFeatures::enabled() }
+    unsafe { horizon_vk::ExperimentalFeatures::enabled() }
 }
 
-/// The Vulkan device extensions wgpu's `EXPERIMENTAL_RAY_QUERY` needs, in the order
-/// `wgpu-hal` checks them: without all four the adapter offers no ray queries and the
-/// Ray Tracing switch stays greyed out.
+/// The Vulkan device extensions required for hardware ray queries.
 pub const RAY_QUERY_EXTENSIONS: [&str; 4] = [
     "VK_KHR_deferred_host_operations",
     "VK_KHR_acceleration_structure",
@@ -27,13 +22,11 @@ pub const RAY_QUERY_EXTENSIONS: [&str; 4] = [
 /// Which of [`RAY_QUERY_EXTENSIONS`] this adapter's driver does not list (`None` without
 /// a Vulkan adapter to ask). Empty means the driver lists everything ray queries need.
 #[cfg(not(target_os = "macos"))]
-pub fn ray_query_missing_extensions(adapter: &wgpu::Adapter) -> Option<Vec<&'static str>> {
-    use wgpu::hal::api::Vulkan;
+pub fn ray_query_missing_extensions(adapter: &horizon_vk::Adapter) -> Option<Vec<&'static str>> {
+    let instance = adapter.raw_instance()?;
     // Safety: read-only enumeration on the adapter's own physical device.
-    let hal = unsafe { adapter.as_hal::<Vulkan>() }?;
-    let instance = hal.shared_instance().raw_instance();
     let offered =
-        unsafe { instance.enumerate_device_extension_properties(hal.raw_physical_device()) }
+        unsafe { instance.enumerate_device_extension_properties(adapter.raw_physical_device()) }
             .ok()?;
     Some(
         RAY_QUERY_EXTENSIONS
@@ -50,84 +43,45 @@ pub fn ray_query_missing_extensions(adapter: &wgpu::Adapter) -> Option<Vec<&'sta
     )
 }
 
-/// Opens a Vulkan device with `VK_EXT_hdr_metadata` too, when the GPU offers
-/// it, so [`set_metadata`] can tell the compositor the real peak brightness.
-/// `None` leaves opening to wgpu.
+/// Opens a Vulkan device with `VK_EXT_hdr_metadata` enabled when offered.
+/// `horizon-vk` enables `VK_EXT_hdr_metadata` automatically when available, so this delegates
+/// directly while keeping the same signature for `surface_setup`.
 #[cfg(not(target_os = "macos"))]
 pub fn open_vulkan_device(
-    adapter: &wgpu::Adapter,
-    desc: &wgpu::DeviceDescriptor<'_>,
-) -> Option<Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError>> {
-    use wgpu::hal::api::Vulkan;
-    let open = {
-        // Safety: only read and opened from here; dropped before wgpu takes it back.
-        let hal = unsafe { adapter.as_hal::<Vulkan>() }?;
-        let instance = hal.shared_instance().raw_instance();
-        // Safety: the adapter's own physical device on its own instance.
-        let offered =
-            unsafe { instance.enumerate_device_extension_properties(hal.raw_physical_device()) }
-                .ok()?
-                .iter()
-                .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::hdr_metadata::NAME));
-        if !offered {
-            return None;
-        }
-        // Safety: what wgpu's own request_device does, with one more extension.
-        unsafe {
-            hal.open_with_callback(
-                desc.required_features,
-                &desc.required_limits,
-                &desc.memory_hints,
-                Some(Box::new(
-                    |args: wgpu::hal::vulkan::CreateDeviceCallbackArgs| {
-                        args.extensions.push(ash::ext::hdr_metadata::NAME);
-                    },
-                )),
-            )
-        }
-        .ok()?
-    };
-    // Safety: opened from this adapter with exactly `desc`'s features.
-    Some(unsafe { adapter.create_device_from_hal(open, desc) })
+    adapter: &horizon_vk::Adapter,
+    desc: &horizon_vk::DeviceDescriptor<'_>,
+) -> Option<Result<(horizon_vk::Device, horizon_vk::Queue), horizon_vk::RequestDeviceError>> {
+    if !adapter.has_device_extension(ash::ext::hdr_metadata::NAME) {
+        return None;
+    }
+    Some(adapter.open_with_extra_extensions(desc, &[ash::ext::hdr_metadata::NAME]))
 }
 
-/// wgpu's opt-in to its `EXPERIMENTAL_*` features, which the crates that forbid unsafe code
-/// can't give: hardware ray queries, asked for only when the player turns ray tracing on
-/// (`gfx/ray_query.rs` in horizon-client-render).
-pub fn experimental_features() -> wgpu::ExperimentalFeatures {
-    // Safety: wgpu warns that its experimental features may have bugs that reach undefined
-    // behaviour through safe calls. Horizon accepts that only on request, for ray queries.
-    unsafe { wgpu::ExperimentalFeatures::enabled() }
+/// Experimental features opt-in for hardware ray queries (`gfx/ray_query.rs`).
+pub fn experimental_features() -> horizon_vk::ExperimentalFeatures {
+    // Safety: acknowledgment required by `DeviceDescriptor::experimental_features`.
+    unsafe { horizon_vk::ExperimentalFeatures::enabled() }
 }
 
 /// Tells the compositor, through `VK_EXT_hdr_metadata`, that the swapchain's
-/// content is BT.709, peaks at `peak` nits and is no darker than `black`. Needs a
-/// device from `open_vulkan_device` and a configured surface; does nothing otherwise.
-pub fn set_metadata(device: &wgpu::Device, surface: &wgpu::Surface<'_>, peak: f32, black: f32) {
+/// content is BT.709, peaks at `peak` nits and is no darker than `black`.
+pub fn set_metadata(
+    device: &horizon_vk::Device,
+    surface: &horizon_vk::Surface<'_>,
+    peak: f32,
+    black: f32,
+) {
     #[cfg(not(target_os = "macos"))]
     {
-        use wgpu::hal::api::Vulkan;
-        // Safety: read-only access to handles wgpu keeps alive while these guards live.
-        let (Some(hal_device), Some(hal_surface)) =
-            (unsafe { device.as_hal::<Vulkan>() }, unsafe {
-                surface.as_hal::<Vulkan>()
-            })
-        else {
+        let Some(loader) = device.raw_hdr_metadata() else {
             return;
         };
-        if !hal_device
-            .enabled_device_extensions()
-            .contains(&ash::ext::hdr_metadata::NAME)
-        {
+        if !device.has_enabled_extension(ash::ext::hdr_metadata::NAME) {
             return;
         }
-        let Some(swapchain) = hal_surface.raw_native_swapchain() else {
+        let Some(swapchain) = surface.raw_swapchain() else {
             return;
         };
-        let loader = ash::ext::hdr_metadata::Device::new(
-            hal_device.shared_instance().raw_instance(),
-            hal_device.raw_device(),
-        );
         // Safety: a live swapchain of this device, one metadata entry for it.
         unsafe { loader.set_hdr_metadata(&[swapchain], &[metadata(peak, black)]) };
     }

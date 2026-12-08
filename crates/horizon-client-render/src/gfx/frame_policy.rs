@@ -14,9 +14,9 @@ pub(super) fn frame_format(
     wide_frame: bool,
     hdr_offered: bool,
     device_draws_it: bool,
-    swapchain: wgpu::TextureFormat,
+    swapchain: horizon_vk::TextureFormat,
     linear: (bool, bool, bool),
-) -> wgpu::TextureFormat {
+) -> horizon_vk::TextureFormat {
     if linear.2 && (linear.0 || linear.1 && hdr_offered) {
         LINEAR_FRAME
     } else if wide_frame && hdr_offered && device_draws_it {
@@ -32,10 +32,10 @@ pub(super) fn frame_format(
 pub(super) fn frame_configuration(
     wide_frame: bool,
     device: (bool, bool, bool, bool),
-    swapchain: wgpu::TextureFormat,
+    swapchain: horizon_vk::TextureFormat,
     linear_pack: bool,
     hdr_float: bool,
-) -> (wgpu::TextureFormat, bool) {
+) -> (horizon_vk::TextureFormat, bool) {
     let (hdr_offered, wide_ok, linear_ok, coverage_ok) = device;
     let layered = hdr_float && hdr_offered && linear_ok && coverage_ok;
     (
@@ -54,10 +54,10 @@ pub(super) fn frame_configuration(
 /// float frame without the HUD's layer, which is SDR: the pack's picture finishes on the
 /// swapchain's 8-bit format first, so they clip and blend per draw as on vanilla's frame.
 pub(super) fn overlay_format(
-    frame: wgpu::TextureFormat,
+    frame: horizon_vk::TextureFormat,
     layered: bool,
-    swapchain: wgpu::TextureFormat,
-) -> wgpu::TextureFormat {
+    swapchain: horizon_vk::TextureFormat,
+) -> horizon_vk::TextureFormat {
     if frame == LINEAR_FRAME && !layered {
         swapchain.remove_srgb_suffix()
     } else {

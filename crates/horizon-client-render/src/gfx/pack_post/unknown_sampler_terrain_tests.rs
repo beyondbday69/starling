@@ -6,7 +6,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::HudBatch;
-use wgpu::{TextureFormat as T, util::DeviceExt};
+use horizon_vk::{TextureFormat as T, util::DeviceExt};
 
 const ATLAS: [u8; 4] = [10, 200, 30, 255];
 
@@ -47,31 +47,31 @@ fn unknown_samplers_and_colortex0_to_3_in_gbuffers_terrain_read_the_atlas() {
         terrain: Some(terrain),
         ..Default::default()
     };
-    const ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0=>Float32x3];
-    let layouts = [Some(wgpu::VertexBufferLayout {
+    const ATTRS: [horizon_vk::VertexAttribute; 1] = horizon_vk::vertex_attr_array![0=>Float32x3];
+    let layouts = [Some(horizon_vk::VertexBufferLayout {
         array_stride: 12,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &ATTRS,
     })];
     let atlas = gpu
         .device
         .create_texture_with_data(
             &gpu.queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: Some("Original one-colour atlas"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: 2,
                     height: 2,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format: T::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &ATLAS.repeat(4),
         )
         .create_view(&Default::default());
@@ -111,10 +111,10 @@ fn unknown_samplers_and_colortex0_to_3_in_gbuffers_terrain_read_the_atlas() {
         .collect();
     let buffer = gpu
         .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        .create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Original full-screen quad"),
             contents: bytemuck::cast_slice(&vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
     let hud = HudBatch::scratch(SIZE);
     let frame = fixture_frame(&hud);

@@ -4,7 +4,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::HudBatch;
-use wgpu::TextureFormat as T;
+use horizon_vk::TextureFormat as T;
 
 /// `gbuffers_skybasic` writes (0.2, 0.4, 0.6, 0.25) into colortex1, with `blend` as the
 /// properties line; final shows colortex1's colour on the top half and its alpha on the bottom

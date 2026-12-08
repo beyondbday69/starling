@@ -4,7 +4,10 @@
 // X3500: array reference cannot be used as an l-value"), so "Terrain solid (flat)" fails and the
 // game crashes while loading. This builds the same position with per-axis masks instead, and only
 // for the "Horizon terrain" module; Vulkan and OpenGL get exactly the same result as before.
-fn cinematic_dx12_terrain(this: &On<'_>, descriptor: &wgpu::ShaderModuleDescriptor<'_>) -> ::core::ops::ControlFlow<wgpu::ShaderModule> {
+fn cinematic_dx12_terrain(
+    this: &On<'_>,
+    descriptor: &horizon_vk::ShaderModuleDescriptor<'_>,
+) -> ::core::ops::ControlFlow<horizon_vk::ShaderModule> {
     const OLD: &str = "    var pos = block;
     pos[axis] = block[axis] + side;
     pos[(axis + 1u) % 3u] = block[(axis + 1u) % 3u] + du;
@@ -20,7 +23,7 @@ fn cinematic_dx12_terrain(this: &On<'_>, descriptor: &wgpu::ShaderModuleDescript
     if descriptor.label != Some("Horizon terrain") {
         return ::core::ops::ControlFlow::Continue(());
     }
-    let wgpu::ShaderSource::Wgsl(source) = &descriptor.source else {
+    let horizon_vk::ShaderSource::Wgsl(source) = &descriptor.source else {
         return ::core::ops::ControlFlow::Continue(());
     };
     // Already patched (this hook runs again for the patched module), or Horizon changed the code.
@@ -28,8 +31,10 @@ fn cinematic_dx12_terrain(this: &On<'_>, descriptor: &wgpu::ShaderModuleDescript
         return ::core::ops::ControlFlow::Continue(());
     }
     let patched = source.replace(OLD, NEW);
-    ::core::ops::ControlFlow::Break(this.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: descriptor.label,
-        source: wgpu::ShaderSource::Wgsl(patched.into()),
-    }))
+    ::core::ops::ControlFlow::Break(
+        this.create_shader_module(horizon_vk::ShaderModuleDescriptor {
+            label: descriptor.label,
+            source: horizon_vk::ShaderSource::Wgsl(patched.into()),
+        }),
+    )
 }

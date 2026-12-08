@@ -51,7 +51,7 @@ pub use options::{
     PackOption, apply as apply_options, chosen_file, chosen_text, options, parse_chosen,
     properties_macros, read_properties, switches_on, value_options, with_options,
 };
-pub use pack::{Pack, PackError};
+pub use pack::{Pack, PackError, has_shaders_folder};
 pub use post::{
     Blend, BufferObject, BufferSize, CELESTIAL_BLEND, CustomImage, Factor, GameInputs, Group,
     ImageSize, Post, PostProgram, STARS_BLEND, ShadowCulling, Skipped, TRANSLUCENT_BLEND,

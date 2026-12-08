@@ -19,15 +19,21 @@ use winit::window::Window;
 /// `request_adapter` and fails only here (#13493).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn set_up_surface(
-    surface: &wgpu::Surface<'_>,
-    adapter: &wgpu::Adapter,
-    device: &wgpu::Device,
+    surface: &horizon_vk::Surface<'_>,
+    adapter: &horizon_vk::Adapter,
+    device: &horizon_vk::Device,
     device_lost: &std::sync::atomic::AtomicBool,
-    caps: wgpu::SurfaceCapabilities,
+    caps: horizon_vk::SurfaceCapabilities,
     size: winit::dpi::PhysicalSize<u32>,
-    keep_mode: Option<wgpu::PresentMode>,
+    keep_mode: Option<horizon_vk::PresentMode>,
     log_step: bool,
-) -> std::result::Result<(wgpu::SurfaceConfiguration, wgpu::SurfaceCapabilities), String> {
+) -> std::result::Result<
+    (
+        horizon_vk::SurfaceConfiguration,
+        horizon_vk::SurfaceCapabilities,
+    ),
+    String,
+> {
     let max_side = device.limits().max_texture_dimension_2d;
     let mut config = surface
         .get_default_config(
@@ -40,11 +46,11 @@ pub(super) fn set_up_surface(
     config.view_formats = vec![config.format.remove_srgb_suffix()];
     // Screenshots copy the presented frame back from the swapchain, frame
     // generation's present thread copies its frames in.
-    if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
-        config.usage |= wgpu::TextureUsages::COPY_SRC;
+    if caps.usages.contains(horizon_vk::TextureUsages::COPY_SRC) {
+        config.usage |= horizon_vk::TextureUsages::COPY_SRC;
     }
-    if caps.usages.contains(wgpu::TextureUsages::COPY_DST) {
-        config.usage |= wgpu::TextureUsages::COPY_DST;
+    if caps.usages.contains(horizon_vk::TextureUsages::COPY_DST) {
+        config.usage |= horizon_vk::TextureUsages::COPY_DST;
     }
     config.present_mode = keep_mode
         .filter(|mode| caps.present_modes.contains(mode))
@@ -65,7 +71,7 @@ pub(super) fn set_up_surface(
 /// What `pick_adapter` knows of one of a backend's adapters.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AdapterChoice {
-    pub(super) kind: wgpu::DeviceType,
+    pub(super) kind: horizon_vk::DeviceType,
     /// The window surface offers it formats (`Surface::get_capabilities`).
     pub(super) presents: bool,
     /// Already tried, and it could not present.
@@ -78,11 +84,11 @@ pub(super) struct AdapterChoice {
 /// Wayland compositor and presents when its discrete GPU can't (#13493).
 pub(super) fn pick_adapter(adapters: &[AdapterChoice], allow_cpu: bool) -> Option<usize> {
     let rank = |kind| match kind {
-        wgpu::DeviceType::DiscreteGpu => 0,
-        wgpu::DeviceType::IntegratedGpu => 1,
-        wgpu::DeviceType::Other => 2,
-        wgpu::DeviceType::VirtualGpu => 3,
-        wgpu::DeviceType::Cpu => 4,
+        horizon_vk::DeviceType::DiscreteGpu => 0,
+        horizon_vk::DeviceType::IntegratedGpu => 1,
+        horizon_vk::DeviceType::Other => 2,
+        horizon_vk::DeviceType::VirtualGpu => 3,
+        horizon_vk::DeviceType::Cpu => 4,
     };
     adapters
         .iter()
@@ -99,18 +105,21 @@ pub(super) enum AdapterFailure {
 }
 /// A device opened on one adapter, with the window surface set up on it.
 pub(super) struct Adapted {
-    pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
+    pub(super) device: horizon_vk::Device,
+    pub(super) queue: horizon_vk::Queue,
     pub(super) device_lost: Arc<std::sync::atomic::AtomicBool>,
-    pub(super) configured: Option<(wgpu::SurfaceConfiguration, wgpu::SurfaceCapabilities)>,
+    pub(super) configured: Option<(
+        horizon_vk::SurfaceConfiguration,
+        horizon_vk::SurfaceCapabilities,
+    )>,
 }
 /// Opens a device on `adapter` and configures the window's `surface` on it (none
 /// offscreen). An adapter the surface offers no format on fails before its device opens.
 pub(super) async fn open_adapter(
     name: &str,
     window: &Arc<Window>,
-    surface: Option<&wgpu::Surface<'static>>,
-    adapter: &wgpu::Adapter,
+    surface: Option<&horizon_vk::Surface<'static>>,
+    adapter: &horizon_vk::Adapter,
     layers: u32,
 ) -> std::result::Result<Adapted, AdapterFailure> {
     let caps = surface.map(|surface| surface.get_capabilities(adapter));
@@ -141,18 +150,18 @@ pub(super) async fn open_adapter(
         | oit::features(adapter)
         | ray_query::features(adapter)
         | (adapter.features()
-            & (wgpu::Features::INDIRECT_FIRST_INSTANCE
-                | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
-                | wgpu::Features::MAPPABLE_PRIMARY_BUFFERS
-                | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-                | wgpu::Features::RG11B10UFLOAT_RENDERABLE
-                | wgpu::Features::SUBGROUP
-                | wgpu::Features::VERTEX_WRITABLE_STORAGE
-                | wgpu::Features::CLEAR_TEXTURE
-                | wgpu::Features::TEXTURE_ATOMIC
-                | wgpu::Features::DEPTH_CLIP_CONTROL
-                | wgpu::Features::FLOAT32_FILTERABLE));
+            & (horizon_vk::Features::INDIRECT_FIRST_INSTANCE
+                | horizon_vk::Features::MULTI_DRAW_INDIRECT_COUNT
+                | horizon_vk::Features::MAPPABLE_PRIMARY_BUFFERS
+                | horizon_vk::Features::TEXTURE_FORMAT_16BIT_NORM
+                | horizon_vk::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | horizon_vk::Features::RG11B10UFLOAT_RENDERABLE
+                | horizon_vk::Features::SUBGROUP
+                | horizon_vk::Features::VERTEX_WRITABLE_STORAGE
+                | horizon_vk::Features::CLEAR_TEXTURE
+                | horizon_vk::Features::TEXTURE_ATOMIC
+                | horizon_vk::Features::DEPTH_CLIP_CONTROL
+                | horizon_vk::Features::FLOAT32_FILTERABLE));
     let driver = format!("{} {}", info.driver, info.driver_info);
     crate::hud::set_gpu_texture_side(adapter.limits().max_texture_dimension_2d);
     startup_step(format_args!(
@@ -166,20 +175,20 @@ pub(super) async fn open_adapter(
         limits.max_storage_buffer_binding_size,
         limits.max_texture_array_layers,
     ));
-    let mut desc = wgpu::DeviceDescriptor {
+    let mut desc = horizon_vk::DeviceDescriptor {
         label: Some("Horizon device"),
         required_features: features,
         required_limits: limits,
         // Video memory in blocks of 8-64 MiB instead of 128-256 MiB (Vulkan and DirectX 12):
         // with the larger blocks a few small buffers kept whole blocks the arena's pages had
         // left, and over half the video memory reserved was unused (1,344 MiB for 500).
-        memory_hints: wgpu::MemoryHints::MemoryUsage,
+        memory_hints: horizon_vk::MemoryHints::MemoryUsage,
         experimental_features: ray_query::experimental(features),
         ..Default::default()
     };
-    let open = async |desc: &wgpu::DeviceDescriptor<'_>| {
+    let open = async |desc: &horizon_vk::DeviceDescriptor<'_>| {
         #[cfg(not(target_os = "macos"))]
-        if info.backend == wgpu::Backend::Vulkan
+        if info.backend == horizon_vk::Backend::Vulkan
             && let Some(opened) = horizon_hdr::open_vulkan_device(adapter, desc)
         {
             return opened;
@@ -191,15 +200,15 @@ pub(super) async fn open_adapter(
     if let Err(e) = &opened
         && desc
             .required_features
-            .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+            .contains(horizon_vk::Features::EXPERIMENTAL_RAY_QUERY)
     {
         log::warn!(
             "Horizon renderer: the ray-tracing device failed to open ({e}); opening a plain one \
              instead"
         );
         desc.required_features
-            .remove(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
-        desc.experimental_features = wgpu::ExperimentalFeatures::disabled();
+            .remove(horizon_vk::Features::EXPERIMENTAL_RAY_QUERY);
+        desc.experimental_features = horizon_vk::ExperimentalFeatures::disabled();
         opened = open(&desc).await;
     }
     let (device, queue) = match opened {
@@ -210,7 +219,7 @@ pub(super) async fn open_adapter(
     let lost = device_lost.clone();
     device.set_device_lost_callback(move |reason, message| {
         // A device destroyed on purpose was not lost.
-        if reason == wgpu::DeviceLostReason::Destroyed {
+        if reason == horizon_vk::DeviceLostReason::Destroyed {
             return;
         }
         log::warn!(
@@ -244,8 +253,8 @@ pub(super) async fn open_adapter(
 }
 /// Logs a sprite split below the CPU's (the GPU's limit), and warns when Metal's arrays grew
 /// past 512 layers (#12155), so a big pack's texture-corruption report ties to it (#8471).
-pub(super) fn log_sprite_split(info: &wgpu::AdapterInfo, split: u32, layers: u32) {
-    if info.backend == wgpu::Backend::Metal && split > 512 {
+pub(super) fn log_sprite_split(info: &horizon_vk::AdapterInfo, split: u32, layers: u32) {
+    if info.backend == horizon_vk::Backend::Metal && split > 512 {
         log::warn!(
             "Horizon: {split}-layer Metal sprite arrays for {layers} on {}",
             info.name
@@ -261,7 +270,7 @@ mod tests {
     /// so the integrated GPU that drives the compositor is next, never the one that failed.
     #[test]
     fn an_adapter_that_cannot_present_gives_way_to_one_that_can() {
-        use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other, VirtualGpu};
+        use horizon_vk::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other, VirtualGpu};
         let a = |kind, presents, tried| AdapterChoice {
             kind,
             presents,

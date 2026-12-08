@@ -28,8 +28,8 @@ pub type AfterSubmit = Box<dyn FnOnce() + Send>;
 
 /// A frame for the submit thread: its commands and, in a window, the surface to present.
 pub struct Job {
-    pub encoder: wgpu::CommandEncoder,
-    pub surface: Option<wgpu::SurfaceTexture>,
+    pub encoder: horizon_vk::CommandEncoder,
+    pub surface: Option<horizon_vk::SurfaceTexture>,
     pub after: Option<AfterSubmit>,
 }
 
@@ -40,13 +40,13 @@ struct Thread {
 
 /// What the submit thread sent back, once it is taken in by [`Queue::wait`].
 struct Landing {
-    done: mpsc::Receiver<wgpu::SubmissionIndex>,
-    landed: Option<wgpu::SubmissionIndex>,
+    done: mpsc::Receiver<horizon_vk::SubmissionIndex>,
+    landed: Option<horizon_vk::SubmissionIndex>,
 }
 
 /// The device's queue, with frames submitted on the submit thread when it runs.
 pub struct Queue {
-    queue: wgpu::Queue,
+    queue: horizon_vk::Queue,
     thread: Option<Thread>,
     /// A frame went to the submit thread and has not been waited for.
     pending: AtomicBool,
@@ -58,7 +58,7 @@ pub struct Queue {
 
 impl Queue {
     /// `threaded`: frames may go to a submit thread (the renderer asks [`wanted`]).
-    pub fn new(queue: wgpu::Queue, threaded: bool) -> Self {
+    pub fn new(queue: horizon_vk::Queue, threaded: bool) -> Self {
         let mut this = Self {
             queue,
             thread: None,
@@ -155,15 +155,15 @@ impl Queue {
     }
     /// The submission of the frame [`submit_later`](Self::submit_later) took, once it is
     /// made; `None` if it was taken already.
-    pub fn landed(&self) -> Option<wgpu::SubmissionIndex> {
+    pub fn landed(&self) -> Option<horizon_vk::SubmissionIndex> {
         self.wait();
         self.lock().as_mut().and_then(|l| l.landed.take())
     }
 }
 
 impl Deref for Queue {
-    type Target = wgpu::Queue;
-    fn deref(&self) -> &wgpu::Queue {
+    type Target = horizon_vk::Queue;
+    fn deref(&self) -> &horizon_vk::Queue {
         self.wait();
         &self.queue
     }
@@ -185,14 +185,14 @@ impl Drop for Queue {
 mod tests {
     use super::*;
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
     }
 
-    fn buffer(device: &wgpu::Device, usage: wgpu::BufferUsages) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
+    fn buffer(device: &horizon_vk::Device, usage: horizon_vk::BufferUsages) -> horizon_vk::Buffer {
+        device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 4,
             usage,
@@ -208,7 +208,7 @@ mod tests {
         };
         let queue = Queue::new(queue, true);
         assert!(queue.threaded());
-        use wgpu::BufferUsages as U;
+        use horizon_vk::BufferUsages as U;
         let source = buffer(&device, U::COPY_SRC | U::COPY_DST);
         let copy = buffer(&device, U::COPY_SRC | U::COPY_DST);
         let read = buffer(&device, U::MAP_READ | U::COPY_DST);
@@ -229,8 +229,10 @@ mod tests {
             encoder.copy_buffer_to_buffer(&copy, 0, &read, 0, 4);
             queue.submit([encoder.finish()]);
             read.slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             let expected = if frame == 0 {
                 [1, 2, 3, 4]
             } else {

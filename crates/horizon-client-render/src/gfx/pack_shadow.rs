@@ -5,8 +5,8 @@
 
 use horizon_shaders::SHADOW_COLORS;
 
-type Ops<T> = wgpu::Operations<T>;
-type Color = wgpu::Color;
+type Ops<T> = horizon_vk::Operations<T>;
+type Color = horizon_vk::Color;
 
 /// The largest shadow map side this device makes, of `device_max`: at most 4096 on a phone. An
 /// 8192 map is 256 MiB of depth alone, more than a phone can spare beside the world; 4096 is
@@ -26,21 +26,21 @@ pub(super) fn shadow_side_limit(device_max: u32) -> u32 {
 
 /// Loaded and stored.
 pub(super) fn load<T>() -> Ops<T> {
-    wgpu::Operations {
-        load: wgpu::LoadOp::Load,
-        store: wgpu::StoreOp::Store,
+    horizon_vk::Operations {
+        load: horizon_vk::LoadOp::Load,
+        store: horizon_vk::StoreOp::Store,
     }
 }
 
 fn clear(c: [f32; 4]) -> Ops<Color> {
-    wgpu::Operations {
-        load: wgpu::LoadOp::Clear(wgpu::Color {
+    horizon_vk::Operations {
+        load: horizon_vk::LoadOp::Clear(horizon_vk::Color {
             r: c[0].into(),
             g: c[1].into(),
             b: c[2].into(),
             a: c[3].into(),
         }),
-        store: wgpu::StoreOp::Store,
+        store: horizon_vk::StoreOp::Store,
     }
 }
 
@@ -48,12 +48,12 @@ fn clear(c: [f32; 4]) -> Ops<Color> {
 pub(super) struct ShadowTargets {
     pub size: u32,
     /// `shadowtex0`, written by the shadow pass.
-    pub depth: (wgpu::Texture, wgpu::TextureView),
+    pub depth: (horizon_vk::Texture, horizon_vk::TextureView),
     /// `shadowtex1`: a copy of `shadowtex0` taken before translucent terrain, when read.
-    pub depth1: Option<(wgpu::Texture, wgpu::TextureView)>,
+    pub depth1: Option<(horizon_vk::Texture, horizon_vk::TextureView)>,
     /// Both sides of each shadowcolor buffer used; one texture for both when no `shadowcomp`
     /// program draws into or flips the buffer.
-    pub color: [Option<[wgpu::TextureView; 2]>; SHADOW_COLORS],
+    pub color: [Option<[horizon_vk::TextureView; 2]>; SHADOW_COLORS],
     /// The clear colour of each buffer cleared every frame.
     pub clears: [Option<[f32; 4]>; SHADOW_COLORS],
     /// Bit n set: B is shadowcolor n's "main".
@@ -64,28 +64,30 @@ pub(super) struct ShadowTargets {
     /// Bit n set: shadowcolor n was cleared that way.
     cleared: u8,
     /// Depth comparison for `sampler2DShadow` (hardware filtering): linear, as GL filters it.
-    pub comparison: wgpu::Sampler,
+    pub comparison: horizon_vk::Sampler,
 }
 
 fn target(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     label: &str,
     size: u32,
-    format: wgpu::TextureFormat,
-    copy: wgpu::TextureUsages,
-) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    format: horizon_vk::TextureFormat,
+    copy: horizon_vk::TextureUsages,
+) -> (horizon_vk::Texture, horizon_vk::TextureView) {
+    let texture = device.create_texture(&horizon_vk::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: size,
             height: size,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+        dimension: horizon_vk::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT | copy,
+        usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+            | horizon_vk::TextureUsages::RENDER_ATTACHMENT
+            | copy,
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
@@ -93,27 +95,28 @@ fn target(
 }
 
 /// The depth stand-in is initialized to no shadow on the next pack render.
-pub(super) fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
+pub(super) fn stand_in(device: &horizon_vk::Device) -> horizon_vk::TextureView {
     device
-        .create_texture(&wgpu::TextureDescriptor {
+        .create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Shader pack shadow stand-in"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Depth32Float,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                | horizon_vk::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         })
         .create_view(&Default::default())
 }
 
 impl ShadowTargets {
-    pub fn reset_history(&mut self, device: &wgpu::Device, shadow: &horizon_shaders::Shadow) {
+    pub fn reset_history(&mut self, device: &horizon_vk::Device, shadow: &horizon_shaders::Shadow) {
         let mut colors = 0;
         let mut doubled = 0;
         let formats = std::array::from_fn(|n| match &self.color[n] {
@@ -124,7 +127,7 @@ impl ShadowTargets {
                 }
                 a.texture().format()
             }
-            None => wgpu::TextureFormat::Rgba8Unorm,
+            None => horizon_vk::TextureFormat::Rgba8Unorm,
         });
         *self = Self::new(
             device,
@@ -140,9 +143,9 @@ impl ShadowTargets {
     /// some program reads `shadowtex1`, `doubled` (bit n: shadowcolor n needs a B texture). The
     /// resolution is kept within the device's limit.
     pub fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         shadow: &horizon_shaders::Shadow,
-        formats: [wgpu::TextureFormat; SHADOW_COLORS],
+        formats: [horizon_vk::TextureFormat; SHADOW_COLORS],
         colors: u16,
         doubled: u16,
         depth1: bool,
@@ -151,8 +154,8 @@ impl ShadowTargets {
             1,
             shadow_side_limit(device.limits().max_texture_dimension_2d),
         );
-        let copy = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
-        let depth = wgpu::TextureFormat::Depth32Float;
+        let copy = horizon_vk::TextureUsages::COPY_SRC | horizon_vk::TextureUsages::COPY_DST;
+        let depth = horizon_vk::TextureFormat::Depth32Float;
         let color = std::array::from_fn(|n| {
             (colors & 1 << n != 0).then(|| {
                 let side = |side: &str| {
@@ -162,7 +165,7 @@ impl ShadowTargets {
                         &label,
                         size,
                         formats[n],
-                        wgpu::TextureUsages::empty(),
+                        horizon_vk::TextureUsages::empty(),
                     )
                     .1
                 };
@@ -187,18 +190,18 @@ impl ShadowTargets {
             main: 0,
             fresh: false,
             cleared: 0,
-            comparison: device.create_sampler(&wgpu::SamplerDescriptor {
+            comparison: device.create_sampler(&horizon_vk::SamplerDescriptor {
                 label: Some("Shader pack shadow comparison"),
-                compare: Some(wgpu::CompareFunction::LessEqual),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
+                compare: Some(horizon_vk::CompareFunction::LessEqual),
+                mag_filter: horizon_vk::FilterMode::Linear,
+                min_filter: horizon_vk::FilterMode::Linear,
                 ..Default::default()
             }),
         }
     }
 
     /// Side `alt` (of "main" and "alt") of shadowcolor `n`.
-    pub fn color(&self, n: usize, alt: bool) -> Option<&wgpu::TextureView> {
+    pub fn color(&self, n: usize, alt: bool) -> Option<&horizon_vk::TextureView> {
         let side = usize::from(self.main & 1 << n != 0) ^ usize::from(alt);
         self.color.get(n)?.as_ref().map(|c| &c[side])
     }
@@ -226,9 +229,9 @@ impl ShadowTargets {
                 self.cleared |= 1 << n;
             }
         }
-        let depth = wgpu::Operations {
-            load: wgpu::LoadOp::Clear(1.0),
-            store: wgpu::StoreOp::Store,
+        let depth = horizon_vk::Operations {
+            load: horizon_vk::LoadOp::Clear(1.0),
+            store: horizon_vk::StoreOp::Store,
         };
         (depth, colors)
     }
@@ -236,13 +239,13 @@ impl ShadowTargets {
     /// Clears what no pass has cleared this frame: all of it when no shadow program drew, the
     /// cleared shadowcolor buffers the first one did not write. One buffer a pass: eight wide
     /// formats together would pass the device's bytes-per-sample limit.
-    pub fn clear_rest(&mut self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn clear_rest(&mut self, encoder: &mut horizon_vk::CommandEncoder) {
         let mut depth = std::mem::take(&mut self.fresh);
         let cleared = std::mem::replace(&mut self.cleared, u8::MAX);
         let attachments = (0..SHADOW_COLORS)
             .filter(|n| cleared & 1 << n == 0)
             .filter_map(|n| {
-                Some(Some(wgpu::RenderPassColorAttachment {
+                Some(Some(horizon_vk::RenderPassColorAttachment {
                     view: self.color(n, false)?,
                     depth_slice: None,
                     resolve_target: None,
@@ -256,15 +259,15 @@ impl ShadowTargets {
             passes
         };
         for attachments in &passes {
-            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("Shader pack shadow clear"),
                 color_attachments: attachments,
                 depth_stencil_attachment: std::mem::take(&mut depth).then_some(
-                    wgpu::RenderPassDepthStencilAttachment {
+                    horizon_vk::RenderPassDepthStencilAttachment {
                         view: &self.depth.1,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
+                        depth_ops: Some(horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(1.0),
+                            store: horizon_vk::StoreOp::Store,
                         }),
                         stencil_ops: None,
                     },
@@ -275,7 +278,7 @@ impl ShadowTargets {
     }
 
     /// `shadowtex1`: the shadow map as it is now (before translucent geometry).
-    pub fn copy_depth1(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn copy_depth1(&self, encoder: &mut horizon_vk::CommandEncoder) {
         if let Some((copy, _)) = &self.depth1 {
             encoder.copy_texture_to_texture(
                 self.depth.0.as_image_copy(),

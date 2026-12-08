@@ -414,17 +414,17 @@ enum Block {
     /// `Globals` (`GlobalSettingsUniform`).
     Globals,
     /// One of the pass's `uniforms` groups.
-    Custom(wgpu::Buffer),
+    Custom(horizon_vk::Buffer),
     /// A block the request sets every frame (`Extras::blocks`), by name.
-    Dynamic(String, wgpu::Buffer),
+    Dynamic(String, horizon_vk::Buffer),
 }
 
 /// A pass running the resources' own GLSL, translated by `post_glsl`.
 struct Translated {
-    layout: wgpu::BindGroupLayout,
-    vertex: wgpu::ShaderModule,
-    fragment: wgpu::ShaderModule,
-    pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    layout: horizon_vk::BindGroupLayout,
+    vertex: horizon_vk::ShaderModule,
+    fragment: horizon_vk::ShaderModule,
+    pipelines: HashMap<horizon_vk::TextureFormat, horizon_vk::RenderPipeline>,
     /// Binding and what it holds.
     blocks: Vec<(u32, Block)>,
     /// A sampler's texture binding (the sampler object follows) and the input it reads.
@@ -432,25 +432,25 @@ struct Translated {
 }
 
 impl Translated {
-    fn ensure_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+    fn ensure_pipeline(&mut self, device: &horizon_vk::Device, format: horizon_vk::TextureFormat) {
         if self.pipelines.contains_key(&format) {
             return;
         }
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("Post effect"),
             bind_group_layouts: &[Some(&self.layout)],
             ..Default::default()
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Post effect pass"),
             layout: Some(&layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &self.vertex,
                 entry_point: Some("main"),
                 buffers: &[],
                 compilation_options: Default::default(),
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &self.fragment,
                 entry_point: Some("main"),
                 // ColorTargetState.DEFAULT: no blending.
@@ -476,9 +476,9 @@ struct Pass {
     /// Per sampler slot: the target read and its filter.
     inputs: [(usize, bool); 2],
     output: usize,
-    info: wgpu::Buffer,
-    vs_block: wgpu::Buffer,
-    fs_block: wgpu::Buffer,
+    info: horizon_vk::Buffer,
+    vs_block: horizon_vk::Buffer,
+    fs_block: horizon_vk::Buffer,
 }
 
 /// A loaded chain (`PostChain`): its targets are 0 = the frame, then the internal
@@ -487,12 +487,12 @@ struct Chain {
     targets: Vec<(String, InternalTarget)>,
     passes: Vec<Pass>,
     /// Textures for `targets[1..]`, with the size they were made at.
-    textures: Vec<(wgpu::Texture, wgpu::TextureView)>,
+    textures: Vec<(horizon_vk::Texture, horizon_vk::TextureView)>,
     /// A depth buffer per target a pass reads the depth of (`DEFAULT_DEPTH`, cleared to 1;
     /// the frame's own when it has one).
-    depths: Vec<Option<(wgpu::Texture, wgpu::TextureView)>>,
+    depths: Vec<Option<(horizon_vk::Texture, horizon_vk::TextureView)>>,
     /// The `textures/effect/` images the passes read, with their size.
-    images: Vec<(wgpu::Texture, wgpu::TextureView, [u32; 2])>,
+    images: Vec<(horizon_vk::Texture, horizon_vk::TextureView, [u32; 2])>,
     size: [u32; 2],
 }
 
@@ -566,24 +566,27 @@ impl<'a> Request<'a> {
 
 /// Every chain, the pipelines and the frame copy they work on.
 pub struct PostEffects {
-    layout: wgpu::BindGroupLayout,
-    shader: wgpu::ShaderModule,
-    pipelines: HashMap<(&'static str, &'static str, wgpu::TextureFormat), wgpu::RenderPipeline>,
-    nearest: wgpu::Sampler,
-    bilinear: wgpu::Sampler,
+    layout: horizon_vk::BindGroupLayout,
+    shader: horizon_vk::ShaderModule,
+    pipelines: HashMap<
+        (&'static str, &'static str, horizon_vk::TextureFormat),
+        horizon_vk::RenderPipeline,
+    >,
+    nearest: horizon_vk::Sampler,
+    bilinear: horizon_vk::Sampler,
     /// `ShaderManager`'s chains by id; `None` when the file is missing.
     chains: HashMap<String, Option<Chain>>,
     /// `GameRenderer.failedPostEffects`.
     failed: HashSet<String>,
     root: ResourceSource,
     /// The frame as the chains see `minecraft:main`.
-    work: Option<(wgpu::Texture, wgpu::TextureView)>,
+    work: Option<(horizon_vk::Texture, horizon_vk::TextureView)>,
     /// The frame as copied, before it is flipped into `work`.
-    staging: Option<(wgpu::Texture, wgpu::TextureView)>,
+    staging: Option<(horizon_vk::Texture, horizon_vk::TextureView)>,
     /// The flip between the frame and GL's rows.
     blit: Option<Pass>,
     /// The `Globals` block.
-    globals: wgpu::Buffer,
+    globals: horizon_vk::Buffer,
     /// Chains loading on a thread of their own ([`PostEffects::preload`]), for the
     /// root they load from; `pending` until they arrive.
     preloading: Option<(ResourceSource, mpsc::Receiver<Preloaded>)>,
@@ -594,8 +597,8 @@ pub struct PostEffects {
     extra_blocks: BTreeMap<String, Vec<u8>>,
     /// The frame's depth with GL's rows, for the passes that read `minecraft:main`'s: the
     /// pipeline, and the texture at the frame's size.
-    gl_depth: Option<(wgpu::BindGroupLayout, wgpu::RenderPipeline)>,
-    gl_depth_target: Option<(wgpu::Texture, wgpu::TextureView)>,
+    gl_depth: Option<(horizon_vk::BindGroupLayout, horizon_vk::RenderPipeline)>,
+    gl_depth_target: Option<(horizon_vk::Texture, horizon_vk::TextureView)>,
 }
 
 #[cfg(test)]
@@ -701,38 +704,38 @@ fn read_chain(
 }
 
 impl PostEffects {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub fn new(device: &horizon_vk::Device) -> Self {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Post effects"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("post_chain.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("post_chain.wgsl").into()),
         });
-        let uniform = |binding| wgpu::BindGroupLayoutEntry {
+        let uniform = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let texture = |binding| wgpu::BindGroupLayoutEntry {
+        let texture = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
+            visibility: horizon_vk::ShaderStages::FRAGMENT,
+            ty: horizon_vk::BindingType::Texture {
+                sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                view_dimension: horizon_vk::TextureViewDimension::D2,
                 multisampled: false,
             },
             count: None,
         };
-        let sampler = |binding| wgpu::BindGroupLayoutEntry {
+        let sampler = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            visibility: horizon_vk::ShaderStages::FRAGMENT,
+            ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Post effect bindings"),
             entries: &[
                 uniform(0),
@@ -746,12 +749,12 @@ impl PostEffects {
         });
         // SamplerCache.getClampToEdge.
         let make = |filter| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
+            device.create_sampler(&horizon_vk::SamplerDescriptor {
                 label: Some("Post effect"),
                 mag_filter: filter,
                 min_filter: filter,
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_u: horizon_vk::AddressMode::ClampToEdge,
+                address_mode_v: horizon_vk::AddressMode::ClampToEdge,
                 ..Default::default()
             })
         };
@@ -759,8 +762,8 @@ impl PostEffects {
             layout,
             shader,
             pipelines: HashMap::new(),
-            nearest: make(wgpu::FilterMode::Nearest),
-            bilinear: make(wgpu::FilterMode::Linear),
+            nearest: make(horizon_vk::FilterMode::Nearest),
+            bilinear: make(horizon_vk::FilterMode::Linear),
             chains: HashMap::new(),
             failed: HashSet::new(),
             preloading: None,
@@ -774,10 +777,10 @@ impl PostEffects {
             work: None,
             staging: None,
             blit: None,
-            globals: device.create_buffer(&wgpu::BufferDescriptor {
+            globals: device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Post effect globals"),
                 size: UNIFORM_BYTES,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
         }
@@ -800,11 +803,11 @@ impl PostEffects {
     /// arrived instead of compiling it in the frame that first asks for it.
     pub fn preload<'a>(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         root: &ResourceSource,
         ids: impl IntoIterator<Item = &'a str>,
-        format: wgpu::TextureFormat,
+        format: horizon_vk::TextureFormat,
     ) {
         self.use_root(root);
         if self.preloading.is_some() {
@@ -884,31 +887,31 @@ impl PostEffects {
 
     fn pipeline(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         key: (&'static str, &'static str),
-        format: wgpu::TextureFormat,
-    ) -> &wgpu::RenderPipeline {
+        format: horizon_vk::TextureFormat,
+    ) -> &horizon_vk::RenderPipeline {
         let layout = &self.layout;
         let shader = &self.shader;
         self.pipelines
             .entry((key.0, key.1, format))
             .or_insert_with(|| {
                 let pipeline_layout =
-                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                         label: Some("Post effect"),
                         bind_group_layouts: &[Some(layout)],
                         ..Default::default()
                     });
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                     label: Some("Post effect pass"),
                     layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
+                    vertex: horizon_vk::VertexState {
                         module: shader,
                         entry_point: Some(key.0),
                         buffers: &[],
                         compilation_options: Default::default(),
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(horizon_vk::FragmentState {
                         module: shader,
                         entry_point: Some(key.1),
                         // ColorTargetState.DEFAULT: no blending.
@@ -928,8 +931,8 @@ impl PostEffects {
     /// except registered spectator chains, whose missing resources are diagnosed.
     fn load(
         root: &ResourceSource,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         id: &str,
         extras: &Extras,
     ) -> Result<Option<Chain>, String> {
@@ -1002,13 +1005,13 @@ impl PostEffects {
     #[allow(clippy::too_many_arguments)]
     fn translated_pass(
         root: &ResourceSource,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         n: usize,
         p: &PassConfig,
         output: usize,
         index: &dyn Fn(&str) -> Option<usize>,
-        images: &mut Vec<(wgpu::Texture, wgpu::TextureView, [u32; 2])>,
+        images: &mut Vec<(horizon_vk::Texture, horizon_vk::TextureView, [u32; 2])>,
         extras: &Extras,
     ) -> Result<Pass, String> {
         let program = crate::post_glsl::translate(root, &p.vertex, &p.fragment)?;
@@ -1043,10 +1046,11 @@ impl PostEffects {
                 "SamplerInfo" => Block::Info,
                 "Globals" => Block::Globals,
                 other if !p.uniforms.contains_key(other) && extras.blocks.contains_key(other) => {
-                    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                         label: Some("Post effect pack uniforms"),
                         size: UNIFORM_BYTES,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        usage: horizon_vk::BufferUsages::UNIFORM
+                            | horizon_vk::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     });
                     Block::Dynamic(other.to_owned(), buffer)
@@ -1056,21 +1060,22 @@ impl PostEffects {
                         .uniforms
                         .get(other)
                         .ok_or(format!("pass {n}: the uniform block {other} is missing"))?;
-                    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                         label: Some("Post effect uniforms"),
                         size: UNIFORM_BYTES,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        usage: horizon_vk::BufferUsages::UNIFORM
+                            | horizon_vk::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     });
                     queue.write_buffer(&buffer, 0, &pack_block(values)?);
                     Block::Custom(buffer)
                 }
             };
-            entries.push(wgpu::BindGroupLayoutEntry {
+            entries.push(horizon_vk::BindGroupLayoutEntry {
                 binding: *binding,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
@@ -1088,37 +1093,37 @@ impl PostEffects {
                 .ok_or(format!("pass {n}: no input for the sampler {name}"))?;
             // A depth buffer is read unfiltered.
             let depth = matches!(refs[slot].src, Src::Target { depth: true, .. });
-            entries.push(wgpu::BindGroupLayoutEntry {
+            entries.push(horizon_vk::BindGroupLayoutEntry {
                 binding: *texture,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: !depth },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                ty: horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Float { filterable: !depth },
+                    view_dimension: horizon_vk::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
             });
-            entries.push(wgpu::BindGroupLayoutEntry {
+            entries.push(horizon_vk::BindGroupLayoutEntry {
                 binding: texture + 1,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Sampler(if depth {
-                    wgpu::SamplerBindingType::NonFiltering
+                visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                ty: horizon_vk::BindingType::Sampler(if depth {
+                    horizon_vk::SamplerBindingType::NonFiltering
                 } else {
-                    wgpu::SamplerBindingType::Filtering
+                    horizon_vk::SamplerBindingType::Filtering
                 }),
                 count: None,
             });
             samplers.push((*texture, slot));
         }
         let module = |module: naga::Module| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: Some("Post effect shader"),
-                source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+                source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
             })
         };
         pass.refs = refs;
         pass.translated = Some(Translated {
-            layout: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            layout: device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
                 label: Some("Post effect bindings"),
                 entries: &entries,
             }),
@@ -1133,8 +1138,8 @@ impl PostEffects {
 
     /// A pass over Horizon's WGSL stand-ins for the vanilla post shaders.
     fn standin_pass(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         n: usize,
         p: &PassConfig,
         output: usize,
@@ -1185,10 +1190,10 @@ impl PostEffects {
     /// `textures/effect/<location>.png` as a texture (`PostChain.createPass`'s `TextureInput`).
     fn image(
         root: &ResourceSource,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         location: &str,
-    ) -> Result<(wgpu::Texture, wgpu::TextureView, [u32; 2]), String> {
+    ) -> Result<(horizon_vk::Texture, horizon_vk::TextureView, [u32; 2]), String> {
         let (ns, path) = location.split_once(':').unwrap_or(("minecraft", location));
         let file = format!("assets/{ns}/textures/effect/{path}.png");
         let bytes = root.read(&file).map_err(|e| format!("{file}: {e}"))?;
@@ -1219,29 +1224,29 @@ impl PostEffects {
                 .collect(),
             png::ColorType::Indexed => return Err("an indexed image".into()),
         };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Post effect image"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: info.width,
                 height: info.height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         queue.write_texture(
             texture.as_image_copy(),
             &rgba,
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(info.width * 4),
                 rows_per_image: Some(info.height),
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: info.width,
                 height: info.height,
                 depth_or_array_layers: 1,
@@ -1252,24 +1257,24 @@ impl PostEffects {
     }
 
     fn texture(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        format: horizon_vk::TextureFormat,
         size: [u32; 2],
-    ) -> (wgpu::Texture, wgpu::TextureView) {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+    ) -> (horizon_vk::Texture, horizon_vk::TextureView) {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Post effect target"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0],
                 height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_DST,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                | horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
@@ -1285,13 +1290,13 @@ impl PostEffects {
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::Texture,
-        target: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        frame: &horizon_vk::Texture,
+        target: &horizon_vk::TextureView,
         size: [u32; 2],
-        depth: Option<&wgpu::TextureView>,
+        depth: Option<&horizon_vk::TextureView>,
         req: &Request,
         mut timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) -> bool {
@@ -1351,7 +1356,7 @@ impl PostEffects {
             );
             self.blit = Some(pass);
         }
-        let copy_size = wgpu::Extent3d {
+        let copy_size = horizon_vk::Extent3d {
             width: size[0],
             height: size[1],
             depth_or_array_layers: 1,
@@ -1419,48 +1424,49 @@ impl PostEffects {
     /// Copies `depth` (the frame's) into `gl_depth_target` with GL's rows, at `size`.
     fn gl_depth(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        depth: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        depth: &horizon_vk::TextureView,
         size: [u32; 2],
     ) {
         let (layout, pipeline) = self.gl_depth.get_or_insert_with(|| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: Some("Post effect GL depth"),
-                source: wgpu::ShaderSource::Wgsl(GL_DEPTH_WGSL.into()),
+                source: horizon_vk::ShaderSource::Wgsl(GL_DEPTH_WGSL.into()),
             });
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
                 label: Some("Post effect GL depth"),
-                entries: &[wgpu::BindGroupLayoutEntry {
+                entries: &[horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Depth,
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 }],
             });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("Post effect GL depth"),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let pipeline_layout =
+                device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                    label: Some("Post effect GL depth"),
+                    bind_group_layouts: &[Some(&layout)],
+                    immediate_size: 0,
+                });
+            let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some("Post effect GL depth"),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some("vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &module,
                     entry_point: Some("fs"),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::TextureFormat::R32Float.into())],
+                    targets: &[Some(horizon_vk::TextureFormat::R32Float.into())],
                 }),
                 primitive: Default::default(),
                 depth_stencil: None,
@@ -1475,42 +1481,42 @@ impl PostEffects {
             .as_ref()
             .is_none_or(|(t, _)| t.size().width != size[0] || t.size().height != size[1])
         {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
+            let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Post effect GL depth"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: size[0],
                     height: size[1],
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::R32Float,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
             let view = texture.create_view(&Default::default());
             self.gl_depth_target = Some((texture, view));
         }
         let (_, target) = self.gl_depth_target.as_ref().expect("made above");
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Post effect GL depth"),
             layout,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(depth),
+                resource: horizon_vk::BindingResource::TextureView(depth),
             }],
         });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Post effect GL depth"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             depth_stencil_attachment: None,
@@ -1526,15 +1532,15 @@ impl PostEffects {
     #[allow(clippy::too_many_arguments)]
     fn run_chain(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        main: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        main: &horizon_vk::TextureView,
         chain: &mut Chain,
         size: [u32; 2],
-        main_depth: Option<&wgpu::TextureView>,
+        main_depth: Option<&horizon_vk::TextureView>,
         menu_radius: f32,
-        format: wgpu::TextureFormat,
+        format: horizon_vk::TextureFormat,
         mut timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) {
         for pass in &mut chain.passes {
@@ -1567,19 +1573,19 @@ impl PostEffects {
                 .zip(&sizes)
                 .map(|(wanted, s)| {
                     wanted.then(|| {
-                        let texture = device.create_texture(&wgpu::TextureDescriptor {
+                        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                             label: Some("Post effect depth"),
-                            size: wgpu::Extent3d {
+                            size: horizon_vk::Extent3d {
                                 width: s[0],
                                 height: s[1],
                                 depth_or_array_layers: 1,
                             },
                             mip_level_count: 1,
                             sample_count: 1,
-                            dimension: wgpu::TextureDimension::D2,
-                            format: wgpu::TextureFormat::Depth32Float,
-                            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                            dimension: horizon_vk::TextureDimension::D2,
+                            format: horizon_vk::TextureFormat::Depth32Float,
+                            usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                                | horizon_vk::TextureUsages::RENDER_ATTACHMENT,
                             view_formats: &[],
                         });
                         let view = texture.create_view(&Default::default());
@@ -1593,15 +1599,15 @@ impl PostEffects {
             if let Some((_, view)) = depth
                 && !(i == 0 && main_depth.is_some())
             {
-                encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                     label: Some("Post effect depth clear"),
                     timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes("Post clear")),
                     color_attachments: &[],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                         view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
+                        depth_ops: Some(horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(1.0),
+                            store: horizon_vk::StoreOp::Store,
                         }),
                         stencil_ops: None,
                     }),
@@ -1612,21 +1618,21 @@ impl PostEffects {
         for (i, (_, t)) in chain.targets.iter().enumerate().skip(1) {
             if remade || !t.persistent {
                 let c = t.clear.map(f64::from);
-                encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                     label: Some("Post effect target clear"),
                     timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes("Post clear")),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                         view: &chain.textures[i - 1].1,
                         resolve_target: None,
                         depth_slice: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                        ops: horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(horizon_vk::Color {
                                 r: c[0],
                                 g: c[1],
                                 b: c[2],
                                 a: c[3],
                             }),
-                            store: wgpu::StoreOp::Store,
+                            store: horizon_vk::StoreOp::Store,
                         },
                     })],
                     ..Default::default()
@@ -1647,7 +1653,7 @@ impl PostEffects {
         };
         for pass in &chain.passes {
             if let Some(translated) = &pass.translated {
-                let inputs: Vec<(&wgpu::TextureView, [u32; 2])> = pass
+                let inputs: Vec<(&horizon_vk::TextureView, [u32; 2])> = pass
                     .refs
                     .iter()
                     .map(|r| match r.src {
@@ -1691,14 +1697,14 @@ impl PostEffects {
     #[allow(clippy::too_many_arguments)]
     fn draw_translated(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         pass: &Pass,
         translated: &Translated,
-        inputs: &[(&wgpu::TextureView, [u32; 2])],
-        output: (&wgpu::TextureView, [u32; 2]),
-        format: wgpu::TextureFormat,
+        inputs: &[(&horizon_vk::TextureView, [u32; 2])],
+        output: (&horizon_vk::TextureView, [u32; 2]),
+        format: horizon_vk::TextureFormat,
         timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) {
         let Some(pipeline) = translated.pipelines.get(&format) else {
@@ -1729,7 +1735,7 @@ impl PostEffects {
                     buffer
                 }
             };
-            entries.push(wgpu::BindGroupEntry {
+            entries.push(horizon_vk::BindGroupEntry {
                 binding: *binding,
                 resource: buffer.as_entire_binding(),
             });
@@ -1737,34 +1743,34 @@ impl PostEffects {
         for (binding, slot) in &translated.samplers {
             let ref_ = &pass.refs[*slot];
             let depth = matches!(ref_.src, Src::Target { depth: true, .. });
-            entries.push(wgpu::BindGroupEntry {
+            entries.push(horizon_vk::BindGroupEntry {
                 binding: *binding,
-                resource: wgpu::BindingResource::TextureView(inputs[*slot].0),
+                resource: horizon_vk::BindingResource::TextureView(inputs[*slot].0),
             });
-            entries.push(wgpu::BindGroupEntry {
+            entries.push(horizon_vk::BindGroupEntry {
                 binding: binding + 1,
-                resource: wgpu::BindingResource::Sampler(if ref_.bilinear && !depth {
+                resource: horizon_vk::BindingResource::Sampler(if ref_.bilinear && !depth {
                     &self.bilinear
                 } else {
                     &self.nearest
                 }),
             });
         }
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Post effect pass"),
             layout: &translated.layout,
             entries: &entries,
         });
-        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut rp = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Post effect pass"),
             timestamp_writes: timing.and_then(|t| t.writes("Post effect")),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: output.0,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -1778,14 +1784,14 @@ impl PostEffects {
     #[allow(clippy::too_many_arguments)]
     fn run_pass(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         pass: &Pass,
-        inputs: [(&wgpu::TextureView, [u32; 2]); 2],
-        output: (&wgpu::TextureView, [u32; 2]),
+        inputs: [(&horizon_vk::TextureView, [u32; 2]); 2],
+        output: (&horizon_vk::TextureView, [u32; 2]),
         menu_radius: f32,
-        format: wgpu::TextureFormat,
+        format: horizon_vk::TextureFormat,
         timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) {
         // SamplerInfo: OutSize, then each input's size.
@@ -1811,50 +1817,50 @@ impl PostEffects {
                 &self.nearest
             }
         };
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Post effect pass"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: pass.info.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
                     resource: pass.vs_block.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
                     resource: pass.fs_block.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(inputs[0].0),
+                    resource: horizon_vk::BindingResource::TextureView(inputs[0].0),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::Sampler(sampler(pass.inputs[0].1)),
+                    resource: horizon_vk::BindingResource::Sampler(sampler(pass.inputs[0].1)),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(inputs[1].0),
+                    resource: horizon_vk::BindingResource::TextureView(inputs[1].0),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 6,
-                    resource: wgpu::BindingResource::Sampler(sampler(pass.inputs[1].1)),
+                    resource: horizon_vk::BindingResource::Sampler(sampler(pass.inputs[1].1)),
                 },
             ],
         });
-        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut rp = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Post effect pass"),
             timestamp_writes: timing.and_then(|t| t.writes("Post effect")),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: output.0,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -1867,17 +1873,17 @@ impl PostEffects {
 
 impl Pass {
     fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         vs: &'static str,
         fs: &'static str,
         inputs: [(usize, bool); 2],
         output: usize,
     ) -> Self {
         let buffer = |label, size| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         };
@@ -2051,26 +2057,27 @@ mod tests {
         assert!(pack_block(&[Uniform::Matrix([0.0; 16]); 3]).is_err());
     }
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         device_where(|_| true)
     }
 
     /// A device for a chain that reads the frame's depth. On GL the depth is copied into an
     /// `R32Float` target first, which an adapter without `EXT_color_buffer_float` (Mesa's llvmpipe)
     /// cannot render to: skip there, as the other GPU tests skip a missing capability.
-    fn depth_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn depth_device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         device_where(|adapter| {
             crate::gfx::test_gpu::supports_texture_usage(
                 adapter,
-                wgpu::TextureFormat::R32Float,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                horizon_vk::TextureFormat::R32Float,
+                horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::TEXTURE_BINDING,
             )
         })
     }
 
     fn device_where(
-        supported: impl Fn(&wgpu::Adapter) -> bool,
-    ) -> Option<(wgpu::Device, wgpu::Queue)> {
+        supported: impl Fn(&horizon_vk::Adapter) -> bool,
+    ) -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         if !supported(&adapter) {
@@ -2091,44 +2098,45 @@ mod tests {
     }
 
     fn run(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         effects: &mut PostEffects,
         root: &ResourceSource,
         names: &[String],
     ) -> (bool, [u8; 4]) {
-        let frame = device.create_texture(&wgpu::TextureDescriptor {
+        let frame = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 8,
                 height: 4,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = frame.create_view(&Default::default());
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
         let mut encoder = device.create_command_encoder(&Default::default());
         // The frame drawn so far: (0.2, 0.4, 0.6).
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &view,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color {
                         r: 0.2,
                         g: 0.4,
                         b: 0.6,
                         a: 1.0,
                     }),
-                    store: wgpu::StoreOp::Store,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -2155,8 +2163,10 @@ mod tests {
         if let Some(error) = pollster::block_on(scope.pop()) {
             panic!("{error}");
         }
-        buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let data = buffer.get_mapped_range(..).unwrap();
         (ran, [data[0], data[1], data[2], data[3]])
     }
@@ -2224,26 +2234,26 @@ mod tests {
     /// Renders `names` over a frame whose top half is red and bottom half green,
     /// returning the pixel rows 0 and 3 of the 8x4 result.
     fn run_halves(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         effects: &mut PostEffects,
         root: &ResourceSource,
         names: &[String],
     ) -> [[u8; 4]; 2] {
-        let frame = device.create_texture(&wgpu::TextureDescriptor {
+        let frame = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 8,
                 height: 4,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC
+                | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let mut pixels = Vec::new();
@@ -2259,7 +2269,7 @@ mod tests {
         queue.write_texture(
             frame.as_image_copy(),
             &pixels,
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(32),
                 rows_per_image: Some(4),
@@ -2267,7 +2277,7 @@ mod tests {
             frame.size(),
         );
         let view = frame.create_view(&Default::default());
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
         let mut encoder = device.create_command_encoder(&Default::default());
         assert!(effects.apply(
             device,
@@ -2291,8 +2301,10 @@ mod tests {
         if let Some(error) = pollster::block_on(scope.pop()) {
             panic!("{error}");
         }
-        buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let data = buffer.get_mapped_range(..).unwrap();
         let row = |y: usize| {
             let at = y * 256;
@@ -2397,44 +2409,45 @@ mod tests {
              void main() { fragColor = vec4(texture(DepthSampler, texCoord).r, 0.0, 0.0, 1.0); }\n",
         )
         .unwrap();
-        let size = wgpu::Extent3d {
+        let size = horizon_vk::Extent3d {
             width: 8,
             height: 4,
             depth_or_array_layers: 1,
         };
         let texture = |format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
                 usage,
                 view_formats: &[],
             })
         };
         let frame = texture(
-            wgpu::TextureFormat::Rgba8Unorm,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureFormat::Rgba8Unorm,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         );
         let depth = texture(
-            wgpu::TextureFormat::Depth32Float,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            horizon_vk::TextureFormat::Depth32Float,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
         );
         let (view, depth_view) = (
             frame.create_view(&Default::default()),
             depth.create_view(&Default::default()),
         );
         let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
             color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.25),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(0.25),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -2460,8 +2473,10 @@ mod tests {
         );
         let buffer = crate::gfx::copy_frame(&device, &mut encoder, &frame, [8, 4]);
         queue.submit([encoder.finish()]);
-        buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let red = buffer.get_mapped_range(..).unwrap()[0];
         assert!(ran);
         // 0.25 of 255, not 0.75.
@@ -2542,7 +2557,7 @@ mod tests {
         let source = ResourceSource::archive(&jar).unwrap();
         std::fs::remove_dir_all(root.join("assets")).unwrap();
         let mut effects = PostEffects::new(&device);
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = horizon_vk::TextureFormat::Rgba8Unorm;
         effects.preload(&device, &queue, &source, ["minecraft:preloaded"], format);
         assert!(effects.pending.contains("minecraft:preloaded"));
         let started = std::time::Instant::now();

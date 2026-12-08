@@ -9,18 +9,21 @@ use super::adreno::TerrainModule;
 
 /// One solid pass's pipeline for both kinds of section draw.
 pub(super) struct Pass {
-    sections: wgpu::RenderPipeline,
+    sections: horizon_vk::RenderPipeline,
     /// None without flat draws.
-    flat: Option<wgpu::RenderPipeline>,
+    flat: Option<horizon_vk::RenderPipeline>,
 }
 
 /// Where a pass reads its vertices, as `Renderer::new` builds the usual solid pipelines.
 struct Source<'a, 'b> {
     /// The per-section draws', then the flat draws' (None without flat draws).
-    layouts: (&'a wgpu::PipelineLayout, Option<&'a wgpu::PipelineLayout>),
+    layouts: (
+        &'a horizon_vk::PipelineLayout,
+        Option<&'a horizon_vk::PipelineLayout>,
+    ),
     buffers: (
-        &'a [Option<wgpu::VertexBufferLayout<'b>>],
-        &'a [Option<wgpu::VertexBufferLayout<'b>>],
+        &'a [Option<horizon_vk::VertexBufferLayout<'b>>],
+        &'a [Option<horizon_vk::VertexBufferLayout<'b>>],
     ),
     /// The vertex entry points, `_opaque` or `_cutout` to come.
     vertex: (&'static str, &'static str),
@@ -34,7 +37,7 @@ impl Pass {
         part: &str,
         fragment: &str,
     ) -> Option<Self> {
-        let back = Some(wgpu::Face::Back);
+        let back = Some(horizon_vk::Face::Back);
         let (vertex, flat_vertex) = source.vertex;
         let (buffers, flat_buffers) = source.buffers;
         let sections = terrain.pipeline(
@@ -62,7 +65,7 @@ impl Pass {
         };
         Some(Self { sections, flat })
     }
-    fn get(&self, flat: bool) -> Option<&wgpu::RenderPipeline> {
+    fn get(&self, flat: bool) -> Option<&horizon_vk::RenderPipeline> {
         if flat {
             self.flat.as_ref()
         } else {
@@ -79,10 +82,10 @@ pub(super) struct FramePasses<'a> {
 }
 
 impl FramePasses<'_> {
-    pub fn opaque(&self, flat: bool) -> Option<&wgpu::RenderPipeline> {
+    pub fn opaque(&self, flat: bool) -> Option<&horizon_vk::RenderPipeline> {
         self.opaque.and_then(|pass| pass.get(flat))
     }
-    pub fn cutout(&self, flat: bool) -> Option<&wgpu::RenderPipeline> {
+    pub fn cutout(&self, flat: bool) -> Option<&horizon_vk::RenderPipeline> {
         self.cutout.and_then(|pass| pass.get(flat))
     }
 }
@@ -107,16 +110,16 @@ impl SolidPaths {
     pub fn new(
         terrain: &TerrainModule<'_>,
         cutout_fragment: &str,
-        bindings: &wgpu::BindGroupLayout,
-        layout: &wgpu::PipelineLayout,
-        flat_bindings: Option<&wgpu::BindGroupLayout>,
-        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+        bindings: &horizon_vk::BindGroupLayout,
+        layout: &horizon_vk::PipelineLayout,
+        flat_bindings: Option<&horizon_vk::BindGroupLayout>,
+        buffers: &[Option<horizon_vk::VertexBufferLayout<'_>>],
         pulled: bool,
     ) -> Option<Self> {
         let flat_layout = flat_bindings.map(|flat| {
             terrain
                 .kept
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                .create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                     label: Some("Flat terrain layout"),
                     bind_group_layouts: &[Some(bindings), Some(flat)],
                     ..Default::default()

@@ -35,16 +35,16 @@ struct Uniform {
 }
 
 pub struct MenuBlur {
-    layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::RenderPipeline,
-    sampler: wgpu::Sampler,
+    layout: horizon_vk::BindGroupLayout,
+    pipeline: horizon_vk::RenderPipeline,
+    sampler: horizon_vk::Sampler,
     /// One per pass, then the half-size copy's.
-    uniforms: Vec<wgpu::Buffer>,
+    uniforms: Vec<horizon_vk::Buffer>,
     /// The copied frame (`minecraft:main`) and `swap`; at half size, then the
     /// frame copied at full size.
-    targets: Vec<(wgpu::Texture, wgpu::TextureView)>,
+    targets: Vec<(horizon_vk::Texture, horizon_vk::TextureView)>,
     size: [u32; 2],
-    format: wgpu::TextureFormat,
+    format: horizon_vk::TextureFormat,
     /// Blur at half size (`new`'s `software`).
     half: bool,
     /// The frame size and radius of the blurred frame `keep` holds.
@@ -53,36 +53,40 @@ pub struct MenuBlur {
 impl MenuBlur {
     /// `format` is the swapchain's; the blur works in its non-sRGB view. `software`:
     /// the adapter renders on the CPU, so the blur runs at half size.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, software: bool) -> Self {
+    pub fn new(
+        device: &horizon_vk::Device,
+        format: horizon_vk::TextureFormat,
+        software: bool,
+    ) -> Self {
         let format = format.remove_srgb_suffix();
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Menu blur"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("menu_blur.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("menu_blur.wgsl").into()),
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Menu blur bindings"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Buffer {
+                        ty: horizon_vk::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
@@ -90,27 +94,28 @@ impl MenuBlur {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Menu blur"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Menu blur"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Menu blur pass"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 buffers: &[],
                 compilation_options: Default::default(),
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
             }),
@@ -121,20 +126,20 @@ impl MenuBlur {
             cache: None,
         });
         // The post chain's "bilinear": true inputs, clamped like render targets.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Menu blur"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
+            address_mode_u: horizon_vk::AddressMode::ClampToEdge,
+            address_mode_v: horizon_vk::AddressMode::ClampToEdge,
             ..Default::default()
         });
         let uniforms = (0..=PASSES.len())
             .map(|_| {
-                device.create_buffer(&wgpu::BufferDescriptor {
+                device.create_buffer(&horizon_vk::BufferDescriptor {
                     label: Some("Menu blur pass"),
                     size: std::mem::size_of::<Uniform>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 })
             })
@@ -159,7 +164,7 @@ impl MenuBlur {
             size
         }
     }
-    fn ensure(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+    fn ensure(&mut self, device: &horizon_vk::Device, size: [u32; 2]) {
         if self.size == size && !self.targets.is_empty() {
             return;
         }
@@ -174,20 +179,20 @@ impl MenuBlur {
         self.targets = sizes
             .into_iter()
             .map(|size| {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                     label: Some("Menu blur target"),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: size[0],
                         height: size[1],
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
+                    dimension: horizon_vk::TextureDimension::D2,
                     format: self.format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_DST,
+                    usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                        | horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                        | horizon_vk::TextureUsages::COPY_DST,
                     view_formats: &[],
                 });
                 let view = texture.create_view(&Default::default());
@@ -219,8 +224,8 @@ impl MenuBlur {
     /// by `radius`: hold a copy of it for `draw_kept`.
     pub fn keep(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::Texture,
+        encoder: &mut horizon_vk::CommandEncoder,
+        frame: &horizon_vk::Texture,
         size: [u32; 2],
         radius: f32,
     ) {
@@ -230,7 +235,7 @@ impl MenuBlur {
         encoder.copy_texture_to_texture(
             frame.as_image_copy(),
             self.targets[self.kept_target()].0.as_image_copy(),
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: size[0],
                 height: size[1],
                 depth_or_array_layers: 1,
@@ -242,10 +247,10 @@ impl MenuBlur {
     /// a radius of 0 samples each pixel at its centre, a plain copy.
     pub fn draw_kept(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::TextureView,
     ) {
         if self.kept.is_none() || self.targets.is_empty() {
             return;
@@ -263,11 +268,11 @@ impl MenuBlur {
     #[horizon_mod_api_macros::replaceable]
     pub fn apply(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::Texture,
-        target: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        frame: &horizon_vk::Texture,
+        target: &horizon_vk::TextureView,
         size: [u32; 2],
         radius: f32,
         timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
@@ -276,7 +281,7 @@ impl MenuBlur {
         encoder.copy_texture_to_texture(
             frame.as_image_copy(),
             copy.as_image_copy(),
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: size[0],
                 height: size[1],
                 depth_or_array_layers: 1,
@@ -288,9 +293,9 @@ impl MenuBlur {
     /// (HDR output's composite, `Hdr::composite`), then `blur`.
     pub fn source(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         size: [u32; 2],
-    ) -> (wgpu::Texture, wgpu::TextureView) {
+    ) -> (horizon_vk::Texture, horizon_vk::TextureView) {
         self.ensure(device, size);
         self.targets[if self.half { 2 } else { 0 }].clone()
     }
@@ -298,10 +303,10 @@ impl MenuBlur {
     #[allow(clippy::too_many_arguments)]
     pub fn blur(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::TextureView,
         size: [u32; 2],
         radius: f32,
         mut timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
@@ -356,44 +361,44 @@ impl MenuBlur {
     #[allow(clippy::too_many_arguments)]
     fn pass(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         slot: usize,
         data: Uniform,
-        source: &wgpu::TextureView,
-        output: &wgpu::TextureView,
+        source: &horizon_vk::TextureView,
+        output: &horizon_vk::TextureView,
         timing: Option<&mut crate::gfx::pack_timing::PassTiming>,
     ) {
         queue.write_buffer(&self.uniforms[slot], 0, bytemuck::bytes_of(&data));
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Menu blur pass"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source),
+                    resource: horizon_vk::BindingResource::TextureView(source),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
                     resource: self.uniforms[slot].as_entire_binding(),
                 },
             ],
         });
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
+        let attachments = [Some(horizon_vk::RenderPassColorAttachment {
             view: output,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                store: horizon_vk::StoreOp::Store,
             },
         })];
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Menu blur pass"),
             timestamp_writes: timing.and_then(|t| t.writes("Menu blur")),
             color_attachments: &attachments,
@@ -411,13 +416,13 @@ mod tests {
 
     /// A frame of hard stripes, blurred, read back.
     fn blurred(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         blur: &mut MenuBlur,
         size: [u32; 2],
     ) -> Vec<u8> {
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let extent = wgpu::Extent3d {
+        let format = horizon_vk::TextureFormat::Rgba8Unorm;
+        let extent = horizon_vk::Extent3d {
             width: size[0],
             height: size[1],
             depth_or_array_layers: 1,
@@ -425,28 +430,28 @@ mod tests {
         let stripes: Vec<u8> = (0..size[0] * size[1])
             .flat_map(|i| if i % 4 < 2 { [255; 4] } else { [0, 0, 0, 255] })
             .collect();
-        let frame = wgpu::util::DeviceExt::create_texture_with_data(
+        let frame = horizon_vk::util::DeviceExt::create_texture_with_data(
             device,
             queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: None,
                 size: extent,
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::COPY_SRC
+                    | horizon_vk::TextureUsages::COPY_DST,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &stripes,
         );
-        let out = device.create_buffer(&wgpu::BufferDescriptor {
+        let out = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(size[0] * size[1] * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -455,9 +460,9 @@ mod tests {
         blur.keep(&mut encoder, &frame, size, 2.0);
         encoder.copy_texture_to_buffer(
             frame.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &out,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(size[0] * 4),
                     rows_per_image: None,
@@ -466,8 +471,10 @@ mod tests {
             extent,
         );
         queue.submit([encoder.finish()]);
-        out.slice(..).map_async(wgpu::MapMode::Read, |_| ());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        out.slice(..).map_async(horizon_vk::MapMode::Read, |_| ());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         out.slice(..).get_mapped_range().unwrap().to_vec()
     }
 
@@ -484,7 +491,7 @@ mod tests {
         else {
             return;
         };
-        let mut blur = MenuBlur::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, false);
+        let mut blur = MenuBlur::new(&device, horizon_vk::TextureFormat::Rgba8UnormSrgb, false);
         let size = [64, 8];
         let first = blurred(&device, &queue, &mut blur, size);
         // The stripes are blurred into greys.
@@ -506,7 +513,7 @@ mod tests {
         else {
             return;
         };
-        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let format = horizon_vk::TextureFormat::Rgba8UnormSrgb;
         let size = [64, 8];
         let full = blurred(
             &device,
@@ -536,7 +543,8 @@ mod tests {
     /// full size and at half size; a forgotten one is not drawn.
     #[test]
     fn a_kept_frame_draws_back_as_it_was_blurred() {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance =
+            horizon_vk::Instance::new(horizon_vk::InstanceDescriptor::new_without_display_handle());
         let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
             return;
         };
@@ -545,30 +553,32 @@ mod tests {
             return;
         };
         let size = [64, 8];
-        let extent = wgpu::Extent3d {
+        let extent = horizon_vk::Extent3d {
             width: size[0],
             height: size[1],
             depth_or_array_layers: 1,
         };
         for software in [false, true] {
-            let mut blur = MenuBlur::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, software);
+            let mut blur =
+                MenuBlur::new(&device, horizon_vk::TextureFormat::Rgba8UnormSrgb, software);
             let first = blurred(&device, &queue, &mut blur, size);
             assert!(blur.kept(size, 2.0));
             assert!(!blur.kept(size, 3.0));
-            let frame = device.create_texture(&wgpu::TextureDescriptor {
+            let frame = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
                 size: extent,
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
-            let out = device.create_buffer(&wgpu::BufferDescriptor {
+            let out = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: u64::from(size[0] * size[1] * 4),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -580,9 +590,9 @@ mod tests {
             );
             encoder.copy_texture_to_buffer(
                 frame.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
+                horizon_vk::TexelCopyBufferInfo {
                     buffer: &out,
-                    layout: wgpu::TexelCopyBufferLayout {
+                    layout: horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(size[0] * 4),
                         rows_per_image: None,
@@ -591,8 +601,10 @@ mod tests {
                 extent,
             );
             queue.submit([encoder.finish()]);
-            out.slice(..).map_async(wgpu::MapMode::Read, |_| ());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            out.slice(..).map_async(horizon_vk::MapMode::Read, |_| ());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             assert_eq!(out.slice(..).get_mapped_range().unwrap().to_vec(), first);
             blur.forget();
             assert!(!blur.kept(size, 2.0));

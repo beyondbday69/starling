@@ -36,36 +36,36 @@ fn pack() -> Post {
 }
 
 /// A 4x4 atlas whose first level is black and second white.
-fn atlas(gpu: &Fixture) -> wgpu::TextureView {
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+fn atlas(gpu: &Fixture) -> horizon_vk::TextureView {
+    let texture = gpu.device.create_texture(&horizon_vk::TextureDescriptor {
         label: Some("Original two-level atlas"),
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 4,
             height: 4,
             depth_or_array_layers: 1,
         },
         mip_level_count: 2,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
         view_formats: &[],
     });
     for (level, side, value) in [(0u32, 4u32, 0u8), (1, 2, 255)] {
         gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
+            horizon_vk::TexelCopyTextureInfo {
                 texture: &texture,
                 mip_level: level,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
+                origin: horizon_vk::Origin3d::ZERO,
+                aspect: horizon_vk::TextureAspect::All,
             },
             &[value, value, value, 255].repeat((side * side) as usize),
-            wgpu::TexelCopyBufferLayout {
+            horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(side * 4),
                 rows_per_image: None,
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: side,
                 height: side,
                 depth_or_array_layers: 1,
@@ -86,7 +86,7 @@ fn the_atlas_blends_its_two_nearest_levels() {
         &gpu.queue,
         &gpu.adapter,
         pack(),
-        wgpu::TextureFormat::Rgba8Unorm,
+        horizon_vk::TextureFormat::Rgba8Unorm,
         World {
             atlas: Some((atlas(&gpu), [4, 4])),
             material_maps: None,

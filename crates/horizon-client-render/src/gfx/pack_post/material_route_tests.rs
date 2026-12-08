@@ -4,7 +4,7 @@ use super::*;
 use crate::gfx::{OIT_ENTITY, TRANSLUCENT_PARTICLE_OVERLAY, Vertex, pack_draw::EntitySpan};
 use crate::hud::HudBatch;
 use horizon_shaders::render_stage;
-use wgpu::TextureFormat as T;
+use horizon_vk::TextureFormat as T;
 
 #[test]
 #[ignore = "requires an offscreen graphics adapter; run explicitly"]

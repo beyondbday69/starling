@@ -19,9 +19,9 @@ use std::sync::{
 /// Frames in flight at once; on Metal a slot is busy for about five frames.
 const SLOTS: usize = 8;
 /// Each slot's timestamps have their own queries and resolve range.
-const RESOLVE_STRIDE: u64 = wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT;
+const RESOLVE_STRIDE: u64 = horizon_vk::QUERY_RESOLVE_BUFFER_ALIGNMENT;
 /// The frame's target and its format.
-pub type Target<'a> = (&'a wgpu::TextureView, wgpu::TextureFormat);
+pub type Target<'a> = (&'a horizon_vk::TextureView, horizon_vk::TextureFormat);
 const FREE: u8 = 0;
 /// Its frame is submitted; with markers, until the GPU has finished it.
 const RUNNING: u8 = 1;
@@ -34,13 +34,13 @@ const MAPPED: u8 = 4;
 const FAILED: u8 = 5;
 
 struct Slot {
-    buffer: wgpu::Buffer,
+    buffer: horizon_vk::Buffer,
     state: Arc<AtomicU8>,
 }
 
 pub struct GpuTimer {
-    queries: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
+    queries: horizon_vk::QuerySet,
+    resolve: horizon_vk::Buffer,
     slots: Vec<Slot>,
     /// The slot this frame writes into, when one was free at `begin`.
     current: Option<usize>,
@@ -55,9 +55,9 @@ pub struct GpuTimer {
 /// The marker passes: the start's compute pipeline, and the end's shader and
 /// pipeline, for the target format it was made for.
 struct Markers {
-    module: wgpu::ShaderModule,
-    start: wgpu::ComputePipeline,
-    end: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    module: horizon_vk::ShaderModule,
+    start: horizon_vk::ComputePipeline,
+    end: Option<(horizon_vk::TextureFormat, horizon_vk::RenderPipeline)>,
 }
 
 /// The start's one thread; the end's triangle over the whole target (the
@@ -71,31 +71,35 @@ pub(super) const MARKER: &str =
 
 impl GpuTimer {
     /// The features timing uses that the adapter has (none: no timing).
-    pub fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    pub fn features(adapter: &horizon_vk::Adapter) -> horizon_vk::Features {
         adapter.features()
-            & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
+            & (horizon_vk::Features::TIMESTAMP_QUERY
+                | horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
     }
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
-        if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+    pub fn new(device: &horizon_vk::Device, queue: &horizon_vk::Queue) -> Option<Self> {
+        if !device
+            .features()
+            .contains(horizon_vk::Features::TIMESTAMP_QUERY)
+        {
             return None;
         }
-        let queries = device.create_query_set(&wgpu::QuerySetDescriptor {
+        let queries = device.create_query_set(&horizon_vk::QuerySetDescriptor {
             label: Some("Frame timestamps"),
-            ty: wgpu::QueryType::Timestamp,
+            ty: horizon_vk::QueryType::Timestamp,
             count: 2 * SLOTS as u32,
         });
-        let resolve = device.create_buffer(&wgpu::BufferDescriptor {
+        let resolve = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Frame timestamp resolve"),
             size: RESOLVE_STRIDE * SLOTS as u64,
-            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            usage: horizon_vk::BufferUsages::QUERY_RESOLVE | horizon_vk::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         let slots = (0..SLOTS)
             .map(|_| Slot {
-                buffer: device.create_buffer(&wgpu::BufferDescriptor {
+                buffer: device.create_buffer(&horizon_vk::BufferDescriptor {
                     label: Some("Frame timestamp readback"),
                     size: 16,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 }),
                 state: Arc::new(AtomicU8::new(FREE)),
@@ -110,14 +114,14 @@ impl GpuTimer {
             period_ns: queue.get_timestamp_period(),
             markers: (!device
                 .features()
-                .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS))
+                .contains(horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS))
             .then(|| {
-                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                     label: Some("Frame timestamp"),
-                    source: wgpu::ShaderSource::Wgsl(MARKER.into()),
+                    source: horizon_vk::ShaderSource::Wgsl(MARKER.into()),
                 });
                 Markers {
-                    start: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    start: device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                         label: Some("Frame timestamp"),
                         layout: None,
                         module: &module,
@@ -132,7 +136,7 @@ impl GpuTimer {
             resolved: Vec::new(),
         })
     }
-    pub fn begin(&mut self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn begin(&mut self, encoder: &mut horizon_vk::CommandEncoder) {
         if self
             .slots
             .iter()
@@ -156,9 +160,9 @@ impl GpuTimer {
             encoder.write_timestamp(&self.queries, index);
             return;
         };
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Frame timestamp"),
-            timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+            timestamp_writes: Some(horizon_vk::ComputePassTimestampWrites {
                 query_set: &self.queries,
                 beginning_of_pass_write_index: Some(index),
                 end_of_pass_write_index: None,
@@ -170,8 +174,8 @@ impl GpuTimer {
     /// After the frame's last pass into `target` (the frame's own, of `format`).
     pub fn end(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         (target, format): Target,
     ) {
         let Some(slot) = self.current else { return };
@@ -185,18 +189,18 @@ impl GpuTimer {
             markers.end = Some((format, end_pipeline(device, &markers.module, format)));
         }
         let (_, pipeline) = markers.end.as_ref().expect("made above");
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Frame timestamp"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
+            timestamp_writes: Some(horizon_vk::RenderPassTimestampWrites {
                 query_set: &self.queries,
                 beginning_of_pass_write_index: None,
                 end_of_pass_write_index: Some(index),
@@ -208,7 +212,7 @@ impl GpuTimer {
         pass.draw(0..3, 0..1);
     }
     /// Copy `slot`'s timestamps to its readback buffer.
-    fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder, slot: usize) {
+    fn resolve(&mut self, encoder: &mut horizon_vk::CommandEncoder, slot: usize) {
         let (first, at) = (2 * slot as u32, RESOLVE_STRIDE * slot as u64);
         encoder.resolve_query_set(&self.queries, first..first + 2, &self.resolve, at);
         encoder.copy_buffer_to_buffer(&self.resolve, at, &self.slots[slot].buffer, 0, 16);
@@ -217,14 +221,14 @@ impl GpuTimer {
     }
     /// After the frame's submission: start reading back what it resolved,
     /// and with markers, wait for the GPU to finish the frame it timed.
-    pub fn submitted(&mut self, queue: &wgpu::Queue) {
+    pub fn submitted(&mut self, queue: &horizon_vk::Queue) {
         for slot in self.resolved.drain(..) {
             let state = self.slots[slot].state.clone();
             state.store(PENDING, Ordering::Release);
             self.slots[slot]
                 .buffer
                 .slice(..)
-                .map_async(wgpu::MapMode::Read, move |result| {
+                .map_async(horizon_vk::MapMode::Read, move |result| {
                     state.store(
                         if result.is_ok() { MAPPED } else { FAILED },
                         Ordering::Release,
@@ -242,8 +246,8 @@ impl GpuTimer {
         self.next = (slot + 1) % SLOTS;
     }
     /// GPU milliseconds of frames whose timestamps have arrived, oldest first.
-    pub fn collect(&mut self, device: &wgpu::Device, out: &mut Vec<f32>) {
-        if device.poll(wgpu::PollType::Poll).is_err() {
+    pub fn collect(&mut self, device: &horizon_vk::Device, out: &mut Vec<f32>) {
+        if device.poll(horizon_vk::PollType::Poll).is_err() {
             return;
         }
         for i in 0..SLOTS {
@@ -273,30 +277,30 @@ impl GpuTimer {
 
 /// The end marker's pipeline for a `format` target, every write masked.
 pub(super) fn end_pipeline(
-    device: &wgpu::Device,
-    module: &wgpu::ShaderModule,
-    format: wgpu::TextureFormat,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device: &horizon_vk::Device,
+    module: &horizon_vk::ShaderModule,
+    format: horizon_vk::TextureFormat,
+) -> horizon_vk::RenderPipeline {
+    device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: Some("Frame timestamp"),
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module,
             entry_point: Some("cover"),
             compilation_options: Default::default(),
             buffers: &[],
         },
-        primitive: wgpu::PrimitiveState::default(),
+        primitive: horizon_vk::PrimitiveState::default(),
         depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
+        multisample: horizon_vk::MultisampleState::default(),
+        fragment: Some(horizon_vk::FragmentState {
             module,
             entry_point: Some("nothing"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[Some(horizon_vk::ColorTargetState {
                 format,
                 blend: None,
-                write_mask: wgpu::ColorWrites::empty(),
+                write_mask: horizon_vk::ColorWrites::empty(),
             })],
         }),
         multiview_mask: None,
@@ -308,20 +312,24 @@ pub(super) fn end_pipeline(
 mod tests {
     use super::*;
 
-    fn mapped_timer() -> Option<(wgpu::Device, wgpu::Queue, GpuTimer)> {
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    fn mapped_timer() -> Option<(horizon_vk::Device, horizon_vk::Queue, GpuTimer)> {
+        let mut descriptor = horizon_vk::InstanceDescriptor::new_without_display_handle();
         // WGL can hang while creating a test instance on Windows (#5238).
-        descriptor.backends = wgpu::Backends::PRIMARY;
-        let instance = wgpu::Instance::new(descriptor);
+        descriptor.backends = horizon_vk::Backends::PRIMARY;
+        let instance = horizon_vk::Instance::new(descriptor);
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        if !adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+        if !adapter
+            .features()
+            .contains(horizon_vk::Features::TIMESTAMP_QUERY)
+        {
             return None;
         }
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: GpuTimer::features(&adapter),
-            ..Default::default()
-        }))
-        .unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+                required_features: GpuTimer::features(&adapter),
+                ..Default::default()
+            }))
+            .unwrap();
         let mut timer = GpuTimer::new(&device, &queue).unwrap();
         queue.write_buffer(
             &timer.slots[0].buffer,
@@ -331,7 +339,9 @@ mod tests {
         queue.submit([]);
         timer.resolved.push(0);
         timer.submitted(&queue);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         assert_eq!(timer.slots[0].state.load(Ordering::Acquire), MAPPED);
         Some((device, queue, timer))
     }

@@ -5,7 +5,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::HudBatch;
-use wgpu::TextureFormat as T;
+use horizon_vk::TextureFormat as T;
 
 /// The sky writes alpha 1 into colortex1, then the sun (default blend) writes alpha 0.5 there;
 /// final shows colortex1's alpha in red.

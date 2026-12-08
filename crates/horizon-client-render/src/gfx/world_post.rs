@@ -13,13 +13,13 @@ use glam::{DMat4, DVec3, Mat4, Vec2};
 /// The least a world is scaled to when memory runs out.
 const MIN_SCALE: f32 = 0.25;
 /// The TAA history format: 8 bits would band as frames accumulate.
-const HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const HISTORY_FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba16Float;
 
 struct WorldTarget {
     size: [u32; 2],
-    color: wgpu::TextureView,
-    depth: wgpu::TextureView,
-    group: wgpu::BindGroup,
+    color: horizon_vk::TextureView,
+    depth: horizon_vk::TextureView,
+    group: horizon_vk::BindGroup,
     taa: Option<History>,
 }
 
@@ -28,9 +28,9 @@ struct WorldTarget {
 /// copies `history[i]` to the screen.
 struct History {
     size: [u32; 2],
-    history: [wgpu::TextureView; 2],
-    resolve: [wgpu::BindGroup; 2],
-    show: [wgpu::BindGroup; 2],
+    history: [horizon_vk::TextureView; 2],
+    resolve: [horizon_vk::BindGroup; 2],
+    show: [horizon_vk::BindGroup; 2],
 }
 
 /// `world_post.wgsl`'s `Taa`.
@@ -45,9 +45,9 @@ struct TaaUniform {
 
 /// TAA's GPU resources, absent when the device cannot compile the shader.
 struct TaaResources {
-    layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::RenderPipeline,
-    uniform: wgpu::Buffer,
+    layout: horizon_vk::BindGroupLayout,
+    pipeline: horizon_vk::RenderPipeline,
+    uniform: horizon_vk::Buffer,
 }
 
 /// One frame handed to an upscaler backend: the jittered world at `render_size` and what
@@ -57,9 +57,9 @@ struct TaaResources {
 #[allow(dead_code)]
 pub(super) struct UpscaleFrame<'a> {
     /// The world's colour, rendered with this frame's jitter.
-    pub color: &'a wgpu::TextureView,
+    pub color: &'a horizon_vk::TextureView,
     /// The world's depth, at `render_size`.
-    pub depth: &'a wgpu::TextureView,
+    pub depth: &'a horizon_vk::TextureView,
     pub render_size: [u32; 2],
     pub output_size: [u32; 2],
     /// The jitter in clip space, as added to the projection.
@@ -84,12 +84,12 @@ pub(super) trait UpscalerBackend {
     /// Write this frame's output and return the bind group that shows it (`draw_onto`).
     fn resolve<'t>(
         &self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &UpscaleFrame<'_>,
         target: &'t Self::Target,
         timing: Option<&mut super::pack_timing::PassTiming>,
-    ) -> &'t wgpu::BindGroup;
+    ) -> &'t horizon_vk::BindGroup;
 }
 
 impl UpscalerBackend for TaaResources {
@@ -101,12 +101,12 @@ impl UpscalerBackend for TaaResources {
 
     fn resolve<'t>(
         &self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &UpscaleFrame<'_>,
         taa: &'t History,
         timing: Option<&mut super::pack_timing::PassTiming>,
-    ) -> &'t wgpu::BindGroup {
+    ) -> &'t horizon_vk::BindGroup {
         // The resolve bind group already samples `frame.color` and `frame.depth`.
         let i = (frame.index % 2) as usize;
         let uniform = TaaUniform {
@@ -119,16 +119,16 @@ impl UpscalerBackend for TaaResources {
             ],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
+        let attachments = [Some(horizon_vk::RenderPassColorAttachment {
             view: &taa.history[i],
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                store: horizon_vk::StoreOp::Store,
             },
         })];
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Horizon TAA"),
             timestamp_writes: timing.and_then(|t| t.writes(self.name())),
             color_attachments: &attachments,
@@ -143,23 +143,23 @@ impl UpscalerBackend for TaaResources {
 }
 
 pub struct Post {
-    layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
-    copy: wgpu::RenderPipeline,
-    fxaa: wgpu::RenderPipeline,
+    layout: horizon_vk::BindGroupLayout,
+    sampler: horizon_vk::Sampler,
+    copy: horizon_vk::RenderPipeline,
+    fxaa: horizon_vk::RenderPipeline,
     /// The world drawn below the screen's size, sharper than the bilinear copy.
     /// `HORIZON_WORLD_UPSCALE=off` keeps the copy.
-    sharp: Option<wgpu::RenderPipeline>,
+    sharp: Option<horizon_vk::RenderPipeline>,
     /// Contrast-adaptive sharpening of TAA's upscaled picture: the jittered frames are
     /// spread over more output pixels, and the blend softens edges.
-    sharpen: wgpu::RenderPipeline,
+    sharpen: horizon_vk::RenderPipeline,
     /// The strength `sharpen` was built with (`set_sharpness`), and what rebuilding it takes.
     sharpness: f32,
-    shader: wgpu::ShaderModule,
-    pipeline_layout: wgpu::PipelineLayout,
+    shader: horizon_vk::ShaderModule,
+    pipeline_layout: horizon_vk::PipelineLayout,
     /// Whether the vanilla world goes up with `sharp` (`upscales_sharply`). A shader pack's always does.
     sharp_world: bool,
-    format: wgpu::TextureFormat,
+    format: horizon_vk::TextureFormat,
     /// World resolution relative to the window (0.5..=2.0).
     pub scale: f32,
     pub antialias: bool,
@@ -180,58 +180,59 @@ pub struct Post {
 }
 
 impl Post {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, gpu: &str) -> Self {
+    pub fn new(device: &horizon_vk::Device, format: horizon_vk::TextureFormat, gpu: &str) -> Self {
         let sharp_world = upscales_sharply(gpu);
         log::info!(
             "Horizon renderer: a world below the window's size goes up {}",
             if sharp_world { "sharp" } else { "simple" }
         );
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon post"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../world_post.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("../world_post.wgsl").into()),
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Horizon post bindings"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],
         });
-        let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
+        let texture = |binding, sample_type| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
+            visibility: horizon_vk::ShaderStages::FRAGMENT,
+            ty: horizon_vk::BindingType::Texture {
                 sample_type,
-                view_dimension: wgpu::TextureViewDimension::D2,
+                view_dimension: horizon_vk::TextureViewDimension::D2,
                 multisampled: false,
             },
             count: None,
         };
-        let float = wgpu::TextureSampleType::Float { filterable: true };
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Horizon post"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let pipeline = |entry: &str, layout: &wgpu::PipelineLayout, format| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let float = horizon_vk::TextureSampleType::Float { filterable: true };
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Horizon post"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let pipeline = |entry: &str, layout: &horizon_vk::PipelineLayout, format| {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some("Horizon post"),
                 layout: Some(layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some("vs_post"),
                     compilation_options: Default::default(),
@@ -240,14 +241,14 @@ impl Post {
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format,
                         blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
@@ -255,72 +256,80 @@ impl Post {
             })
         };
         let taa_resources = {
-            let taa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Horizon TAA bindings"),
-                entries: &[
-                    texture(0, float),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                    texture(2, float),
-                    // A depth view through an unfilterable float binding: the
-                    // texel is the same, and the GLSL backend can read it.
-                    texture(3, wgpu::TextureSampleType::Float { filterable: false }),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 4,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
+            let taa_layout =
+                device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
+                    label: Some("Horizon TAA bindings"),
+                    entries: &[
+                        texture(0, float),
+                        horizon_vk::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: horizon_vk::ShaderStages::FRAGMENT,
+                            ty: horizon_vk::BindingType::Sampler(
+                                horizon_vk::SamplerBindingType::Filtering,
+                            ),
+                            count: None,
                         },
-                        count: None,
-                    },
-                ],
-            });
+                        texture(2, float),
+                        // A depth view through an unfilterable float binding: the
+                        // texel is the same, and the GLSL backend can read it.
+                        texture(
+                            3,
+                            horizon_vk::TextureSampleType::Float { filterable: false },
+                        ),
+                        horizon_vk::BindGroupLayoutEntry {
+                            binding: 4,
+                            visibility: horizon_vk::ShaderStages::FRAGMENT,
+                            ty: horizon_vk::BindingType::Buffer {
+                                ty: horizon_vk::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
             let taa_pipeline_layout =
-                device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                     label: Some("Horizon TAA"),
                     bind_group_layouts: &[Some(&taa_layout)],
                     ..Default::default()
                 });
-            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-            let taa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Horizon TAA"),
-                layout: Some(&taa_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_post"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_taa"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: HISTORY_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
+            let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+            let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
+            let taa_pipeline =
+                device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
+                    label: Some("Horizon TAA"),
+                    layout: Some(&taa_pipeline_layout),
+                    vertex: horizon_vk::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_post"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(horizon_vk::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_taa"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(horizon_vk::ColorTargetState {
+                            format: HISTORY_FORMAT,
+                            blend: None,
+                            write_mask: horizon_vk::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
             let internal = pollster::block_on(internal.pop());
             match internal.or(pollster::block_on(validation.pop())) {
                 None => {
-                    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+                    let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
                         label: Some("Horizon TAA"),
                         size: std::mem::size_of::<TaaUniform>() as u64,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        usage: horizon_vk::BufferUsages::UNIFORM
+                            | horizon_vk::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     });
                     Some(TaaResources {
@@ -335,10 +344,10 @@ impl Post {
                 }
             }
         };
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Horizon post"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
             ..Default::default()
         });
         Self {
@@ -461,10 +470,10 @@ impl Post {
     /// `always`: a target even at scale 1 without anti-aliasing (a shader pack reads it).
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         window: [u32; 2],
         always: bool,
-    ) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
+    ) -> Option<(horizon_vk::TextureView, horizon_vk::TextureView)> {
         if self.scale == 1.0 && !self.antialias && !self.taa_on && !always {
             self.target = None;
             return None;
@@ -484,8 +493,8 @@ impl Post {
             self.target = None;
             // Errors raised are fatal, so catch an out-of-memory one and scale down. A texture
             // that failed is invalid, so its view fails validation too: catch that as well.
-            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+            let memory = device.push_error_scope(horizon_vk::ErrorFilter::OutOfMemory);
             let target = self.build_target(device, size, history_size);
             let error = pollster::block_on(memory.pop()).or(pollster::block_on(validation.pop()));
             if error.is_none() {
@@ -524,22 +533,22 @@ impl Post {
     /// is set.
     fn build_target(
         &self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         size: [u32; 2],
         history_size: Option<[u32; 2]>,
     ) -> WorldTarget {
         {
             let make_tex = |label, size: [u32; 2], format, usage| {
-                device.create_texture(&wgpu::TextureDescriptor {
+                device.create_texture(&horizon_vk::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: size[0],
                         height: size[1],
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
+                    dimension: horizon_vk::TextureDimension::D2,
                     format,
                     usage,
                     view_formats: &[],
@@ -547,17 +556,17 @@ impl Post {
             };
             // COPY_SRC: a native pack's material stage reads copies of them (`opaque_depth`,
             // `opaque_color`).
-            let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC;
+            let sampled = horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING
+                | horizon_vk::TextureUsages::COPY_SRC;
             let color = make_tex("Scaled world", size, self.format, sampled)
                 .create_view(&Default::default());
             // TEXTURE_BINDING: occlusion culling and TAA read it.
             let depth = make_tex(
                 "Scaled world depth",
                 size,
-                wgpu::TextureFormat::Depth32Float,
-                sampled | wgpu::TextureUsages::COPY_SRC,
+                horizon_vk::TextureFormat::Depth32Float,
+                sampled | horizon_vk::TextureUsages::COPY_SRC,
             )
             .create_view(&Default::default());
             let group = self.bind(device, &color);
@@ -568,27 +577,27 @@ impl Post {
                         .create_view(&Default::default())
                 });
                 let resolve = [0, 1].map(|i| {
-                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                         label: Some("Horizon TAA"),
                         layout: &res.layout,
                         entries: &[
-                            wgpu::BindGroupEntry {
+                            horizon_vk::BindGroupEntry {
                                 binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&color),
+                                resource: horizon_vk::BindingResource::TextureView(&color),
                             },
-                            wgpu::BindGroupEntry {
+                            horizon_vk::BindGroupEntry {
                                 binding: 1,
-                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                                resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                             },
-                            wgpu::BindGroupEntry {
+                            horizon_vk::BindGroupEntry {
                                 binding: 2,
-                                resource: wgpu::BindingResource::TextureView(&history[1 - i]),
+                                resource: horizon_vk::BindingResource::TextureView(&history[1 - i]),
                             },
-                            wgpu::BindGroupEntry {
+                            horizon_vk::BindGroupEntry {
                                 binding: 3,
-                                resource: wgpu::BindingResource::TextureView(&depth),
+                                resource: horizon_vk::BindingResource::TextureView(&depth),
                             },
-                            wgpu::BindGroupEntry {
+                            horizon_vk::BindGroupEntry {
                                 binding: 4,
                                 resource: res.uniform.as_entire_binding(),
                             },
@@ -614,7 +623,7 @@ impl Post {
     }
 
     /// The Upscaling Sharpness setting, 0..=1: rebuilds the sharpen pipeline when it changed.
-    pub fn set_sharpness(&mut self, device: &wgpu::Device, sharpness: f32) {
+    pub fn set_sharpness(&mut self, device: &horizon_vk::Device, sharpness: f32) {
         let sharpness = sharpness.clamp(0.0, 1.0);
         if sharpness != self.sharpness {
             self.sharpen = sharpen_pipeline(
@@ -634,18 +643,22 @@ impl Post {
     }
 
     /// Bindings that copy (or anti-alias) `view` onto the screen in `finish_with`.
-    pub fn bind(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+    pub fn bind(
+        &self,
+        device: &horizon_vk::Device,
+        view: &horizon_vk::TextureView,
+    ) -> horizon_vk::BindGroup {
+        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Horizon post"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
+                    resource: horizon_vk::BindingResource::TextureView(view),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                 },
             ],
         })
@@ -654,9 +667,9 @@ impl Post {
     /// Draw the scaled world onto `screen`, through TAA when this frame's `jitter` had it on.
     pub fn finish(
         &self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        screen: &wgpu::TextureView,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        screen: &horizon_vk::TextureView,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(target) = &self.target else { return };
@@ -699,8 +712,8 @@ impl Post {
     #[allow(dead_code)]
     pub fn finish_pack(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        screen: &wgpu::TextureView,
+        encoder: &mut horizon_vk::CommandEncoder,
+        screen: &horizon_vk::TextureView,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         if let (Some(target), Some(sharp)) = (&self.target, &self.sharp) {
@@ -711,9 +724,9 @@ impl Post {
     /// Draw what `group` binds (`bind`) onto `screen`.
     pub fn finish_with(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        screen: &wgpu::TextureView,
-        group: &wgpu::BindGroup,
+        encoder: &mut horizon_vk::CommandEncoder,
+        screen: &horizon_vk::TextureView,
+        group: &horizon_vk::BindGroup,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let pipeline = if self.antialias {
@@ -730,22 +743,22 @@ impl Post {
     /// Draw what `group` binds onto `screen` through `pipeline`.
     fn draw_onto(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        screen: &wgpu::TextureView,
-        group: &wgpu::BindGroup,
-        pipeline: &wgpu::RenderPipeline,
+        encoder: &mut horizon_vk::CommandEncoder,
+        screen: &horizon_vk::TextureView,
+        group: &horizon_vk::BindGroup,
+        pipeline: &horizon_vk::RenderPipeline,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
+        let attachments = [Some(horizon_vk::RenderPassColorAttachment {
             view: screen,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                store: horizon_vk::StoreOp::Store,
             },
         })];
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Horizon post"),
             timestamp_writes: timing.and_then(|t| t.writes("Post")),
             color_attachments: &attachments,
@@ -759,17 +772,17 @@ impl Post {
 
 /// `fs_sharpen` at `sharpness` (its override), drawing onto `format`.
 fn sharpen_pipeline(
-    device: &wgpu::Device,
-    shader: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    format: wgpu::TextureFormat,
+    device: &horizon_vk::Device,
+    shader: &horizon_vk::ShaderModule,
+    layout: &horizon_vk::PipelineLayout,
+    format: horizon_vk::TextureFormat,
     sharpness: f32,
-) -> wgpu::RenderPipeline {
+) -> horizon_vk::RenderPipeline {
     let constants = [("sharpness", f64::from(sharpness))];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: Some("Horizon sharpen"),
         layout: Some(layout),
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: shader,
             entry_point: Some("vs_post"),
             compilation_options: Default::default(),
@@ -778,17 +791,17 @@ fn sharpen_pipeline(
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: shader,
             entry_point: Some("fs_sharpen"),
-            compilation_options: wgpu::PipelineCompilationOptions {
+            compilation_options: horizon_vk::PipelineCompilationOptions {
                 constants: &constants,
                 ..Default::default()
             },
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[Some(horizon_vk::ColorTargetState {
                 format,
                 blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
@@ -879,7 +892,7 @@ mod tests {
         let Some((device, _)) = test_device() else {
             return;
         };
-        let mut post = Post::new(&device, wgpu::TextureFormat::Rgba8Unorm, "");
+        let mut post = Post::new(&device, horizon_vk::TextureFormat::Rgba8Unorm, "");
         assert!(!post.taa_on);
         assert!(post.size().is_none());
         for (window, scale, upscale, expected) in [
@@ -905,7 +918,7 @@ mod tests {
             eprintln!("TAA baked-light GPU skipped: no test device");
             return;
         };
-        let mut post = Post::new(&device, wgpu::TextureFormat::Rgba16Float, "");
+        let mut post = Post::new(&device, horizon_vk::TextureFormat::Rgba16Float, "");
         post.taa = true;
         if !post.supports_taa() {
             eprintln!("TAA baked-light GPU skipped: TAA unsupported");
@@ -953,7 +966,7 @@ mod tests {
         );
     }
 
-    fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn test_device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
@@ -965,7 +978,7 @@ mod tests {
         let Some((device, _)) = test_device() else {
             return;
         };
-        let post = Post::new(&device, wgpu::TextureFormat::Rgba8Unorm, "test");
+        let post = Post::new(&device, horizon_vk::TextureFormat::Rgba8Unorm, "test");
         // Copy and FXAA pipelines always compile; TAA compiles if supported by backend.
         let _ = post.supports_taa();
     }

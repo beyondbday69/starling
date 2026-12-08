@@ -2,8 +2,8 @@
 use crate::{Result, hud::decode_bytes};
 use glam::Mat4;
 use horizon_assets::resource_source::ResourceSource;
+use horizon_vk::util::DeviceExt;
 use std::sync::{Arc, Mutex};
-use wgpu::util::DeviceExt;
 
 /// Native cube order: +X, -X, +Y, -Y, +Z, -Z (CubeMapTexture.SUFFIXES).
 const FACE_ORDER: [u8; 6] = [1, 3, 5, 4, 0, 2];
@@ -216,121 +216,122 @@ fn reduced_texels(size: u32, pixels: Vec<u8>, maximum: u32) -> (u32, Vec<u8>) {
 }
 
 pub(super) struct Panorama {
-    pipeline: wgpu::RenderPipeline,
-    vertices: wgpu::Buffer,
+    pipeline: horizon_vk::RenderPipeline,
+    vertices: horizon_vk::Buffer,
     maximum_side: u32,
-    layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
-    uniform: wgpu::Buffer,
+    layout: horizon_vk::BindGroupLayout,
+    sampler: horizon_vk::Sampler,
+    uniform: horizon_vk::Buffer,
     faces: Arc<Faces>,
     /// The cube and its bindings, while the title screen shows.
-    cube: Option<wgpu::BindGroup>,
+    cube: Option<horizon_vk::BindGroup>,
 }
 
 impl Panorama {
     pub(super) fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        format: horizon_vk::TextureFormat,
         faces: Arc<Faces>,
         gl: bool,
     ) -> Self {
         // CubeMapTexture's blur=true metadata: linear minification and magnification, no mips.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Title panorama linear filtering"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Title panorama projection"),
             size: 64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Title panorama bindings"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                    visibility: horizon_vk::ShaderStages::VERTEX,
+                    ty: horizon_vk::BindingType::Buffer {
+                        ty: horizon_vk::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::Cube,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::Cube,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Title panorama shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("panorama.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("panorama.wgsl").into()),
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Title panorama layout"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Title panorama layout"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let vertices = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Title panorama vertices"),
             contents: bytemuck::cast_slice(&cube_vertices()),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Title panorama"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs_panorama"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+                buffers: &[Some(horizon_vk::VertexBufferLayout {
                     array_stride: 12,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                    step_mode: horizon_vk::VertexStepMode::Vertex,
+                    attributes: &horizon_vk::vertex_attr_array![0 => Float32x3],
                 })],
             },
-            primitive: wgpu::PrimitiveState {
+            primitive: horizon_vk::PrimitiveState {
                 cull_mode: None,
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+            depth_stencil: Some(horizon_vk::DepthStencilState {
+                format: horizon_vk::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
+                depth_compare: Some(horizon_vk::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_panorama"),
-                compilation_options: wgpu::PipelineCompilationOptions {
+                compilation_options: horizon_vk::PipelineCompilationOptions {
                     constants: &[(
                         "HDR_WRITE_LIGHT",
                         f64::from(u8::from(format == super::LINEAR_FRAME)),
                     )],
                     ..Default::default()
                 },
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
@@ -355,8 +356,8 @@ impl Panorama {
     /// Ready a title screen frame: the cube, made if it is not on the GPU.
     pub(super) fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         width: u32,
         height: u32,
         yaw: f32,
@@ -378,54 +379,58 @@ impl Panorama {
         self.cube = None;
     }
 
-    fn cube(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::BindGroup {
+    fn cube(
+        &self,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+    ) -> horizon_vk::BindGroup {
         let (side, pixels) =
             reduced_texels(self.faces.size, self.faces.texels(), self.maximum_side);
         let texture = device.create_texture_with_data(
             queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: Some("Title panorama cube"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: side,
                     height: side,
                     depth_or_array_layers: 6,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &pixels,
         );
-        let view = texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::Cube),
+        let view = texture.create_view(&horizon_vk::TextureViewDescriptor {
+            dimension: Some(horizon_vk::TextureViewDimension::Cube),
             ..Default::default()
         });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Title panorama resources"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: self.uniform.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
+                    resource: horizon_vk::BindingResource::TextureView(&view),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                 },
             ],
         })
     }
 
     /// Draw the cube `prepare` made for this frame.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(super) fn draw(&self, pass: &mut horizon_vk::RenderPass<'_>) {
         let Some(cube) = &self.cube else {
             return;
         };

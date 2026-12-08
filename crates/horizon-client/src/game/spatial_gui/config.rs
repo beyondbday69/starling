@@ -275,7 +275,7 @@ impl Default for SpatialGuiConfig {
     fn default() -> Self {
         Self {
             // General
-            enabled: true,
+            enabled: false,
             view_mode: ViewMode::FirstPerson,
             pause_game_in_singleplayer: false,
             hide_hud: true,
@@ -383,7 +383,7 @@ impl Default for SpatialGuiConfig {
             fov_transition_duration_ms: 400,
 
             // State
-            config_version: 3,
+            config_version: 4,
             active_preset: None,
             editor_intro_seen: false,
             profile_picker_tip_seen: false,
@@ -510,6 +510,11 @@ impl SpatialGuiConfig {
             cfg.first_person_screen_follow_yaw = false;
             cfg.first_person_screen_follow_pitch = false;
             cfg.config_version = 3;
+            cfg.save(game_dir);
+        }
+        if cfg.config_version < 4 {
+            cfg.enabled = false;
+            cfg.config_version = 4;
             cfg.save(game_dir);
         }
         cfg.clamp();

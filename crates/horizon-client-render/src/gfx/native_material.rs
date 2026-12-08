@@ -271,19 +271,19 @@ pub struct DisplacedShape<'a> {
     pub distance: f32,
     pub cells: u32,
     pub steps: bool,
-    pub layout: &'a wgpu::BindGroupLayout,
+    pub layout: &'a horizon_vk::BindGroupLayout,
 }
 
 /// What terrain pipelines are built against: the renderer's layouts and constants.
 pub struct TerrainShape<'a> {
     /// The terrain's group 0.
-    pub globals: &'a wgpu::BindGroupLayout,
+    pub globals: &'a horizon_vk::BindGroupLayout,
     /// The flat draws' group 1, where they run (`flat.rs`).
-    pub flat: Option<&'a wgpu::BindGroupLayout>,
+    pub flat: Option<&'a horizon_vk::BindGroupLayout>,
     /// terrain.wgsl's `SPRITE_ARRAYS` and `SPRITE_SPLIT`.
     pub sprites: [f64; 2],
     /// The world target's colour format, and whether it holds linear light (`linear_blend`).
-    pub format: wgpu::TextureFormat,
+    pub format: horizon_vk::TextureFormat,
     pub linear: bool,
     /// The pack's tags of each tagged sprite layer, as `(layer, bits)`
     /// (`Manifest::sprite_tags`).
@@ -292,22 +292,22 @@ pub struct TerrainShape<'a> {
     /// (`Manifest::sprite_materials`).
     pub sprite_materials: &'a [(u32, u32)],
     /// The entities' group 0 (their atlas), for the shadow pass's entity draw.
-    pub entities: &'a wgpu::BindGroupLayout,
+    pub entities: &'a horizon_vk::BindGroupLayout,
     /// The weather's groups 0 and 1 (the entities' atlas, the fall clock), for the weather
     /// stage.
-    pub weather_groups: [&'a wgpu::BindGroupLayout; 2],
+    pub weather_groups: [&'a horizon_vk::BindGroupLayout; 2],
     /// The resource packs' LabPBR maps (normals, specular), when they ship any.
-    pub pbr: Option<&'a [wgpu::Texture; 2]>,
+    pub pbr: Option<&'a [horizon_vk::Texture; 2]>,
 }
 
 /// The pack's terrain pipelines: solid (with the cutout test) and translucent, for the
 /// renderer's instanced draws and, where they run, its flat ones.
 pub struct NativeMaterial {
-    pub solid: wgpu::RenderPipeline,
-    pub translucent: wgpu::RenderPipeline,
-    pub flat: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    pub solid: horizon_vk::RenderPipeline,
+    pub translucent: horizon_vk::RenderPipeline,
+    pub flat: Option<(horizon_vk::RenderPipeline, horizon_vk::RenderPipeline)>,
     /// `[displacement]`'s grid of the solid terrain near the camera (gfx/displace.rs).
-    pub displaced: Option<wgpu::RenderPipeline>,
+    pub displaced: Option<horizon_vk::RenderPipeline>,
     /// The stage calls `set_surface`: its solid pipelines also write the surface target.
     pub writes_surface: bool,
 }
@@ -366,7 +366,7 @@ fn horizon_material_displace(pos: vec3<f32>, uv: vec2<f32>, layer: u32, color: v
 /// as unsigned integers, not `Rgba32Float`: RGBA32UI is colour-renderable on every backend,
 /// where OpenGL (GLES 3 semantics) refuses RGBA32F as a render attachment, and integers keep
 /// the packed normal's bits exact.
-pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
+pub const SURFACE_FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba32Uint;
 
 /// The terrain shader for the pack's material stage `source`, with its sprite `tags` and
 /// `materials`, and the vertex stage in its module when `vertex`.
@@ -414,7 +414,7 @@ fn module(
 impl NativeMaterial {
     /// The pipelines of the pack's material `stage` with the option values `constants`.
     pub fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         shape: &TerrainShape<'_>,
         frame: &NativeFrame,
         stage: &CheckedStage,
@@ -451,78 +451,78 @@ impl NativeMaterial {
             constants.push(("horizon_displace_cells", f64::from(d.cells)));
             constants.push(("horizon_displace_steps", f64::from(u8::from(d.steps))));
         }
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some(&stage.label),
-            source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+            source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
         });
-        let layout = |flat: Option<&wgpu::BindGroupLayout>| {
-            let mut groups: [Option<&wgpu::BindGroupLayout>; GROUP as usize + 1] =
+        let layout = |flat: Option<&horizon_vk::BindGroupLayout>| {
+            let mut groups: [Option<&horizon_vk::BindGroupLayout>; GROUP as usize + 1] =
                 Default::default();
             groups[0] = Some(shape.globals);
             groups[1] = flat;
             groups[GROUP as usize] = Some(&frame.layout);
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                 label: Some("Native shader pack terrain"),
                 bind_group_layouts: &groups,
                 ..Default::default()
             })
         };
-        let instance_attributes = wgpu::vertex_attr_array![5=>Float32x4];
-        let vertices = wgpu::VertexBufferLayout {
+        let instance_attributes = horizon_vk::vertex_attr_array![5=>Float32x4];
+        let vertices = horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<super::TerrainVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &super::TERRAIN_ATTRIBUTES,
         };
-        let instances = wgpu::VertexBufferLayout {
+        let instances = horizon_vk::VertexBufferLayout {
             array_stride: 16,
-            step_mode: wgpu::VertexStepMode::Instance,
+            step_mode: horizon_vk::VertexStepMode::Instance,
             attributes: &instance_attributes,
         };
         // As the renderer's terrain pipelines (gfx.rs): back faces culled, reversed depth.
-        let pipeline = |layout: &wgpu::PipelineLayout,
+        let pipeline = |layout: &horizon_vk::PipelineLayout,
                         vertex: &str,
-                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                        buffers: &[Option<horizon_vk::VertexBufferLayout<'_>>],
                         fragment: &str,
-                        blend: Option<wgpu::BlendState>| {
-            let options = wgpu::PipelineCompilationOptions {
+                        blend: Option<horizon_vk::BlendState>| {
+            let options = horizon_vk::PipelineCompilationOptions {
                 constants: &constants,
                 ..Default::default()
             };
             let solid_targets = [
-                Some(wgpu::ColorTargetState {
+                Some(horizon_vk::ColorTargetState {
                     format: shape.format,
                     blend,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 }),
-                Some(wgpu::ColorTargetState {
+                Some(horizon_vk::ColorTargetState {
                     format: SURFACE_FORMAT,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 }),
             ];
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(&stage.label),
                 layout: Some(layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some(vertex),
                     compilation_options: options.clone(),
                     buffers,
                 },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
+                primitive: horizon_vk::PrimitiveState {
+                    cull_mode: Some(horizon_vk::Face::Back),
                     ..Default::default()
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: Some(horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &module,
                     entry_point: Some(fragment),
                     compilation_options: options,
@@ -536,7 +536,7 @@ impl NativeMaterial {
                 cache: None,
             })
         };
-        let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+        let blend = Some(horizon_vk::BlendState::ALPHA_BLENDING);
         let instanced = layout(None);
         let buffers = [Some(vertices.clone()), Some(instances)];
         let solid = pipeline(
@@ -833,7 +833,7 @@ mod tests {
     ";
         let vanilla = "fn material(input: MaterialInput) -> Surface {\n    \
             return Surface(input.albedo * input.tint * vec4(input.lightmap, 1.0));\n}\n";
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = horizon_vk::TextureFormat::Rgba8Unorm;
         let draw = |api: Api| {
             let manifest = format!(
                 "schema = 1\nid = \"t\"\nname = \"T\"\nversion = \"1\"\napi = \"{api}\"\n\
@@ -847,14 +847,14 @@ mod tests {
                 + horizon_shader_api::stages::PBR_STUB
                 + super::super::native_post::line_helpers(api, false)
                 + entry;
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: None,
-                source: wgpu::ShaderSource::Wgsl(source.into()),
+                source: horizon_vk::ShaderSource::Wgsl(source.into()),
             });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: None,
                 layout: None,
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some("vs"),
                     compilation_options: Default::default(),
@@ -863,7 +863,7 @@ mod tests {
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &module,
                     entry_point: Some("fs"),
                     compilation_options: Default::default(),
@@ -872,25 +872,26 @@ mod tests {
                 multiview_mask: None,
                 cache: None,
             });
-            let size = wgpu::Extent3d {
+            let size = horizon_vk::Extent3d {
                 width: 16,
                 height: 16,
                 depth_or_array_layers: 1,
             };
-            let target = device.create_texture(&wgpu::TextureDescriptor {
+            let target = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             let view = target.create_view(&Default::default());
             let mut encoder = device.create_command_encoder(&Default::default());
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
                     depth_slice: None,
@@ -905,8 +906,10 @@ mod tests {
             queue.submit([encoder.finish()]);
             screenshot
                 .slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             screenshot.slice(..).get_mapped_range().unwrap().to_vec()
         };
         let (old, new) = (draw(Api::V0_1), draw(Api::V0_2));

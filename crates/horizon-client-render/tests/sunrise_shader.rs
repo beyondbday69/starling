@@ -42,17 +42,18 @@ fn extracted_sunrise_shader_validates() {
 #[test]
 #[ignore = "requires a host GPU; run with --ignored --nocapture"]
 fn sunrise_sectors_match_reference_on_real_gpu() {
-    use wgpu::util::DeviceExt;
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
+    use horizon_vk::util::DeviceExt;
+    let instance = horizon_vk::Instance::new(
+        horizon_vk::InstanceDescriptor::new_without_display_handle().with_env(),
+    );
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     eprintln!("Sunrise GPU correctness: {}", adapter.get_info().name);
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(sunrise_shader().into()),
+        source: horizon_vk::ShaderSource::Wgsl(sunrise_shader().into()),
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipeline = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
         label: None,
         layout: None,
         module: &module,
@@ -74,22 +75,22 @@ fn sunrise_sectors_match_reference_on_real_gpu() {
         [0., 1., 0., 0.],
         [0., -1., 0., 0.],
     ]);
-    let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    let input = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
         label: None,
         contents: bytemuck::cast_slice(&rays),
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: horizon_vk::BufferUsages::STORAGE,
     });
     let size = (rays.len() * 8) as u64;
-    let output = device.create_buffer(&wgpu::BufferDescriptor {
+    let output = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
-    let read = device.create_buffer(&wgpu::BufferDescriptor {
+    let read = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     for alpha in [0.01, 0.2, 0.65, 1.] {
@@ -99,19 +100,19 @@ fn sunrise_sectors_match_reference_on_real_gpu() {
                 alpha,
                 glam::Vec3::new(0., 0., hemisphere),
             ));
-            let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let uniform = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
                 label: None,
                 contents: bytemuck::cast_slice(&globals),
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: horizon_vk::BufferUsages::UNIFORM,
             });
             let bindings = [&uniform, &input, &output];
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
                 entries: &bindings
                     .iter()
                     .enumerate()
-                    .map(|(i, b)| wgpu::BindGroupEntry {
+                    .map(|(i, b)| horizon_vk::BindGroupEntry {
                         binding: i as u32,
                         resource: b.as_entire_binding(),
                     })
@@ -127,8 +128,10 @@ fn sunrise_sectors_match_reference_on_real_gpu() {
             encoder.copy_buffer_to_buffer(&output, 0, &read, 0, size);
             queue.submit([encoder.finish()]);
             read.slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             {
                 let mapped = read.slice(..).get_mapped_range().unwrap();
                 let pairs: &[[f32; 2]] = bytemuck::cast_slice(&mapped);

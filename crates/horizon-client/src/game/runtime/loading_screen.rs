@@ -855,7 +855,7 @@ impl Loading {
         // EGL serializes operations on the shared context. Slow GLES shader compilation can
         // hold that lock past wgpu's timeout while the boot renderer is drawing on Android.
         #[cfg(target_os = "android")]
-        if boot.info().backend == wgpu::Backend::Gl {
+        if boot.info().backend == horizon_vk::Backend::Gl {
             let built = startup::time("renderer.world", || parts.build(None, Some(lent)))
                 .map(|(renderer, pixels)| (renderer, pixels.into_owned()));
             // As a build on the thread that fails (`poll_world_renderer`): these resources are

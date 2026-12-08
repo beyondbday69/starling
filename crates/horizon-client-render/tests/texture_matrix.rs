@@ -5,7 +5,12 @@
 use horizon_shaders::{GbuffersInputs, Macros, Pack, Target, preprocess, translate_gbuffers};
 
 /// Draws one pixel with `vertex` and `fragment` as `gbuffers_terrain`; returns its RGBA8.
-fn pixel(device: &wgpu::Device, queue: &wgpu::Queue, vertex: &str, fragment: &str) -> [u8; 4] {
+fn pixel(
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
+    vertex: &str,
+    fragment: &str,
+) -> [u8; 4] {
     use std::io::Write;
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (path, source) in [
@@ -27,24 +32,24 @@ fn pixel(device: &wgpu::Device, queue: &wgpu::Queue, vertex: &str, fragment: &st
     )
     .unwrap_or_else(|e| panic!("{e:?}"));
     assert!(!program.interface.draw, "no per-draw block in this probe");
-    use wgpu::util::DeviceExt;
+    use horizon_vk::util::DeviceExt;
     // The frame's uniforms are all zero: `textureMatrix` must not come from them.
-    let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    let uniform = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
         label: None,
         contents: &vec![0; program.interface.uniform_size as usize],
-        usage: wgpu::BufferUsages::UNIFORM,
+        usage: horizon_vk::BufferUsages::UNIFORM,
     });
     let module = |module| {
-        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+            source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
         })
     };
     let (vs, fs) = (module(program.vertex), module(program.fragment));
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: None,
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &vs,
             entry_point: Some("main"),
             compilation_options: Default::default(),
@@ -53,59 +58,59 @@ fn pixel(device: &wgpu::Device, queue: &wgpu::Queue, vertex: &str, fragment: &st
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &fs,
             entry_point: Some("main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
+            targets: &[Some(horizon_vk::ColorTargetState {
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
                 blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
         cache: None,
     });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
-        entries: &[wgpu::BindGroupEntry {
+        entries: &[horizon_vk::BindGroupEntry {
             binding: 0,
             resource: uniform.as_entire_binding(),
         }],
     });
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 1,
             height: 1,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
-    let read = device.create_buffer(&wgpu::BufferDescriptor {
+    let read = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: 256,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &view,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -116,9 +121,9 @@ fn pixel(device: &wgpu::Device, queue: &wgpu::Queue, vertex: &str, fragment: &st
     }
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &read,
-            layout: wgpu::TexelCopyBufferLayout {
+            layout: horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(256),
                 rows_per_image: None,
@@ -128,8 +133,10 @@ fn pixel(device: &wgpu::Device, queue: &wgpu::Queue, vertex: &str, fragment: &st
     );
     queue.submit([encoder.finish()]);
     read.slice(..)
-        .map_async(wgpu::MapMode::Read, |result| result.unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        .map_async(horizon_vk::MapMode::Read, |result| result.unwrap());
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     let mapped = read.slice(..).get_mapped_range().unwrap();
     [mapped[0], mapped[1], mapped[2], mapped[3]]
 }
@@ -156,8 +163,9 @@ fn assert_close(actual: [u8; 4], expected: [u8; 4], what: &str) {
 #[test]
 #[ignore = "requires a host GPU; run with --ignored --nocapture"]
 fn texture_matrix_is_the_identity_in_the_vertex_stage_and_zero_in_the_fragment_stage() {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
+    let instance = horizon_vk::Instance::new(
+        horizon_vk::InstanceDescriptor::new_without_display_handle().with_env(),
+    );
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     eprintln!("Texture matrix GPU: {:?}", adapter.get_info().name);
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();

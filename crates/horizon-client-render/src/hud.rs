@@ -3,6 +3,7 @@
 //! GUI scale is applied when drawing).
 use crate::{Result, resource_source::ResourceSource};
 use horizon_assets::animation::AnimationMetadata;
+use horizon_vk::util::DeviceExt;
 use smallvec::SmallVec;
 use std::{
     collections::{HashMap, HashSet},
@@ -10,7 +11,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
-use wgpu::util::DeviceExt;
 
 use model_reducing::reducible_model_sprites;
 
@@ -3251,10 +3251,10 @@ impl HudUniform {
 use crate::gfx::hud_coverage::{self, Pipeline};
 
 pub struct HudRenderer {
-    pictures: HashMap<u64, (Arc<pictures::Picture>, wgpu::BindGroup)>,
+    pictures: HashMap<u64, (Arc<pictures::Picture>, horizon_vk::BindGroup)>,
     pub sprite_animations: Vec<(Rect, crate::sprites::SpriteAnimation, (usize, usize, u32))>,
     /// The shared atlas texture, for run-time glyph uploads.
-    pub atlas_texture: Option<wgpu::Texture>,
+    pub atlas_texture: Option<horizon_vk::Texture>,
     pipeline: Pipeline,
     /// `RenderPipelines.CROSSHAIR`.
     invert_pipeline: Pipeline,
@@ -3265,16 +3265,16 @@ pub struct HudRenderer {
     vignette_pipeline: Pipeline,
     end_portal_pipeline: Pipeline,
     /// The layout of `group`, which the CIT glint pipelines share.
-    layout: wgpu::BindGroupLayout,
-    group: wgpu::BindGroup,
+    layout: horizon_vk::BindGroupLayout,
+    group: horizon_vk::BindGroup,
     /// The pack's CIT enchantment glints, when it has any.
     cit_glint: Option<cit_glint::CitGlintPass>,
-    uniform: wgpu::Buffer,
-    buffer: wgpu::Buffer,
+    uniform: horizon_vk::Buffer,
+    buffer: horizon_vk::Buffer,
     capacity: u64,
-    format: wgpu::TextureFormat,
+    format: horizon_vk::TextureFormat,
     coverage: bool,
-    atlas_view: wgpu::TextureView,
+    atlas_view: horizon_vk::TextureView,
     /// The resource pack's text shader, when it has one that works.
     pack_text: Option<pack_text::PackText>,
     /// Target pixels per window pixel: above 1 for a screenshot drawn larger than the
@@ -3283,182 +3283,187 @@ pub struct HudRenderer {
 }
 impl HudRenderer {
     pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        view: &wgpu::TextureView,
-        glint_view: &wgpu::TextureView,
-        glint_armor_view: &wgpu::TextureView,
-        glint_sampler: &wgpu::Sampler,
+        device: &horizon_vk::Device,
+        format: horizon_vk::TextureFormat,
+        view: &horizon_vk::TextureView,
+        glint_view: &horizon_vk::TextureView,
+        glint_armor_view: &horizon_vk::TextureView,
+        glint_sampler: &horizon_vk::Sampler,
         coverage: bool,
     ) -> Result<Self> {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon HUD"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("hud.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("hud.wgsl").into()),
         });
 
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("HUD"),
             ..Default::default()
         });
-        let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let linear_sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("HUD linear"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("HUD size"),
             contents: bytemuck::bytes_of(&HudUniform::new([1.0; 4], EndPortalFill::default(), 0)),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("HUD bindings"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                    visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                    ty: horizon_vk::BindingType::Buffer {
+                        ty: horizon_vk::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 5,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 6,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
             ],
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("HUD resources"),
             layout: &layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: uniform.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(view),
+                    resource: horizon_vk::BindingResource::TextureView(view),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&sampler),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(glint_view),
+                    resource: horizon_vk::BindingResource::TextureView(glint_view),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::Sampler(glint_sampler),
+                    resource: horizon_vk::BindingResource::Sampler(glint_sampler),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::Sampler(&linear_sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&linear_sampler),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 6,
-                    resource: wgpu::BindingResource::TextureView(glint_armor_view),
+                    resource: horizon_vk::BindingResource::TextureView(glint_armor_view),
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("HUD layout"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let attributes =
-            wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Unorm8x4,3=>Float32,4=>Float32x2];
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("HUD layout"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let attributes = horizon_vk::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Unorm8x4,3=>Float32,4=>Float32x2];
         // `depth`: the model's depth test, and whether the run writes depth.
         let create = |label, blend, fragment_entry, depth: Option<bool>| {
-            let desc = wgpu::RenderPipelineDescriptor {
+            let desc = horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
+                    buffers: &[Some(horizon_vk::VertexBufferLayout {
                         array_stride: std::mem::size_of::<HudVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
+                        step_mode: horizon_vk::VertexStepMode::Vertex,
                         attributes: &attributes,
                     })],
                 },
                 primitive: Default::default(),
-                depth_stencil: depth.map(|write| wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: depth.map(|write| horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    depth_compare: Some(horizon_vk::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some(fragment_entry),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format,
                         blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
                 cache: None,
             };
-            let source = wgpu::ShaderSource::Wgsl(include_str!("hud.wgsl").into());
+            let source = horizon_vk::ShaderSource::Wgsl(include_str!("hud.wgsl").into());
             Pipeline::new(device, &desc, source, coverage).expect("the HUD's coverage")
         };
-        let pipeline = create("HUD", wgpu::BlendState::ALPHA_BLENDING, "fs_main", None);
+        let pipeline = create(
+            "HUD",
+            horizon_vk::BlendState::ALPHA_BLENDING,
+            "fs_main",
+            None,
+        );
         let depth_pipeline = create(
             "HUD model",
-            wgpu::BlendState::ALPHA_BLENDING,
+            horizon_vk::BlendState::ALPHA_BLENDING,
             "fs_main",
             Some(true),
         );
@@ -3466,30 +3471,30 @@ impl HudRenderer {
         // ONE, ZERO.
         let invert_pipeline = create(
             "HUD crosshair",
-            wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::OneMinusDst,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                    operation: wgpu::BlendOperation::Add,
+            horizon_vk::BlendState {
+                color: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::OneMinusDst,
+                    dst_factor: horizon_vk::BlendFactor::OneMinusSrc,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::Zero,
-                    operation: wgpu::BlendOperation::Add,
+                alpha: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::One,
+                    dst_factor: horizon_vk::BlendFactor::Zero,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
             },
             "fs_crosshair",
             None,
         );
         // BlendFunction.ADDITIVE: ONE, ONE.
-        let add = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
+        let add = horizon_vk::BlendComponent {
+            src_factor: horizon_vk::BlendFactor::One,
+            dst_factor: horizon_vk::BlendFactor::One,
+            operation: horizon_vk::BlendOperation::Add,
         };
         let additive_pipeline = create(
             "HUD text highlight",
-            wgpu::BlendState {
+            horizon_vk::BlendState {
                 color: add,
                 alpha: add,
             },
@@ -3500,7 +3505,7 @@ impl HudRenderer {
         // the model's own, so LEQUAL passes the same pixels.
         let depth_glint_pipeline = create(
             "HUD model glint",
-            wgpu::BlendState {
+            horizon_vk::BlendState {
                 color: add,
                 alpha: add,
             },
@@ -3510,16 +3515,16 @@ impl HudRenderer {
         // RenderPipelines.VIGNETTE: ZERO, ONE_MINUS_SRC_COLOR, ZERO, ONE.
         let vignette_pipeline = create(
             "HUD vignette",
-            wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                    operation: wgpu::BlendOperation::Add,
+            horizon_vk::BlendState {
+                color: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::Zero,
+                    dst_factor: horizon_vk::BlendFactor::OneMinusSrc,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
+                alpha: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::Zero,
+                    dst_factor: horizon_vk::BlendFactor::One,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
             },
             "fs_vignette",
@@ -3528,15 +3533,15 @@ impl HudRenderer {
         // RenderPipelines.END_PORTAL: opaque.
         let end_portal_pipeline = create(
             "HUD end portal",
-            wgpu::BlendState::REPLACE,
+            horizon_vk::BlendState::REPLACE,
             "fs_end_portal",
             None,
         );
         let capacity = 1 << 16;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("HUD vertices"),
             size: capacity * std::mem::size_of::<HudVertex>() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Ok(Self {
@@ -3567,8 +3572,8 @@ impl HudRenderer {
     /// textures draws none.
     pub fn set_cit_glints(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         textures: Option<&cit_glint::GlintTextures>,
     ) {
         self.cit_glint = textures.and_then(|t| {
@@ -3578,7 +3583,7 @@ impl HudRenderer {
     /// Draw the GUI's text with `shader` (`HudAtlas::text_shader`), or natively.
     pub fn set_text_shader(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         shader: Option<&crate::core_shader::CoreProgram>,
     ) {
         self.pack_text = shader.and_then(|shader| {
@@ -3589,7 +3594,7 @@ impl HudRenderer {
     pub fn upload_patches(
         &self,
         uploads: &mut crate::gfx::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         patches: &[crate::font::Patch],
     ) {
         if let Some(texture) = &self.atlas_texture {
@@ -3599,15 +3604,15 @@ impl HudRenderer {
                 {
                     uploads.texture(
                         encoder,
-                        wgpu::TexelCopyTextureInfo {
+                        horizon_vk::TexelCopyTextureInfo {
                             texture,
                             mip_level: 0,
-                            origin: wgpu::Origin3d {
+                            origin: horizon_vk::Origin3d {
                                 x: p.x,
                                 y: p.y,
                                 z: 0,
                             },
-                            aspect: wgpu::TextureAspect::All,
+                            aspect: horizon_vk::TextureAspect::All,
                         },
                         p.width,
                         p.height,
@@ -3621,9 +3626,9 @@ impl HudRenderer {
     /// frame's first pass, so the copies share one command buffer.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut crate::gfx::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         batch: &HudBatch,
         size: [u32; 2],
     ) {
@@ -3635,10 +3640,10 @@ impl HudRenderer {
         let count = batch.vertices.len() as u64;
         if count > self.capacity {
             self.capacity = count.next_power_of_two();
-            self.buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            self.buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("HUD vertices"),
                 size: self.capacity * std::mem::size_of::<HudVertex>() as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
         }
@@ -3670,9 +3675,9 @@ impl HudRenderer {
     /// Draw the batch `prepare` staged.
     pub fn draw(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::TextureView,
+        depth: &horizon_vk::TextureView,
         batch: &HudBatch,
         size: [u32; 2],
     ) {
@@ -3692,10 +3697,10 @@ impl HudRenderer {
     #[allow(clippy::too_many_arguments)]
     pub fn draw_range(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        coverage: Option<&wgpu::TextureView>,
-        depth: &wgpu::TextureView,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::TextureView,
+        coverage: Option<&horizon_vk::TextureView>,
+        depth: &horizon_vk::TextureView,
         batch: &HudBatch,
         size: [u32; 2],
         vertices: std::ops::Range<u32>,
@@ -3706,13 +3711,13 @@ impl HudRenderer {
             return;
         }
         let mut attachments = [None, None];
-        attachments[0] = Some(wgpu::RenderPassColorAttachment {
+        attachments[0] = Some(horizon_vk::RenderPassColorAttachment {
             view: target,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Load,
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Load,
+                store: horizon_vk::StoreOp::Store,
             },
         });
         let attachment_count;
@@ -3742,17 +3747,19 @@ impl HudRenderer {
                     .position(|(_, b)| matches!(b, Blend::Depth(_) | Blend::DepthGlint(_)))
                     .map_or(runs.len(), |n| at + n)
             };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("HUD"),
                 timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes("HUD")),
                 color_attachments: &attachments[..attachment_count],
-                depth_stencil_attachment: clip.map(|_| wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
+                depth_stencil_attachment: clip.map(|_| {
+                    horizon_vk::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(1.0),
+                            store: horizon_vk::StoreOp::Discard,
+                        }),
+                        stencil_ops: None,
+                    }
                 }),
                 ..Default::default()
             });

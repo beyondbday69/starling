@@ -3,8 +3,8 @@
 //! none in Horizon's). The programs here are original.
 use super::destination_tests::Fixture;
 use super::*;
+use horizon_vk::util::DeviceExt;
 use std::io::{Cursor, Write};
-use wgpu::util::DeviceExt;
 
 const FINAL_VSH: &str = "#version 120\nvarying vec2 uv;\nvoid main() { uv=gl_MultiTexCoord0.xy; gl_Position=ftransform(); }\n";
 
@@ -69,10 +69,10 @@ fn pack() -> Post {
 fn shadow_pass_draws_terrain_back_faces() {
     let _gpu = crate::gfx::test_gpu::lock();
     let Some(gpu) = Fixture::new() else { return };
-    const ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0=>Float32x3];
-    let layouts = [Some(wgpu::VertexBufferLayout {
+    const ATTRS: [horizon_vk::VertexAttribute; 1] = horizon_vk::vertex_attr_array![0=>Float32x3];
+    let layouts = [Some(horizon_vk::VertexBufferLayout {
         array_stride: 12,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &ATTRS,
     })];
     // Culled as the game's own terrain is (`Renderer` hands packs `cull: true`).
@@ -108,10 +108,10 @@ fn shadow_pass_draws_terrain_back_faces() {
     ];
     let vertices = gpu
         .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        .create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Original shadow faces geometry"),
             contents: bytemuck::cast_slice(&positions),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
     let size = [8, 8];
     let pixels = gpu.render_with_terrain(&mut post, size, &mut |rp, list, _, _| {

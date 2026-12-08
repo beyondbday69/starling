@@ -26,22 +26,22 @@ impl Output {
             Self::ScRgb => "scRGB",
         }
     }
-    pub fn format(self) -> wgpu::TextureFormat {
+    pub fn format(self) -> horizon_vk::TextureFormat {
         match self {
-            Self::Pq => wgpu::TextureFormat::Rgb10a2Unorm,
-            Self::ScRgb => wgpu::TextureFormat::Rgba16Float,
+            Self::Pq => horizon_vk::TextureFormat::Rgb10a2Unorm,
+            Self::ScRgb => horizon_vk::TextureFormat::Rgba16Float,
         }
     }
-    pub fn color_space(self) -> wgpu::SurfaceColorSpace {
+    pub fn color_space(self) -> horizon_vk::SurfaceColorSpace {
         match self {
-            Self::Pq => wgpu::SurfaceColorSpace::Bt2100Pq,
-            Self::ScRgb => wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+            Self::Pq => horizon_vk::SurfaceColorSpace::Bt2100Pq,
+            Self::ScRgb => horizon_vk::SurfaceColorSpace::ExtendedSrgbLinear,
         }
     }
-    fn space(self) -> wgpu::SurfaceColorSpaces {
+    fn space(self) -> horizon_vk::SurfaceColorSpaces {
         match self {
-            Self::Pq => wgpu::SurfaceColorSpaces::BT2100_PQ,
-            Self::ScRgb => wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR,
+            Self::Pq => horizon_vk::SurfaceColorSpaces::BT2100_PQ,
+            Self::ScRgb => horizon_vk::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR,
         }
     }
 }
@@ -51,10 +51,10 @@ const NAMES: [(Output, &str); 2] = [(Output::Pq, "pq"), (Output::ScRgb, "scrgb")
 
 /// The HDR output `caps` can present: HDR10 where offered, else scRGB.
 /// `HORIZON_HDR_OUTPUT=pq` or `scrgb` allows only that one.
-pub fn output(caps: &wgpu::SurfaceCapabilities) -> Option<Output> {
+pub fn output(caps: &horizon_vk::SurfaceCapabilities) -> Option<Output> {
     pick(caps, std::env::var("HORIZON_HDR_OUTPUT").ok().as_deref())
 }
-fn pick(caps: &wgpu::SurfaceCapabilities, only: Option<&str>) -> Option<Output> {
+fn pick(caps: &horizon_vk::SurfaceCapabilities, only: Option<&str>) -> Option<Output> {
     NAMES
         .into_iter()
         .filter(|(_, name)| only.is_none_or(|o| o == *name))
@@ -75,15 +75,15 @@ fn named(name: Option<&str>) -> Option<Output> {
 
 struct Targets {
     size: [u32; 2],
-    frame: wgpu::Texture,
+    frame: horizon_vk::Texture,
     /// The world as `keep_world` kept it; also the tone curve's input scratch on a layered frame.
-    world: wgpu::Texture,
-    coverage: Option<wgpu::Texture>,
+    world: horizon_vk::Texture,
+    coverage: Option<horizon_vk::Texture>,
     /// The layered frame's HUD target: what the HUD draws on.
-    hud: Option<wgpu::Texture>,
-    group: wgpu::BindGroup,
+    hud: Option<horizon_vk::Texture>,
+    group: horizon_vk::BindGroup,
     /// The layered frame's bindings for `tonemap`, `keep_world` and `composite`.
-    passes: Option<[wgpu::BindGroup; 3]>,
+    passes: Option<[horizon_vk::BindGroup; 3]>,
 }
 
 /// The float frame with HUD coverage (`hud_coverage::supported`, docs/design/hdr-linear-light.md
@@ -94,13 +94,18 @@ struct Targets {
 /// world's light by its coverage (`fs_hdr_layered`), as the menu blur does before it blurs
 /// (`composite`).
 struct Layered {
-    tonemap: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
-    keep: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
-    composite: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    tonemap: (horizon_vk::BindGroupLayout, horizon_vk::RenderPipeline),
+    keep: (horizon_vk::BindGroupLayout, horizon_vk::RenderPipeline),
+    composite: (horizon_vk::BindGroupLayout, horizon_vk::RenderPipeline),
     /// Compiled only when a screenshot needs it, for its readback format and HUD mode.
-    screenshot: Option<(wgpu::TextureFormat, bool, bool, wgpu::RenderPipeline)>,
+    screenshot: Option<(
+        horizon_vk::TextureFormat,
+        bool,
+        bool,
+        horizon_vk::RenderPipeline,
+    )>,
     /// What `tonemap` and `composite` read, written before they run (`begin`).
-    params: wgpu::Buffer,
+    params: horizon_vk::Buffer,
 }
 
 /// How one tier of light sources (`mesher::hdr_tier`) shines: its brightest pixels are
@@ -176,25 +181,25 @@ pub struct Calibration {
 }
 
 pub struct Hdr {
-    layout: wgpu::BindGroupLayout,
+    layout: horizon_vk::BindGroupLayout,
     /// Horizon's logo as a 1-bit mask, for calibration's test pictures.
-    logo: wgpu::TextureView,
-    pipeline: wgpu::RenderPipeline,
+    logo: horizon_vk::TextureView,
+    pipeline: horizon_vk::RenderPipeline,
     /// Zeroes the frame's alpha once the world is kept (`keep_world`): what draws after,
     /// the hand, HUD and menus, raises it, so HDR output knows where they cover the world.
-    clear_alpha: wgpu::RenderPipeline,
+    clear_alpha: horizon_vk::RenderPipeline,
     /// Scales the frame's alpha down to 1/255 where the hand drew (`mark_hand`), so HDR
     /// output keeps the hand at the world's brightness.
-    hand_mark: wgpu::RenderPipeline,
-    params: wgpu::Buffer,
+    hand_mark: horizon_vk::RenderPipeline,
+    params: horizon_vk::Buffer,
     /// The same pass drawing HDR10 for a screenshot (`capture`), with its own parameters,
     /// so it can differ from the swapchain's in one frame, and without the swapchain's dither:
     /// a screenshot keeps the exact codes.
-    capture_pipeline: wgpu::RenderPipeline,
-    capture_params: wgpu::Buffer,
+    capture_pipeline: horizon_vk::RenderPipeline,
+    capture_params: horizon_vk::Buffer,
     pub output: Output,
     /// The frame's format: what every other pipeline draws in.
-    format: wgpu::TextureFormat,
+    format: horizon_vk::TextureFormat,
     targets: Option<Targets>,
     /// `HORIZON_HDR_DEBUG=1`: grey what isn't expanded, tint what is magenta.
     debug: bool,
@@ -226,9 +231,9 @@ pub(super) fn shader() -> String {
 
 impl Hdr {
     pub fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        format: horizon_vk::TextureFormat,
         output: Output,
         coverage: bool,
     ) -> Self {
@@ -237,9 +242,9 @@ impl Hdr {
     }
 
     fn with_debug(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        format: horizon_vk::TextureFormat,
         output: Output,
         coverage: bool,
         debug: Option<&str>,
@@ -272,52 +277,53 @@ impl Hdr {
 "#,
             );
         }
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon HDR"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: horizon_vk::ShaderSource::Wgsl(source.into()),
         });
         // hdr.wgsl's bindings: the textures at `textures`, and its `Params` at 2 if `params`.
         let layout = |label, textures: &[u32], params: bool| {
-            let texture = |binding| wgpu::BindGroupLayoutEntry {
+            let texture = |binding| horizon_vk::BindGroupLayoutEntry {
                 binding,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                visibility: horizon_vk::ShaderStages::FRAGMENT,
+                ty: horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Float { filterable: false },
+                    view_dimension: horizon_vk::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
             };
             let mut entries: Vec<_> = textures.iter().map(|&b| texture(b)).collect();
             if params {
-                entries.push(wgpu::BindGroupLayoutEntry {
+                entries.push(horizon_vk::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Buffer {
+                        ty: horizon_vk::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
                     count: None,
                 });
             }
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
                 label: Some(label),
                 entries: &entries,
             })
         };
         // One full-screen pass of hdr.wgsl's `entry` into `format`, reading `layout`; `dither`
         // for the last pass into the HDR10 swapchain (`pq_dither`).
-        let pass = |label, layout: &wgpu::BindGroupLayout, entry, format, dither: bool| {
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(layout)],
-                ..Default::default()
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pass = |label, layout: &horizon_vk::BindGroupLayout, entry, format, dither: bool| {
+            let pipeline_layout =
+                device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                    label: Some(label),
+                    bind_group_layouts: &[Some(layout)],
+                    ..Default::default()
+                });
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some("vs_hdr"),
                     compilation_options: Default::default(),
@@ -326,17 +332,17 @@ impl Hdr {
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants: &[("pq_dither", f64::from(u8::from(dither)))],
                         ..Default::default()
                     },
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format,
                         blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
@@ -348,10 +354,10 @@ impl Hdr {
         let pipeline_for =
             |format, dither| pass("Horizon HDR", &display, entry_point, format, dither);
         let params = || {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Horizon HDR parameters"),
                 size: 80,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         };
@@ -377,10 +383,10 @@ impl Hdr {
             }
         });
         let alpha_pass = |label, blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&device.create_pipeline_layout(&Default::default())),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some("vs_hdr"),
                     compilation_options: Default::default(),
@@ -389,14 +395,14 @@ impl Hdr {
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_clear_alpha"),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format,
                         blend,
-                        write_mask: wgpu::ColorWrites::ALPHA,
+                        write_mask: horizon_vk::ColorWrites::ALPHA,
                     })],
                 }),
                 multiview_mask: None,
@@ -406,14 +412,14 @@ impl Hdr {
         let clear_alpha = alpha_pass("Horizon HDR UI mask", None);
         // Alpha times the blend constant (1/255): the hand's 1 becomes 1/255, the world's 0
         // stays 0.
-        let scale_alpha = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Zero,
-            dst_factor: wgpu::BlendFactor::Constant,
-            operation: wgpu::BlendOperation::Add,
+        let scale_alpha = horizon_vk::BlendComponent {
+            src_factor: horizon_vk::BlendFactor::Zero,
+            dst_factor: horizon_vk::BlendFactor::Constant,
+            operation: horizon_vk::BlendOperation::Add,
         };
         let hand_mark = alpha_pass(
             "Horizon HDR hand mark",
-            Some(wgpu::BlendState {
+            Some(horizon_vk::BlendState {
                 color: scale_alpha,
                 alpha: scale_alpha,
             }),
@@ -448,7 +454,12 @@ impl Hdr {
     /// HUD layer, and the player's tuning as it is (HDR Lighting, the world's lighting, the UI
     /// brightness, the masks and tiers, the debug view, calibration and the luminance). Its
     /// targets are made again on the next frame.
-    pub fn retargeted(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: Output) -> Self {
+    pub fn retargeted(
+        &self,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        output: Output,
+    ) -> Self {
         Self {
             debug: self.debug,
             paper_white: self.paper_white,
@@ -465,40 +476,41 @@ impl Hdr {
     }
 
     /// The frame every pass draws into this frame, sized like the window.
-    pub fn frame(&mut self, device: &wgpu::Device, size: [u32; 2]) -> wgpu::Texture {
+    pub fn frame(&mut self, device: &horizon_vk::Device, size: [u32; 2]) -> horizon_vk::Texture {
         if self.targets.as_ref().is_none_or(|t| t.size != size) {
             let texture = |label, format, usage| {
-                device.create_texture(&wgpu::TextureDescriptor {
+                device.create_texture(&horizon_vk::TextureDescriptor {
                     label: Some(label),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: size[0].max(1),
                         height: size[1].max(1),
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
+                    dimension: horizon_vk::TextureDimension::D2,
                     format,
-                    usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage: usage | horizon_vk::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 })
             };
             let frame = texture(
                 "Horizon HDR frame",
                 self.format,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
             );
             let world = texture(
                 "Horizon HDR world",
                 self.format,
-                wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                horizon_vk::TextureUsages::COPY_DST | horizon_vk::TextureUsages::RENDER_ATTACHMENT,
             );
             let layered = self.layered.is_some();
             let coverage = layered.then(|| {
                 texture(
                     "HUD coverage",
                     super::hud_coverage::FORMAT,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                        | horizon_vk::TextureUsages::COPY_SRC,
                 )
             });
             // 8-bit, so each HUD draw clips and rounds as on the frame with HDR off.
@@ -506,7 +518,8 @@ impl Hdr {
                 texture(
                     "HUD",
                     super::hud_coverage::HUD_FORMAT,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                        | horizon_vk::TextureUsages::COPY_SRC,
                 )
             });
             let group = self.group(
@@ -522,19 +535,19 @@ impl Hdr {
                 .as_ref()
                 .zip(coverage.as_ref().zip(hud.as_ref()))
                 .map(|(l, (coverage, hud))| {
-                    let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+                    let view = |t: &horizon_vk::Texture| t.create_view(&Default::default());
                     let (frame, world, coverage, hud) =
                         (view(&frame), view(&world), view(coverage), view(hud));
-                    let entry = |binding, view| wgpu::BindGroupEntry {
+                    let entry = |binding, view| horizon_vk::BindGroupEntry {
                         binding,
-                        resource: wgpu::BindingResource::TextureView(view),
+                        resource: horizon_vk::BindingResource::TextureView(view),
                     };
-                    let params = wgpu::BindGroupEntry {
+                    let params = horizon_vk::BindGroupEntry {
                         binding: 2,
                         resource: l.params.as_entire_binding(),
                     };
-                    let group = |layout, entries: &[wgpu::BindGroupEntry]| {
-                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    let group = |layout, entries: &[horizon_vk::BindGroupEntry]| {
+                        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                             label: Some("Horizon HDR layered bindings"),
                             layout,
                             entries,
@@ -579,7 +592,7 @@ impl Hdr {
 
     /// The layered frame's HUD target, which the HUD and menus draw on instead of the frame
     /// once `keep_world` made it.
-    pub fn hud(&self) -> Option<&wgpu::Texture> {
+    pub fn hud(&self) -> Option<&horizon_vk::Texture> {
         self.targets.as_ref()?.hud.as_ref()
     }
 
@@ -589,25 +602,25 @@ impl Hdr {
     /// parameters are changed.
     pub fn sdr_screenshot(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        format: horizon_vk::TextureFormat,
         world_only: bool,
-    ) -> Option<wgpu::Texture> {
+    ) -> Option<horizon_vk::Texture> {
         let shoulder = self.lighting;
         let (l, t) = (self.layered.as_mut()?, self.targets.as_ref()?);
         if l.screenshot
             .as_ref()
             .is_none_or(|(f, w, s, _)| (*f, *w, *s) != (format, world_only, shoulder))
         {
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: Some("HDR SDR screenshot"),
-                source: wgpu::ShaderSource::Wgsl(shader().into()),
+                source: horizon_vk::ShaderSource::Wgsl(shader().into()),
             });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some("HDR SDR screenshot"),
                 layout: None,
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some("vs_hdr"),
                     compilation_options: Default::default(),
@@ -616,10 +629,10 @@ impl Hdr {
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_sdr_screenshot"),
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants: &[
                             ("screenshot_world_only", f64::from(u8::from(world_only))),
                             ("screenshot_shoulder", f64::from(u8::from(shoulder))),
@@ -640,24 +653,25 @@ impl Hdr {
             (5, t.hud.as_ref()?),
         ]
         .map(|(binding, texture)| (binding, texture.create_view(&Default::default())));
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("HDR SDR screenshot"),
             layout: &pipeline.get_bind_group_layout(0),
             entries: &views
                 .each_ref()
-                .map(|(binding, view)| wgpu::BindGroupEntry {
+                .map(|(binding, view)| horizon_vk::BindGroupEntry {
                     binding: *binding,
-                    resource: wgpu::BindingResource::TextureView(view),
+                    resource: horizon_vk::BindingResource::TextureView(view),
                 }),
         });
-        let copy = device.create_texture(&wgpu::TextureDescriptor {
+        let copy = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Horizon screenshot copy"),
             size: t.frame.size(),
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         Self::draw(
@@ -673,7 +687,7 @@ impl Hdr {
 
     /// On the layered frame, before `tonemap` and `composite`: what they read, for a frame that
     /// drew a world (`world`) or not.
-    pub fn begin(&self, queue: &wgpu::Queue, world: bool) {
+    pub fn begin(&self, queue: &horizon_vk::Queue, world: bool) {
         if let Some(l) = &self.layered {
             queue.write_buffer(
                 &l.params,
@@ -687,7 +701,7 @@ impl Hdr {
     /// curve eases the light into the peak (`fs_tonemap`).
     pub fn tonemap(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let (Some(l), Some(t)) = (&self.layered, &self.targets) else {
@@ -716,8 +730,8 @@ impl Hdr {
     /// into `target`, for the menu blur to blur it and make it the world (`keep_world` after).
     pub fn composite(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::TextureView,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         if let (
@@ -739,7 +753,7 @@ impl Hdr {
         }
     }
 
-    pub fn coverage_view(&self) -> Option<wgpu::TextureView> {
+    pub fn coverage_view(&self) -> Option<horizon_vk::TextureView> {
         Some(
             self.targets
                 .as_ref()?
@@ -767,7 +781,7 @@ impl Hdr {
     /// light, and this makes the HUD's backdrop from it: clipped to white, alpha 0 (`fs_keep`).
     pub fn keep_world(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(t) = &self.targets else {
@@ -784,16 +798,16 @@ impl Hdr {
             t.frame.size(),
         );
         let view = t.frame.create_view(&Default::default());
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
+        let attachments = [Some(horizon_vk::RenderPassColorAttachment {
             view: &view,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Load,
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Load,
+                store: horizon_vk::StoreOp::Store,
             },
         })];
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Horizon HDR UI mask"),
             timestamp_writes: timing.and_then(|t| t.writes("HDR UI mask")),
             color_attachments: &attachments,
@@ -809,23 +823,23 @@ impl Hdr {
     /// so it needs no mark there.
     pub fn mark_hand(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(t) = self.targets.as_ref().filter(|_| self.layered.is_none()) else {
             return;
         };
         let view = t.frame.create_view(&Default::default());
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
+        let attachments = [Some(horizon_vk::RenderPassColorAttachment {
             view: &view,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Load,
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Load,
+                store: horizon_vk::StoreOp::Store,
             },
         })];
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Horizon HDR hand mark"),
             timestamp_writes: timing.and_then(|t| t.writes("HDR hand mark")),
             color_attachments: &attachments,
@@ -833,7 +847,7 @@ impl Hdr {
         });
         pass.set_pipeline(&self.hand_mark);
         let a = 1.0 / 255.0;
-        pass.set_blend_constant(wgpu::Color {
+        pass.set_blend_constant(horizon_vk::Color {
             r: a,
             g: a,
             b: a,
@@ -845,7 +859,7 @@ impl Hdr {
     /// The world as `keep_world` kept it: where the hand's marks go (its alpha, which HDR output
     /// reads for it too), and what tints the world rather than covering it. None on the
     /// layered frame, where both draw on the frame before `keep_world`.
-    pub fn hand_light_view(&self) -> Option<wgpu::TextureView> {
+    pub fn hand_light_view(&self) -> Option<horizon_vk::TextureView> {
         let t = self.targets.as_ref().filter(|_| self.layered.is_none())?;
         Some(t.world.create_view(&Default::default()))
     }
@@ -858,9 +872,9 @@ impl Hdr {
     }
     pub fn present(
         &self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::Texture,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::Texture,
         world: bool,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
@@ -887,20 +901,21 @@ impl Hdr {
     /// the swapchain is, in a texture of its own for a screenshot (`Rgb10a2Unorm`).
     pub fn capture(
         &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         world: bool,
-    ) -> Option<wgpu::Texture> {
+    ) -> Option<horizon_vk::Texture> {
         let t = self.targets.as_ref()?;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Horizon HDR screenshot"),
             size: t.frame.size(),
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: Output::Pq.format(),
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let group = self.group(
@@ -930,23 +945,23 @@ impl Hdr {
 
     fn group(
         &self,
-        device: &wgpu::Device,
-        frame: &wgpu::Texture,
-        world: &wgpu::Texture,
-        coverage: Option<&wgpu::Texture>,
-        hud: Option<&wgpu::Texture>,
-        params: &wgpu::Buffer,
-    ) -> wgpu::BindGroup {
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        device: &horizon_vk::Device,
+        frame: &horizon_vk::Texture,
+        world: &horizon_vk::Texture,
+        coverage: Option<&horizon_vk::Texture>,
+        hud: Option<&horizon_vk::Texture>,
+        params: &horizon_vk::Buffer,
+    ) -> horizon_vk::BindGroup {
+        let view = |t: &horizon_vk::Texture| t.create_view(&Default::default());
         let (frame, world) = (view(frame), view(world));
         let layered = coverage.zip(hud).map(|(c, h)| (view(c), view(h)));
-        let texture = |binding, view| wgpu::BindGroupEntry {
+        let texture = |binding, view| horizon_vk::BindGroupEntry {
             binding,
-            resource: wgpu::BindingResource::TextureView(view),
+            resource: horizon_vk::BindingResource::TextureView(view),
         };
         let mut entries = vec![
             texture(0, &frame),
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 2,
                 resource: params.as_entire_binding(),
             },
@@ -956,7 +971,7 @@ impl Hdr {
             Some((coverage, hud)) => entries.extend([texture(4, coverage), texture(5, hud)]),
             None => entries.push(texture(1, &world)),
         }
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Horizon HDR bindings"),
             layout: &self.layout,
             entries: &entries,
@@ -1006,23 +1021,23 @@ impl Hdr {
 
     /// One full-screen pass of `pipeline` into `view`.
     fn draw(
-        encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::RenderPipeline,
-        group: &wgpu::BindGroup,
-        view: &wgpu::TextureView,
+        encoder: &mut horizon_vk::CommandEncoder,
+        pipeline: &horizon_vk::RenderPipeline,
+        group: &horizon_vk::BindGroup,
+        view: &horizon_vk::TextureView,
         label: &'static str,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
+        let attachments = [Some(horizon_vk::RenderPassColorAttachment {
             view,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                store: horizon_vk::StoreOp::Store,
             },
         })];
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some(label),
             timestamp_writes: timing.and_then(|t| t.writes(label)),
             color_attachments: &attachments,
@@ -1037,8 +1052,8 @@ impl Hdr {
 /// The windows' icon (`window::set_icon_png`: Horizon's in the official game) as a 1-bit mask:
 /// its white strokes, one colour with hard edges, are the logo; everything else is not. No icon
 /// given: an empty mask.
-fn logo_mask(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
-    use wgpu::util::DeviceExt;
+fn logo_mask(device: &horizon_vk::Device, queue: &horizon_vk::Queue) -> horizon_vk::TextureView {
+    use horizon_vk::util::DeviceExt;
     let (w, h, rgba) = horizon_client_input::window::icon_png()
         .and_then(|png| crate::hud::decode_bytes(png).ok())
         .unwrap_or((1, 1, vec![0; 4]));
@@ -1057,21 +1072,21 @@ fn logo_mask(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
     device
         .create_texture_with_data(
             queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: Some("Horizon HDR calibration logo"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: w,
                     height: h,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::R8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &mask,
         )
         .create_view(&Default::default())
@@ -1087,12 +1102,12 @@ fn scene_gain(peak: f32, paper_white: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{Hdr, Output, named, pick};
-    use wgpu::{SurfaceColorSpaces as S, TextureFormat as F};
+    use horizon_vk::{SurfaceColorSpaces as S, TextureFormat as F};
 
     #[test]
     fn shared_light_matches_the_original_for_every_mark() {
         let _gpu = crate::gfx::test_gpu::lock();
-        use wgpu::util::DeviceExt;
+        use horizon_vk::util::DeviceExt;
         let Some((device, queue)) = gpu() else {
             eprintln!("HDR equivalence GPU unavailable");
             return;
@@ -1136,11 +1151,11 @@ var<private> params: ReferenceParams;
     }
 }
 "#;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("shared HDR equivalence"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: horizon_vk::ShaderSource::Wgsl(source.into()),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
             label: None,
             layout: None,
             module: &shader,
@@ -1149,21 +1164,21 @@ var<private> params: ReferenceParams;
             cache: None,
         });
         let count = 256 * 128;
-        let output = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let output = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents: &vec![0; count * 4],
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_SRC,
         });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: (count * 4) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
                 resource: output.as_entire_binding(),
             }],
@@ -1177,8 +1192,10 @@ var<private> params: ReferenceParams;
         }
         encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, (count * 4) as u64);
         queue.submit([encoder.finish()]);
-        readback.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        readback.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let data = readback.get_mapped_range(..).unwrap();
         for (i, bytes) in data.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(u32::from_le_bytes(*bytes), 0, "case {i}");
@@ -1214,8 +1231,8 @@ var<private> params: ReferenceParams;
                 let mut encoder = device.create_command_encoder(&Default::default());
                 let frame_view = t.frame.create_view(&Default::default());
                 let mut color = super::super::hud_coverage::attachment(&frame_view);
-                color.ops.load = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
-                encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color.ops.load = horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK);
+                encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                     color_attachments: &[Some(color)],
                     ..Default::default()
                 });
@@ -1223,8 +1240,8 @@ var<private> params: ReferenceParams;
                 if let Some(view) = hdr.coverage_view() {
                     super::super::hud_coverage::clear(&mut encoder, &view);
                     let mut color = super::super::hud_coverage::attachment(&view);
-                    color.ops.load = wgpu::LoadOp::Clear(wgpu::Color::WHITE);
-                    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    color.ops.load = horizon_vk::LoadOp::Clear(horizon_vk::Color::WHITE);
+                    encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                         color_attachments: &[Some(color)],
                         ..Default::default()
                     });
@@ -1232,8 +1249,10 @@ var<private> params: ReferenceParams;
                 let capture = hdr.capture(&device, &queue, &mut encoder, false).unwrap();
                 let buffer = super::super::copy_frame(&device, &mut encoder, &capture, [4, 2]);
                 queue.submit([encoder.finish()]);
-                buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+                device
+                    .poll(horizon_vk::PollType::wait_indefinitely())
+                    .unwrap();
                 let bytes = buffer.get_mapped_range(..).unwrap();
                 let pixel = u32::from_le_bytes(bytes[..4].try_into().unwrap());
                 let [r, g, b] = [0, 10, 20].map(|shift| (pixel >> shift) & 0x3ff);
@@ -1249,17 +1268,18 @@ var<private> params: ReferenceParams;
                     let mut encoder = device.create_command_encoder(&Default::default());
                     super::super::hud_coverage::clear(&mut encoder, &view);
                     let coverage = hdr.targets.as_ref().unwrap().coverage.as_ref().unwrap();
-                    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                         label: None,
                         size: 512,
-                        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                        usage: horizon_vk::BufferUsages::COPY_DST
+                            | horizon_vk::BufferUsages::MAP_READ,
                         mapped_at_creation: false,
                     });
                     encoder.copy_texture_to_buffer(
                         coverage.as_image_copy(),
-                        wgpu::TexelCopyBufferInfo {
+                        horizon_vk::TexelCopyBufferInfo {
                             buffer: &buffer,
-                            layout: wgpu::TexelCopyBufferLayout {
+                            layout: horizon_vk::TexelCopyBufferLayout {
                                 offset: 0,
                                 bytes_per_row: Some(256),
                                 rows_per_image: None,
@@ -1268,22 +1288,24 @@ var<private> params: ReferenceParams;
                         coverage.size(),
                     );
                     queue.submit([encoder.finish()]);
-                    buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-                    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                    buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+                    device
+                        .poll(horizon_vk::PollType::wait_indefinitely())
+                        .unwrap();
                     assert_eq!(&buffer.get_mapped_range(..).unwrap()[..4], &[0; 4]);
                 }
             }
         }
     }
 
-    pub(super) fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
+    pub(super) fn gpu() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         eprintln!("HDR GPU {:?}", adapter.get_info());
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
             required_features: adapter.features()
-                & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                    | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
+                & (horizon_vk::Features::TEXTURE_FORMAT_16BIT_NORM
+                    | horizon_vk::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
             ..Default::default()
         }))
         .ok()
@@ -1291,15 +1313,15 @@ var<private> params: ReferenceParams;
 
     /// Clears all of `texture` to `color`.
     pub(super) fn fill(
-        encoder: &mut wgpu::CommandEncoder,
-        texture: &wgpu::Texture,
+        encoder: &mut horizon_vk::CommandEncoder,
+        texture: &horizon_vk::Texture,
         color: [f64; 4],
     ) {
         let view = texture.create_view(&Default::default());
         let mut attachment = super::super::hud_coverage::attachment(&view);
         let [r, g, b, a] = color;
-        attachment.ops.load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        attachment.ops.load = horizon_vk::LoadOp::Clear(horizon_vk::Color { r, g, b, a });
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             color_attachments: &[Some(attachment)],
             ..Default::default()
         });
@@ -1308,36 +1330,38 @@ var<private> params: ReferenceParams;
     /// The first texel of `texture` once `encoder` ran: four half floats, 10-bit PQ codes
     /// for HDR10, or 8-bit values over 255 for the HUD's target.
     pub(super) fn texel(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        mut encoder: wgpu::CommandEncoder,
-        texture: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        mut encoder: horizon_vk::CommandEncoder,
+        texture: &horizon_vk::Texture,
     ) -> [f32; 4] {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 256,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(256),
                     rows_per_image: None,
                 },
             },
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
             },
         );
         queue.submit([encoder.finish()]);
-        buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let bytes = buffer.get_mapped_range(..).unwrap();
         if texture.format() == Output::Pq.format() {
             let pixel = u32::from_le_bytes(bytes[..4].try_into().unwrap());
@@ -1354,17 +1378,17 @@ var<private> params: ReferenceParams;
     // `lift`: the reference's peak, HDR lighting gain, world and debug, then the tiers' shares
     // of the headroom up to that peak (`writers_lift`, `display_lift`).
     pub(super) fn legacy_light(
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         lift: [[f32; 4]; 2],
-        source: &wgpu::Texture,
-        target: &wgpu::Texture,
+        source: &horizon_vk::Texture,
+        target: &horizon_vk::Texture,
     ) {
-        use wgpu::util::DeviceExt;
+        use horizon_vk::util::DeviceExt;
         assert_eq!(source.format(), F::Rgba16Unorm);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("legacy non-float light oracle"),
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 (r#"
 struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: vec4<f32> }
 @group(0) @binding(0) var<uniform> params: ReferenceParams;
@@ -1386,10 +1410,10 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
                 .into(),
             ),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: None,
             layout: None,
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
@@ -1398,7 +1422,7 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
@@ -1407,23 +1431,23 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
             multiview_mask: None,
             cache: None,
         });
-        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let params = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&lift),
-            usage: wgpu::BufferUsages::UNIFORM,
+            usage: horizon_vk::BufferUsages::UNIFORM,
         });
         let view = source.create_view(&Default::default());
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: params.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
+                    resource: horizon_vk::BindingResource::TextureView(&view),
                 },
             ],
         });
@@ -1457,8 +1481,8 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
             return;
         };
         if !device.features().contains(
-            wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
+            horizon_vk::Features::TEXTURE_FORMAT_16BIT_NORM
+                | horizon_vk::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
         ) {
             eprintln!("legacy display GPU skipped: 16-bit UNORM unavailable");
             return;
@@ -1810,14 +1834,15 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
             let target = if capture {
                 hdr.capture(&device, &queue, &mut encoder, true).unwrap()
             } else {
-                device.create_texture(&wgpu::TextureDescriptor {
+                device.create_texture(&horizon_vk::TextureDescriptor {
                     label: None,
                     size: frame.size(),
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
+                    dimension: horizon_vk::TextureDimension::D2,
                     format: hdr.output.format(),
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                        | horizon_vk::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 })
             };
@@ -1880,18 +1905,19 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
         for output in [Output::Pq, Output::ScRgb] {
             let mut hdr = Hdr::with_debug(&device, &queue, F::Rgba16Float, output, true, None);
             (hdr.paper_white, hdr.peak) = (paper as f32, peak as f32);
-            let target = device.create_texture(&wgpu::TextureDescriptor {
+            let target = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: 1,
                     height: 1,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format: output.format(),
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             for black in [0.0, 0.005, 0.05, 0.5] {
@@ -1952,7 +1978,7 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
             return;
         };
         let mut hdr = Hdr::with_debug(&device, &queue, F::Rgba16Float, Output::Pq, true, None);
-        let extent = |t: &wgpu::Texture| [t.width(), t.height()];
+        let extent = |t: &horizon_vk::Texture| [t.width(), t.height()];
         hdr.frame(&device, [4, 2]);
         // `Renderer::draw_scaled_frame`: the frame at the screenshot's size, its SDR picture
         // and HDR10 copy at that size too, then the targets let go.
@@ -2106,18 +2132,19 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
             return;
         };
         let mut hdr = Hdr::with_debug(&device, &queue, F::Rgba16Float, Output::Pq, true, None);
-        let target = device.create_texture(&wgpu::TextureDescriptor {
+        let target = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: F::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         // The world's light, the HUD's target over it (on the world clipped to white), its
@@ -2164,18 +2191,19 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
         };
         let mut hdr = Hdr::with_debug(&device, &queue, F::Rgba8Unorm, Output::ScRgb, false, None);
         (hdr.paper_white, hdr.peak) = (200.0, 300.0);
-        let target = device.create_texture(&wgpu::TextureDescriptor {
+        let target = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 1,
                 height: 1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: Output::ScRgb.format(),
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         // UI Brightness (a share of paper white) and the white HUD's nits.
@@ -2247,14 +2275,16 @@ struct ReferenceParams { peak: f32, scene: f32, world: f32, debug: f32, share: v
         }
     }
 
-    fn caps(offered: &[(F, S)]) -> wgpu::SurfaceCapabilities {
-        wgpu::SurfaceCapabilities {
+    fn caps(offered: &[(F, S)]) -> horizon_vk::SurfaceCapabilities {
+        horizon_vk::SurfaceCapabilities {
             format_capabilities: offered
                 .iter()
-                .map(|&(format, color_spaces)| wgpu::SurfaceFormatCapabilities {
-                    format,
-                    color_spaces,
-                })
+                .map(
+                    |&(format, color_spaces)| horizon_vk::SurfaceFormatCapabilities {
+                        format,
+                        color_spaces,
+                    },
+                )
                 .collect(),
             ..Default::default()
         }

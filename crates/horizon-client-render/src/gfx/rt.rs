@@ -71,7 +71,7 @@ struct RtEntry {
     start: u64,
     verts: u32,
     /// The built BLAS over the range.
-    blas: Option<wgpu::Blas>,
+    blas: Option<horizon_vk::Blas>,
 }
 
 /// What the TLAS rebuilds from (`tlas_generation` trails `generation`).
@@ -79,7 +79,7 @@ struct RtEntry {
 pub struct RtWorld {
     entries: std::collections::HashMap<SectionKey, RtEntry>,
     arena: Option<Arena>,
-    tlas: Option<wgpu::Tlas>,
+    tlas: Option<horizon_vk::Tlas>,
     /// Bumped on every note/forget/clear and BLAS batch: the TLAS rebuilds while behind.
     generation: u64,
     tlas_generation: u64,
@@ -152,13 +152,13 @@ impl RtWorld {
 
     /// The TLAS for pack bind groups, creating it empty on first use. The object is
     /// stable afterwards (rebuilds go into it), so groups bound once stay valid.
-    pub fn ensure_tlas(&mut self, device: &wgpu::Device) -> &wgpu::Tlas {
+    pub fn ensure_tlas(&mut self, device: &horizon_vk::Device) -> &horizon_vk::Tlas {
         self.tlas.get_or_insert_with(|| {
-            device.create_tlas(&wgpu::CreateTlasDescriptor {
+            device.create_tlas(&horizon_vk::CreateTlasDescriptor {
                 label: Some("World TLAS"),
                 max_instances: TLAS_MAX_INSTANCES,
-                flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
-                update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                flags: horizon_vk::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                update_mode: horizon_vk::AccelerationStructureUpdateMode::Build,
             })
         })
     }
@@ -175,7 +175,12 @@ impl RtWorld {
     /// Builds pending BLASes (bounded per frame) and rebuilds the TLAS while
     /// the live set trails it. Runs only on a ray-query device; anywhere else
     /// there is nothing staged and this is a generation check.
-    pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, camera: glam::DVec3) {
+    pub fn sync(
+        &mut self,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        camera: glam::DVec3,
+    ) {
         // Far sections first out: beyond the drop margin their staged data and
         // BLAS free (a remesh re-stages them; teleports remesh everything).
         let dead: Vec<SectionKey> = self
@@ -222,9 +227,10 @@ impl RtWorld {
             let range = arena.alloc_existing(u64::from(verts)).or_else(|| {
                 // Growing the arena records a copy: submit it before anything
                 // reads the new page.
-                let mut grow = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("Ray tracing arena grow"),
-                });
+                let mut grow =
+                    device.create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
+                        label: Some("Ray tracing arena grow"),
+                    });
                 let range = arena.alloc(device, &mut grow, u64::from(verts));
                 if range.is_some() {
                     queue.submit([grow.finish()]);
@@ -248,12 +254,12 @@ impl RtWorld {
                 bytemuck::cast_slice(&positions),
             );
             let blas = device.create_blas(
-                &wgpu::CreateBlasDescriptor {
+                &horizon_vk::CreateBlasDescriptor {
                     label: Some("Section BLAS"),
-                    flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
-                    update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                    flags: horizon_vk::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                    update_mode: horizon_vk::AccelerationStructureUpdateMode::Build,
                 },
-                wgpu::BlasGeometrySizeDescriptors::Triangles {
+                horizon_vk::BlasGeometrySizeDescriptors::Triangles {
                     descriptors: vec![triangle_size(verts)],
                 },
             );
@@ -274,7 +280,7 @@ impl RtWorld {
             let mut geometries = Vec::with_capacity(sizes.len());
             for (key, size) in built.iter().zip(sizes.iter()) {
                 let entry = &self.entries[key];
-                geometries.push(wgpu::BlasTriangleGeometry {
+                geometries.push(horizon_vk::BlasTriangleGeometry {
                     size,
                     vertex_buffer: arena.buffer(entry.page),
                     first_vertex: entry.start as u32,
@@ -285,21 +291,22 @@ impl RtWorld {
                     transform_buffer_offset: None,
                 });
             }
-            let blas_entries: Vec<wgpu::BlasBuildEntry> = built
+            let blas_entries: Vec<horizon_vk::BlasBuildEntry> = built
                 .iter()
                 .map(|key| self.entries[key].blas.as_ref().expect("phase 1 built it"))
                 .zip(geometries)
-                .map(|(blas, geometry)| wgpu::BlasBuildEntry {
+                .map(|(blas, geometry)| horizon_vk::BlasBuildEntry {
                     blas,
-                    geometry: wgpu::BlasGeometries::TriangleGeometries(vec![geometry]),
+                    geometry: horizon_vk::BlasGeometries::TriangleGeometries(vec![geometry]),
                 })
                 .collect();
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Ray tracing builds"),
-            });
+            let mut encoder =
+                device.create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
+                    label: Some("Ray tracing builds"),
+                });
             encoder.build_acceleration_structures(
                 blas_entries.iter(),
-                std::iter::empty::<&wgpu::Tlas>(),
+                std::iter::empty::<&horizon_vk::Tlas>(),
             );
             queue.submit([encoder.finish()]);
             self.blas_built += built.len() as u64;
@@ -322,7 +329,12 @@ impl RtWorld {
 
     /// Rewrites the TLAS instances (nearest first, capped) and builds it. Only
     /// sections with a built BLAS take part; staged ones join once built.
-    fn rebuild_tlas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, camera: glam::DVec3) {
+    fn rebuild_tlas(
+        &mut self,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        camera: glam::DVec3,
+    ) {
         let mut live: Vec<(SectionKey, f64)> = self
             .entries
             .iter()
@@ -340,11 +352,11 @@ impl RtWorld {
             live.truncate(TLAS_MAX_INSTANCES as usize);
         }
         let tlas = self.tlas.get_or_insert_with(|| {
-            device.create_tlas(&wgpu::CreateTlasDescriptor {
+            device.create_tlas(&horizon_vk::CreateTlasDescriptor {
                 label: Some("World TLAS"),
                 max_instances: TLAS_MAX_INSTANCES,
-                flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
-                update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                flags: horizon_vk::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                update_mode: horizon_vk::AccelerationStructureUpdateMode::Build,
             })
         });
         let filled = live.len() as u32;
@@ -354,7 +366,9 @@ impl RtWorld {
                     .blas
                     .as_ref()
                     .expect("filtered to built entries");
-                *slot = Some(wgpu::TlasInstance::new(blas, IDENTITY, i as u32, 0xff));
+                *slot = Some(horizon_vk::TlasInstance::new(
+                    blas, IDENTITY, i as u32, 0xff,
+                ));
             }
         }
         if filled < self.tlas_filled
@@ -364,12 +378,12 @@ impl RtWorld {
                 *slot = None;
             }
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        let mut encoder = device.create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
             label: Some("Ray tracing TLAS"),
         });
         encoder.build_acceleration_structures(
-            std::iter::empty::<&wgpu::BlasBuildEntry>(),
-            std::iter::once(tlas as &wgpu::Tlas),
+            std::iter::empty::<&horizon_vk::BlasBuildEntry>(),
+            std::iter::once(tlas as &horizon_vk::Tlas),
         );
         queue.submit([encoder.finish()]);
         self.tlas_filled = filled;
@@ -382,13 +396,13 @@ impl RtWorld {
 /// One triangle geometry's size: non-indexed `Float32x3` positions, marked opaque so
 /// committed hits need no any-hit confirmation (there is none: cutout leaves block
 /// whole quads for rays, like `shadow.solid_materials` does for the shadow map).
-fn triangle_size(vertex_count: u32) -> wgpu::BlasTriangleGeometrySizeDescriptor {
-    wgpu::BlasTriangleGeometrySizeDescriptor {
-        vertex_format: wgpu::VertexFormat::Float32x3,
+fn triangle_size(vertex_count: u32) -> horizon_vk::BlasTriangleGeometrySizeDescriptor {
+    horizon_vk::BlasTriangleGeometrySizeDescriptor {
+        vertex_format: horizon_vk::VertexFormat::Float32x3,
         vertex_count,
         index_format: None,
         index_count: None,
-        flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+        flags: horizon_vk::AccelerationStructureGeometryFlags::OPAQUE,
     }
 }
 

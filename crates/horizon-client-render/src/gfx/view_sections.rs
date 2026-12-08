@@ -184,7 +184,7 @@ impl Renderer {
     /// sorted are sorted now.
     pub(super) fn walk_world_views(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &Frame,
         radius: i32,
     ) {
@@ -219,7 +219,7 @@ impl Renderer {
     /// last sorted order otherwise.
     pub(super) fn sort_unseen(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         slot: u32,
         key: SectionKey,
         camera: DVec3,

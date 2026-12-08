@@ -5,7 +5,7 @@
 /// a `layout(r11f_g11f_b10f)` image whose texture is the `RGBA16F` stand-in (`bindings`).
 pub(super) fn storage_formats_of(
     module: &mut naga::Module,
-    entries: &[wgpu::BindGroupLayoutEntry],
+    entries: &[horizon_vk::BindGroupLayoutEntry],
 ) {
     let globals: Vec<_> = module.global_variables.iter().map(|(h, _)| h).collect();
     for handle in globals {
@@ -22,13 +22,13 @@ pub(super) fn storage_formats_of(
             continue;
         };
         let bound = entries.iter().find_map(|e| match e.ty {
-            wgpu::BindingType::StorageTexture { format, .. } if e.binding == binding => {
+            horizon_vk::BindingType::StorageTexture { format, .. } if e.binding == binding => {
                 Some(format)
             }
             _ => None,
         });
         if format == naga::StorageFormat::Rg11b10Ufloat
-            && bound == Some(wgpu::TextureFormat::Rgba16Float)
+            && bound == Some(horizon_vk::TextureFormat::Rgba16Float)
         {
             let ty = module.types.insert(
                 naga::Type {
@@ -50,8 +50,8 @@ pub(super) fn storage_formats_of(
 }
 
 /// The wgpu format of an image's format qualifier.
-pub(super) fn image_format(qualifier: &str) -> Option<wgpu::TextureFormat> {
-    use wgpu::TextureFormat as T;
+pub(super) fn image_format(qualifier: &str) -> Option<horizon_vk::TextureFormat> {
+    use horizon_vk::TextureFormat as T;
     Some(match qualifier {
         "rgba32f" => T::Rgba32Float,
         "rgba16f" => T::Rgba16Float,

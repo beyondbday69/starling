@@ -10,7 +10,7 @@ mod generated {
 pub use generated::{
     HandDrawnEvent, RenderNeedsEvent, WorldDrawnEvent, WorldViewDrawnEvent, WorldViewsEvent,
 };
-pub use wgpu;
+pub use horizon_vk;
 
 /// Whether a mixin build installed a patched copy of the free function `$function` of this
 /// module. The prebuilt game's staging pass answers it from the function's replacement slot; a
@@ -32,19 +32,19 @@ pub fn world_drawn_hooked() -> bool {
 /// drawn into), `depth` the world's depth, reversed (0 is the sky).
 #[non_exhaustive]
 pub struct WorldDrawn<'a> {
-    pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
-    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub device: &'a horizon_vk::Device,
+    pub queue: &'a horizon_vk::Queue,
+    pub encoder: &'a mut horizon_vk::CommandEncoder,
     /// The frame's target and a view of it in `color_format`.
-    pub color: &'a wgpu::Texture,
-    pub color_view: &'a wgpu::TextureView,
-    pub color_format: wgpu::TextureFormat,
+    pub color: &'a horizon_vk::Texture,
+    pub color_view: &'a horizon_vk::TextureView,
+    pub color_format: horizon_vk::TextureFormat,
     /// The size of `color`.
     pub size: [u32; 2],
     /// The world's depth (Depth32Float, sampleable), and its size: smaller than `size` when the
     /// world draws at a lower resolution. It holds the frame's depth only when a mod asked for
     /// it ([`RenderNeeds::world_depth`]) or something else kept it.
-    pub depth: &'a wgpu::TextureView,
+    pub depth: &'a horizon_vk::TextureView,
     pub depth_size: [u32; 2],
     /// Camera-relative world to clip space, without TAA's jitter, and with it (what the world
     /// was drawn with).
@@ -64,9 +64,9 @@ pub struct WorldDrawn<'a> {
     /// frame to frame.
     pub motion: &'a [(u32, u64)],
     /// The shared atlas entity UVs point into.
-    pub atlas: Option<&'a wgpu::Texture>,
+    pub atlas: Option<&'a horizon_vk::Texture>,
     /// Quad indices (0 1 2 0 2 3 for each 4 vertices), for as many quads as `entities` holds.
-    pub quad_indices: &'a wgpu::Buffer,
+    pub quad_indices: &'a horizon_vk::Buffer,
     /// The block textures the terrain samples, for drawing blocks with the player's own
     /// textures (`block_sprites` says where a block's are).
     pub block_sprites: BlockSpriteArrays<'a>,
@@ -79,16 +79,16 @@ pub struct WorldDrawn<'a> {
 pub struct BlockSpriteArrays<'a> {
     /// The arrays as `D2Array` views, terrain.wgsl's eight (`sprites`, `sprites_1`...): a 1-layer
     /// stand-in past the ones in use, each with the mip levels the Mipmap Levels option leaves.
-    pub views: &'a [wgpu::TextureView],
+    pub views: &'a [horizon_vk::TextureView],
     /// Layers per array on this device (2048 on most; fewer where the GPU holds fewer, and
     /// OpenGL pads each array past it): a sprite's `array` and `layer` are cut by it.
     pub split: u32,
     /// A layer's width and height in texels.
     pub size: u32,
     /// Nearest, repeating, the nearest mip level: texels drawn sharp.
-    pub nearest: &'a wgpu::Sampler,
+    pub nearest: &'a horizon_vk::Sampler,
     /// The terrain's own (linear, clamped, anisotropic under that Texture Filtering).
-    pub filtered: &'a wgpu::Sampler,
+    pub filtered: &'a horizon_vk::Sampler,
 }
 
 /// What a mod can draw with once the first-person hand is drawn ([`hand_drawn`]): after
@@ -96,13 +96,13 @@ pub struct BlockSpriteArrays<'a> {
 /// `color` holds the frame's picture with the hand in it (copy it out before reading it).
 #[non_exhaustive]
 pub struct HandDrawn<'a> {
-    pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
-    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub device: &'a horizon_vk::Device,
+    pub queue: &'a horizon_vk::Queue,
+    pub encoder: &'a mut horizon_vk::CommandEncoder,
     /// The frame's target and a view of it in `color_format`.
-    pub color: &'a wgpu::Texture,
-    pub color_view: &'a wgpu::TextureView,
-    pub color_format: wgpu::TextureFormat,
+    pub color: &'a horizon_vk::Texture,
+    pub color_view: &'a horizon_vk::TextureView,
+    pub color_format: horizon_vk::TextureFormat,
     /// The size of `color`.
     pub size: [u32; 2],
     /// The hand and held item just drawn, camera-relative quads of 4 vertices: empty when no
@@ -115,9 +115,9 @@ pub struct HandDrawn<'a> {
     /// The camera's position in the world.
     pub camera: DVec3,
     /// The shared atlas the hand's UVs point into.
-    pub atlas: Option<&'a wgpu::Texture>,
+    pub atlas: Option<&'a horizon_vk::Texture>,
     /// Quad indices (0 1 2 0 2 3 for each 4 vertices).
-    pub quad_indices: &'a wgpu::Buffer,
+    pub quad_indices: &'a horizon_vk::Buffer,
 }
 
 /// What the mods need from a frame that the game doesn't make for itself. Each mod sets what it
@@ -322,19 +322,19 @@ pub struct WorldViewDrawn<'a> {
     /// How deep it is seen in views: 1 for a view with no parent, its parent's and 1 for one
     /// with ([`MAX_WORLD_VIEW_DEPTH`]). (`depth` is its depth texture.)
     pub nesting_depth: u32,
-    pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
-    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub device: &'a horizon_vk::Device,
+    pub queue: &'a horizon_vk::Queue,
+    pub encoder: &'a mut horizon_vk::CommandEncoder,
     /// The view's picture (the world's light in `color_format`, as [`WorldDrawn::color`] holds
     /// it, before the tone curve and without the hand or the HUD), and a view of it. The target
     /// is the view's while it is asked for each frame and is drawn over the next frame: copy it
     /// (it can be copied and sampled) to keep a still.
-    pub color: &'a wgpu::Texture,
-    pub color_view: &'a wgpu::TextureView,
-    pub color_format: wgpu::TextureFormat,
+    pub color: &'a horizon_vk::Texture,
+    pub color_view: &'a horizon_vk::TextureView,
+    pub color_format: horizon_vk::TextureFormat,
     pub size: [u32; 2],
     /// Its depth (Depth32Float, reversed: 0 is the sky), sampleable.
-    pub depth: &'a wgpu::TextureView,
+    pub depth: &'a horizon_vk::TextureView,
     /// World relative to [`WorldViewDrawn::camera`] to clip space, as the picture and `depth`
     /// were drawn: its near plane is the view's clip plane when it has one, and its x is
     /// flipped when the view is mirrored.

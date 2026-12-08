@@ -108,7 +108,7 @@ impl HudBatch {
 impl HudRenderer {
     pub(super) fn draw_picture(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         id: u64,
         range: std::ops::Range<u32>,
         coverage: bool,
@@ -123,9 +123,9 @@ impl HudRenderer {
 
     pub(super) fn prepare_pictures(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut crate::gfx::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         batch: &HudBatch,
     ) {
         self.pictures
@@ -137,18 +137,19 @@ impl HudRenderer {
                 continue;
             }
             self.pictures.entry(picture.id).or_insert_with(|| {
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                     label: Some("GUI picture"),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: picture.width,
                         height: picture.height,
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    dimension: horizon_vk::TextureDimension::D2,
+                    format: horizon_vk::TextureFormat::Rgba8Unorm,
+                    usage: horizon_vk::TextureUsages::TEXTURE_BINDING
+                        | horizon_vk::TextureUsages::COPY_DST,
                     view_formats: &[],
                 });
                 uploads.texture(
@@ -160,53 +161,53 @@ impl HudRenderer {
                 );
                 let view = texture.create_view(&Default::default());
                 let filter = if picture.flags.blur {
-                    wgpu::FilterMode::Linear
+                    horizon_vk::FilterMode::Linear
                 } else {
-                    wgpu::FilterMode::Nearest
+                    horizon_vk::FilterMode::Nearest
                 };
                 let address = if picture.flags.clamp {
-                    wgpu::AddressMode::ClampToEdge
+                    horizon_vk::AddressMode::ClampToEdge
                 } else {
-                    wgpu::AddressMode::Repeat
+                    horizon_vk::AddressMode::Repeat
                 };
-                let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
                     mag_filter: filter,
                     min_filter: filter,
                     address_mode_u: address,
                     address_mode_v: address,
                     ..Default::default()
                 });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("GUI picture"),
                     layout: &self.layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: self.uniform.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&view),
+                            resource: horizon_vk::BindingResource::TextureView(&view),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&sampler),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 3,
-                            resource: wgpu::BindingResource::TextureView(&self.atlas_view),
+                            resource: horizon_vk::BindingResource::TextureView(&self.atlas_view),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 4,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&sampler),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 5,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
+                            resource: horizon_vk::BindingResource::Sampler(&sampler),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 6,
-                            resource: wgpu::BindingResource::TextureView(&self.atlas_view),
+                            resource: horizon_vk::BindingResource::TextureView(&self.atlas_view),
                         },
                     ],
                 });

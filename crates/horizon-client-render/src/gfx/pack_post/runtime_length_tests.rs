@@ -4,7 +4,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::HudBatch;
-use wgpu::TextureFormat as T;
+use horizon_vk::TextureFormat as T;
 
 #[test]
 fn a_runtime_arrays_length_is_the_buffers() {

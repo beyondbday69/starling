@@ -25,28 +25,28 @@ pub const PAGE_SLOTS: u32 = 16;
 pub const MAX_PAGES: u32 = 64;
 /// The resolve binds that many pages, the block tables and the origins by section id.
 const STORAGE_BUFFERS: u32 = PAGE_SLOTS + 2;
-const IDS: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
+const IDS: horizon_vk::TextureFormat = horizon_vk::TextureFormat::R32Uint;
 
 /// Whether the visibility buffer is asked for, and the device binds storage buffers enough.
-pub fn wanted(device: &wgpu::Device) -> bool {
+pub fn wanted(device: &horizon_vk::Device) -> bool {
     std::env::var("HORIZON_VISBUFFER").as_deref() == Ok("1")
         && device.limits().max_storage_buffers_per_shader_stage >= STORAGE_BUFFERS
 }
 
 pub struct Visbuffer {
     /// Pass 1 over the quads `fs_opaque` draws (no discard) and the rest.
-    opaque: wgpu::RenderPipeline,
-    cutout: wgpu::RenderPipeline,
-    resolve: wgpu::RenderPipeline,
+    opaque: horizon_vk::RenderPipeline,
+    cutout: horizon_vk::RenderPipeline,
+    resolve: horizon_vk::RenderPipeline,
     /// Pass 2's group 1: the block tables (binding 0), the origins by section id (1),
     /// `PAGE_SLOTS` pages' vertices (from 2), the IDs (after them).
-    page_layout: wgpu::BindGroupLayout,
+    page_layout: horizon_vk::BindGroupLayout,
     /// Every page's block table, page after page (`Flat::blocks_per_page` entries each),
     /// copied each frame from the drawn pages' own, and its size in pages.
-    blocks: Option<(wgpu::Buffer, u32)>,
+    blocks: Option<(horizon_vk::Buffer, u32)>,
     blocks_per_page: u64,
     /// The IDs, the size of the world's depth.
-    ids: Option<(wgpu::TextureView, [u32; 2])>,
+    ids: Option<(horizon_vk::TextureView, [u32; 2])>,
 }
 
 impl Visbuffer {
@@ -54,10 +54,10 @@ impl Visbuffer {
     /// `color`: the world pass's colour format; `constants`: the sprite arrays' pipeline
     /// constants.
     pub fn new(
-        device: &wgpu::Device,
-        terrain_layout: &wgpu::BindGroupLayout,
+        device: &horizon_vk::Device,
+        terrain_layout: &horizon_vk::BindGroupLayout,
         flat: &Flat,
-        (color, linear): (wgpu::TextureFormat, bool),
+        (color, linear): (horizon_vk::TextureFormat, bool),
         constants: &[(&str, f64)],
     ) -> Self {
         let flat_layout = &flat.draw_layout;
@@ -68,18 +68,18 @@ impl Visbuffer {
             .chain([("VIS_BLOCKS_PER_PAGE", blocks_per_page as f64)])
             .chain(super::linear_blend::frame_constants(color, linear))
             .collect();
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon visibility buffer"),
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 (super::terrain_shader() + include_str!("../visbuffer.wgsl")).into(),
             ),
         });
-        let fragment = wgpu::ShaderStages::FRAGMENT;
-        let storage = |binding| wgpu::BindGroupLayoutEntry {
+        let fragment = horizon_vk::ShaderStages::FRAGMENT;
+        let storage = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
             visibility: fragment,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: true },
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Storage { read_only: true },
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
@@ -87,66 +87,66 @@ impl Visbuffer {
         };
         let entries: Vec<_> = (0..2 + PAGE_SLOTS)
             .map(storage)
-            .chain([wgpu::BindGroupLayoutEntry {
+            .chain([horizon_vk::BindGroupLayoutEntry {
                 binding: 2 + PAGE_SLOTS,
                 visibility: fragment,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                ty: horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Uint,
+                    view_dimension: horizon_vk::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
             }])
             .collect();
-        let page_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let page_layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Visibility buffer pages"),
             entries: &entries,
         });
-        let id_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let id_layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("Visibility buffer IDs"),
             bind_group_layouts: &[Some(terrain_layout), Some(flat_layout)],
             ..Default::default()
         });
-        let resolve_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let resolve_layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("Visibility buffer resolve"),
             bind_group_layouts: &[Some(terrain_layout), Some(&page_layout)],
             ..Default::default()
         });
         let ids = |label: &'static str, vertex: &'static str, fragment: &'static str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&id_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some(vertex),
                     compilation_options: Default::default(),
                     // `section_corner` reads the arena page (`flat::ARENA_BINDING`).
                     buffers: &[],
                 },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: Some(wgpu::Face::Back),
+                primitive: horizon_vk::PrimitiveState {
+                    topology: horizon_vk::PrimitiveTopology::TriangleList,
+                    cull_mode: Some(horizon_vk::Face::Back),
                     ..Default::default()
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: Some(horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &module,
                     entry_point: Some(fragment),
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants,
                         ..Default::default()
                     },
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format: IDS,
                         blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
@@ -155,10 +155,10 @@ impl Visbuffer {
         };
         let opaque = ids("Visibility buffer opaque", "vs_vis_opaque", "fs_vis_id");
         let cutout = ids("Visibility buffer cutout", "vs_vis_cutout", "fs_vis_cutout");
-        let resolve = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let resolve = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Visibility buffer resolve"),
             layout: Some(&resolve_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: Some("vs_vis_resolve"),
                 compilation_options: Default::default(),
@@ -167,17 +167,17 @@ impl Visbuffer {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &module,
                 entry_point: Some("fs_vis_resolve"),
-                compilation_options: wgpu::PipelineCompilationOptions {
+                compilation_options: horizon_vk::PipelineCompilationOptions {
                     constants: &resolve_constants,
                     ..Default::default()
                 },
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format: color,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
@@ -196,7 +196,7 @@ impl Visbuffer {
 
     /// Makes the IDs the world depth's `size`, and the block tables hold the pages `flat`
     /// draws this frame.
-    pub fn fit(&mut self, device: &wgpu::Device, size: [u32; 2], flat: &Flat) {
+    pub fn fit(&mut self, device: &horizon_vk::Device, size: [u32; 2], flat: &Flat) {
         let pages = flat.calls[..flat.solid_calls]
             .iter()
             .map(|c| c.page + 1)
@@ -204,10 +204,10 @@ impl Visbuffer {
             .unwrap_or(1);
         if self.blocks.as_ref().is_none_or(|(_, n)| *n < pages) {
             let pages = pages.next_power_of_two();
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Visibility buffer block tables"),
                 size: u64::from(pages) * self.blocks_per_page * 4,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             self.blocks = Some((buffer, pages));
@@ -215,18 +215,19 @@ impl Visbuffer {
         if self.ids.as_ref().is_some_and(|(_, s)| *s == size) {
             return;
         }
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Visibility buffer IDs"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0].max(1),
                 height: size[1].max(1),
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: IDS,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         self.ids = Some((texture.create_view(&Default::default()), size));
@@ -236,8 +237,8 @@ impl Visbuffer {
     /// kept (phase 2 of occlusion culling).
     pub fn id_pass<'e>(
         &self,
-        encoder: &'e mut wgpu::CommandEncoder,
-        depth: &wgpu::TextureView,
+        encoder: &'e mut horizon_vk::CommandEncoder,
+        depth: &horizon_vk::TextureView,
         clear: bool,
         mut timing: Option<&mut PassTiming>,
     ) -> super::pack_timing::CountedPass<'e> {
@@ -247,27 +248,27 @@ impl Visbuffer {
         } else {
             "Visibility IDs after culling"
         };
-        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Horizon visibility buffer"),
             timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes(name)),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: ids,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
+                ops: horizon_vk::Operations {
                     load: if clear {
-                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT)
                     } else {
-                        wgpu::LoadOp::Load
+                        horizon_vk::LoadOp::Load
                     },
-                    store: wgpu::StoreOp::Store,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -281,9 +282,9 @@ impl Visbuffer {
     /// `calls[pass_calls[1]..phase1_calls]` (each leaves out the other's quads).
     pub fn draw_ids<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         flat: &Flat,
-        vertices: impl Fn(u32) -> wgpu::BufferSlice<'a> + Copy,
+        vertices: impl Fn(u32) -> horizon_vk::BufferSlice<'a> + Copy,
     ) {
         let [opaque, cutout, _] = flat.pass_calls;
         pass.set_pipeline(&self.opaque);
@@ -296,9 +297,9 @@ impl Visbuffer {
     /// page: `Flat::page_instances`), through both pipelines.
     pub fn draw_ids_phase2<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         flat: &Flat,
-        vertices: impl Fn(u32) -> wgpu::BufferSlice<'a> + Copy,
+        vertices: impl Fn(u32) -> horizon_vk::BufferSlice<'a> + Copy,
     ) {
         // Phase 2 lists each section's opaque runs first, its cutout runs after.
         let split = flat.pass_calls[2] - flat.phase1_calls;
@@ -324,10 +325,10 @@ impl Visbuffer {
     #[allow(clippy::too_many_arguments)]
     pub fn resolve(
         &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        terrain: &wgpu::BindGroup,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::TextureView,
+        terrain: &horizon_vk::BindGroup,
         flat: &Flat,
         arena: &Arena,
         timing: Option<&mut PassTiming>,
@@ -354,15 +355,15 @@ impl Visbuffer {
         // Slots no drawn page fills take one that is, which no pixel's ID names.
         let mut chunks: Vec<u32> = pages.iter().map(|p| p / PAGE_SLOTS).collect();
         chunks.dedup();
-        let groups: Vec<(u32, wgpu::BindGroup)> = chunks
+        let groups: Vec<(u32, horizon_vk::BindGroup)> = chunks
             .into_iter()
             .map(|chunk| {
                 let mut entries = vec![
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 0,
                         resource: blocks.as_entire_binding(),
                     },
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 1,
                         resource: flat.origins().as_entire_binding(),
                     },
@@ -374,16 +375,16 @@ impl Visbuffer {
                     } else {
                         any
                     };
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 2 + slot,
                         resource: arena.buffer(page).as_entire_binding(),
                     }
                 }));
-                entries.push(wgpu::BindGroupEntry {
+                entries.push(horizon_vk::BindGroupEntry {
                     binding: 2 + PAGE_SLOTS,
-                    resource: wgpu::BindingResource::TextureView(ids),
+                    resource: horizon_vk::BindingResource::TextureView(ids),
                 });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("Visibility buffer pages"),
                     layout: &self.page_layout,
                     entries: &entries,
@@ -391,16 +392,16 @@ impl Visbuffer {
                 (chunk, group)
             })
             .collect();
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Horizon visibility buffer resolve"),
             timestamp_writes: timing.and_then(|t| t.writes("Visibility resolve")),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: target,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             depth_stencil_attachment: None,

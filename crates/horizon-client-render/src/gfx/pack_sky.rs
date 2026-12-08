@@ -6,7 +6,7 @@
 
 use std::{ops::Range, sync::Mutex};
 
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 /// A sky vertex: a position and what it belongs to (`SKY`...).
 #[repr(C)]
@@ -51,11 +51,11 @@ struct Celestial {
 /// Quads of the sun and moon (and room to spare).
 const CELESTIAL_QUADS: usize = 4;
 
-const CELESTIAL_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4];
+const CELESTIAL_ATTRIBUTES: [horizon_vk::VertexAttribute; 3] =
+    horizon_vk::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4];
 
-pub(super) const ATTRIBUTES: [wgpu::VertexAttribute; 2] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32];
+pub(super) const ATTRIBUTES: [horizon_vk::VertexAttribute; 2] =
+    horizon_vk::vertex_attr_array![0 => Float32x3, 1 => Uint32];
 
 /// What `gbuffers_skybasic` reads from these vertices.
 pub fn inputs() -> horizon_shaders::GbuffersInputs {
@@ -226,18 +226,18 @@ fn fan(out: &mut Vec<Vertex>) {
 }
 
 pub(super) struct PackSky {
-    vertices: wgpu::Buffer,
-    celestial: wgpu::Buffer,
-    uniform: wgpu::Buffer,
-    pub layout: wgpu::BindGroupLayout,
-    group: wgpu::BindGroup,
+    vertices: horizon_vk::Buffer,
+    celestial: horizon_vk::Buffer,
+    uniform: horizon_vk::Buffer,
+    pub layout: horizon_vk::BindGroupLayout,
+    group: horizon_vk::BindGroup,
     celestial_scratch: Mutex<Vec<Celestial>>,
     /// Vertex ranges of the sky disc, the sunset fan, the stars, the void and the End's fan.
     ranges: [Range<u32>; 5],
 }
 
 impl PackSky {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &horizon_vk::Device) -> Self {
         let mut v = Vec::new();
         horizon(&mut v);
         disc(16.0, SKY, &mut v);
@@ -267,40 +267,40 @@ impl PackSky {
         let void = stars.end..v.len() as u32;
         fan(&mut v);
         let end_fan = void.end..v.len() as u32;
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let vertices = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Shader pack sky"),
             contents: bytemuck::cast_slice(&v),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
-        let celestial = device.create_buffer(&wgpu::BufferDescriptor {
+        let celestial = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack sun and moon"),
             size: (std::mem::size_of::<Celestial>() * 6 * CELESTIAL_QUADS) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack sky"),
             size: std::mem::size_of::<Uniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Shader pack sky"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[horizon_vk::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                visibility: horizon_vk::ShaderStages::VERTEX,
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
                 count: None,
             }],
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Shader pack sky"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
                 resource: uniform.as_entire_binding(),
             }],
@@ -316,18 +316,18 @@ impl PackSky {
         }
     }
 
-    pub fn buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 1] {
-        [Some(wgpu::VertexBufferLayout {
+    pub fn buffers() -> [Option<horizon_vk::VertexBufferLayout<'static>>; 1] {
+        [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &ATTRIBUTES,
         })]
     }
 
-    pub fn celestial_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 1] {
-        [Some(wgpu::VertexBufferLayout {
+    pub fn celestial_buffers() -> [Option<horizon_vk::VertexBufferLayout<'static>>; 1] {
+        [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<Celestial>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &CELESTIAL_ATTRIBUTES,
         })]
     }
@@ -337,7 +337,7 @@ impl PackSky {
     /// camera low, the void. `tilt` is the pack's `sunPathRotation` (degrees): the sun, moon
     /// and stars turn with it (7.1). In the End under the dragon fight's fog, only the End's fan,
     /// in the fog colour (`fogColor`), as stage SKY.
-    pub fn prepare(&self, queue: &wgpu::Queue, frame: &super::Frame, tilt: f32) -> Vec<Part> {
+    pub fn prepare(&self, queue: &horizon_vk::Queue, frame: &super::Frame, tilt: f32) -> Vec<Part> {
         let turn = super::pack_uniforms::tilt_matrix(tilt);
         let sun_angle = frame.sky.sun_angle.to_radians();
         // The fan turns to the other horizon in the afternoon (terrain.wgsl's sunrise_weight).
@@ -411,7 +411,7 @@ impl PackSky {
     }
 
     /// Binds the vertices of the `textured` (sun and moon) or other parts.
-    pub fn bind(&self, pass: &mut wgpu::RenderPass<'_>, textured: bool) {
+    pub fn bind(&self, pass: &mut horizon_vk::RenderPass<'_>, textured: bool) {
         if textured {
             pass.set_vertex_buffer(0, self.celestial.slice(..));
         } else {

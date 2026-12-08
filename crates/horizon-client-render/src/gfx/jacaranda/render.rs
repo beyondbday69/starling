@@ -81,14 +81,14 @@ pub(crate) struct Target {
     /// GUI draws join a pass with none: a GUI item writes no depth to test
     /// against, so their pipelines carry no depth state either.
     pub depth: Option<Depth>,
-    pub format: wgpu::TextureFormat,
+    pub format: horizon_vk::TextureFormat,
     /// The HUD's coverage attachment, which the same quads are also drawn on.
-    pub alternate: Option<wgpu::TextureFormat>,
+    pub alternate: Option<horizon_vk::TextureFormat>,
 }
 
 impl Target {
     /// A target whose pass has the depth buffer `view` draws against.
-    pub fn tested(view: View, format: wgpu::TextureFormat) -> Self {
+    pub fn tested(view: View, format: horizon_vk::TextureFormat) -> Self {
         Self {
             depth: Some(view.depth),
             view,
@@ -104,8 +104,8 @@ pub(crate) struct Inputs<'a> {
     pub world: Target,
     pub hand: Target,
     pub gui: Target,
-    pub atlas: &'a wgpu::TextureView,
-    pub lightmap: &'a wgpu::TextureView,
+    pub atlas: &'a horizon_vk::TextureView,
+    pub lightmap: &'a horizon_vk::TextureView,
 }
 
 #[derive(Default)]
@@ -117,48 +117,48 @@ struct Prepared {
 }
 
 struct Ready {
-    vertex: Option<wgpu::Buffer>,
+    vertex: Option<horizon_vk::Buffer>,
     range: Range<u32>,
     keys: [Key; 2],
-    images: wgpu::BindGroup,
+    images: horizon_vk::BindGroup,
     offset: u32,
 }
 
 struct Kept {
     owner: Weak<[Vertex]>,
-    buffer: wgpu::Buffer,
+    buffer: horizon_vk::Buffer,
     frame: u64,
 }
 
 struct Texture {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
+    texture: horizon_vk::Texture,
+    view: horizon_vk::TextureView,
     revision: u64,
     frame: u64,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Bindings {
-    image: wgpu::TextureView,
+    image: horizon_vk::TextureView,
     filter: Filter,
-    lightmap: wgpu::TextureView,
-    foil: wgpu::TextureView,
+    lightmap: horizon_vk::TextureView,
+    foil: horizon_vk::TextureView,
 }
 
 pub(crate) struct Gpu {
     pipelines: Pipelines,
-    made: HashMap<Key, wgpu::RenderPipeline>,
-    samplers: [wgpu::Sampler; 3],
-    white: wgpu::TextureView,
-    band: wgpu::TextureView,
+    made: HashMap<Key, horizon_vk::RenderPipeline>,
+    samplers: [horizon_vk::Sampler; 3],
+    white: horizon_vk::TextureView,
+    band: horizon_vk::TextureView,
     images: HashMap<ImageId, Texture>,
-    groups: HashMap<Bindings, wgpu::BindGroup>,
+    groups: HashMap<Bindings, horizon_vk::BindGroup>,
     retained: HashMap<usize, Kept>,
-    uniforms: wgpu::Buffer,
+    uniforms: horizon_vk::Buffer,
     stride: u64,
-    uniform_group: wgpu::BindGroup,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
+    uniform_group: horizon_vk::BindGroup,
+    vertices: horizon_vk::Buffer,
+    indices: horizon_vk::Buffer,
     quad_capacity: u32,
     bytes: Vec<u8>,
     vertex_data: Vec<Vertex>,
@@ -168,10 +168,10 @@ pub(crate) struct Gpu {
 
 impl Gpu {
     pub fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         kept: &reuse::On<'_>,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
     ) -> Self {
         let mut make = |size, rgba: &[u8]| {
             let texture = create_texture(device, size);
@@ -196,21 +196,21 @@ impl Gpu {
             device,
             "Jacaranda draw uniforms",
             stride,
-            wgpu::BufferUsages::UNIFORM,
+            horizon_vk::BufferUsages::UNIFORM,
         );
         let uniform_group = uniform_group(device, &pipelines.uniforms, &uniforms);
         let samplers = [Filter::Nearest, Filter::Linear, Filter::RepeatLinear].map(|filter| {
             let sampling = if filter == Filter::Nearest {
-                wgpu::FilterMode::Nearest
+                horizon_vk::FilterMode::Nearest
             } else {
-                wgpu::FilterMode::Linear
+                horizon_vk::FilterMode::Linear
             };
             let address = if filter == Filter::RepeatLinear {
-                wgpu::AddressMode::Repeat
+                horizon_vk::AddressMode::Repeat
             } else {
-                wgpu::AddressMode::ClampToEdge
+                horizon_vk::AddressMode::ClampToEdge
             };
-            device.create_sampler(&wgpu::SamplerDescriptor {
+            device.create_sampler(&horizon_vk::SamplerDescriptor {
                 label: Some("Jacaranda image sampling"),
                 address_mode_u: address,
                 address_mode_v: address,
@@ -235,7 +235,7 @@ impl Gpu {
                 device,
                 "Jacaranda streaming vertices",
                 4,
-                wgpu::BufferUsages::VERTEX,
+                horizon_vk::BufferUsages::VERTEX,
             ),
             indices: crate::gfx::Renderer::quad_indices(device, 1),
             quad_capacity: 1,
@@ -248,10 +248,10 @@ impl Gpu {
 
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         kept: &reuse::On<'_>,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &Frame<'_>,
         gui: &Gui,
         inputs: Inputs<'_>,
@@ -333,7 +333,7 @@ impl Gpu {
                     .or_insert_with(|| {
                         let sampler = &samplers[bindings.filter as usize];
                         let repeat = &samplers[Filter::RepeatLinear as usize];
-                        use wgpu::BindingResource::{Sampler, TextureView};
+                        use horizon_vk::BindingResource::{Sampler, TextureView};
                         let res = [
                             TextureView(&bindings.image),
                             Sampler(sampler),
@@ -341,11 +341,12 @@ impl Gpu {
                             TextureView(&bindings.foil),
                             Sampler(repeat),
                         ];
-                        let entries = std::array::from_fn::<_, 5, _>(|i| wgpu::BindGroupEntry {
-                            binding: i as u32,
-                            resource: res[i].clone(),
-                        });
-                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        let entries =
+                            std::array::from_fn::<_, 5, _>(|i| horizon_vk::BindGroupEntry {
+                                binding: i as u32,
+                                resource: res[i].clone(),
+                            });
+                        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                             label: Some("Jacaranda draw textures"),
                             layout,
                             entries: &entries,
@@ -389,7 +390,7 @@ impl Gpu {
                 device,
                 "Jacaranda draw uniforms",
                 (self.bytes.len() as u64).next_power_of_two(),
-                wgpu::BufferUsages::UNIFORM,
+                horizon_vk::BufferUsages::UNIFORM,
             );
             self.uniform_group = uniform_group(device, &self.pipelines.uniforms, &self.uniforms);
         }
@@ -399,7 +400,7 @@ impl Gpu {
                 device,
                 "Jacaranda streaming vertices",
                 (vertices.len() as u64).next_power_of_two(),
-                wgpu::BufferUsages::VERTEX,
+                horizon_vk::BufferUsages::VERTEX,
             );
         }
         uploads.buffer(encoder, &self.uniforms, 0, &self.bytes);
@@ -410,7 +411,7 @@ impl Gpu {
         let (white, band) = (&self.white, &self.band);
         let images = &self.images;
         self.groups.retain(|bindings, _| {
-            let live = |view: &wgpu::TextureView| {
+            let live = |view: &horizon_vk::TextureView| {
                 view == inputs.atlas
                     || view == white
                     || view == band
@@ -420,7 +421,11 @@ impl Gpu {
         });
     }
 
-    fn view(&self, image: Image, atlas: &wgpu::TextureView) -> Option<wgpu::TextureView> {
+    fn view(
+        &self,
+        image: Image,
+        atlas: &horizon_vk::TextureView,
+    ) -> Option<horizon_vk::TextureView> {
         Some(
             match image {
                 Image::White => &self.white,
@@ -434,9 +439,9 @@ impl Gpu {
 
     fn upload(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         data: &ImageData<'_>,
     ) {
         let [w, h] = data.size;
@@ -473,11 +478,11 @@ impl Gpu {
 
     fn keep(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         owner: &Arc<[Vertex]>,
-    ) -> wgpu::Buffer {
+    ) -> horizon_vk::Buffer {
         let id = owner.as_ptr() as usize;
         let frame = self.frame;
         let kept = self.retained.entry(id).or_insert_with(|| {
@@ -486,7 +491,7 @@ impl Gpu {
                 device,
                 "Jacaranda retained vertices",
                 bytes.len() as u64,
-                wgpu::BufferUsages::VERTEX,
+                horizon_vk::BufferUsages::VERTEX,
             );
             uploads.buffer(encoder, &buffer, 0, bytes);
             Kept {
@@ -501,7 +506,7 @@ impl Gpu {
 
     fn draw(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         draws: &[Option<Ready>],
         order: impl Iterator<Item = u32>,
         coverage: bool,
@@ -513,7 +518,7 @@ impl Gpu {
             pass.set_pipeline(&self.made[&draw.keys[usize::from(coverage)]]);
             pass.set_bind_group(0, &self.uniform_group, &[draw.offset]);
             pass.set_bind_group(1, &draw.images, &[]);
-            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
             pass.set_vertex_buffer(0, draw.vertex.as_ref().unwrap_or(&self.vertices).slice(..));
             pass.draw_indexed(
                 0..(draw.range.len() as u32 / 4 * 6),
@@ -527,7 +532,7 @@ impl Gpu {
     /// [`Stage`] order.
     pub fn world(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         batch: Option<&Batch>,
         from: Stage,
         to: Option<Stage>,
@@ -546,7 +551,7 @@ impl Gpu {
         );
     }
 
-    pub fn hand(&self, pass: &mut wgpu::RenderPass<'_>, coverage: bool) {
+    pub fn hand(&self, pass: &mut horizon_vk::RenderPass<'_>, coverage: bool) {
         self.draw(
             pass,
             &self.prepared.hand,
@@ -556,7 +561,7 @@ impl Gpu {
     }
 
     /// The GUI runs of one item, in the item's own depth pass.
-    pub fn gui(&self, pass: &mut wgpu::RenderPass<'_>, runs: Range<u32>, coverage: bool) {
+    pub fn gui(&self, pass: &mut horizon_vk::RenderPass<'_>, runs: Range<u32>, coverage: bool) {
         self.draw(pass, &self.prepared.gui, runs, coverage);
     }
 
@@ -573,30 +578,30 @@ impl Gpu {
 }
 
 fn buffer(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     label: &str,
     size: u64,
-    usage: wgpu::BufferUsages,
-) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+    usage: horizon_vk::BufferUsages,
+) -> horizon_vk::Buffer {
+    device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some(label),
         size,
-        usage: usage | wgpu::BufferUsages::COPY_DST,
+        usage: usage | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }
 
 fn uniform_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    buffer: &wgpu::Buffer,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+    device: &horizon_vk::Device,
+    layout: &horizon_vk::BindGroupLayout,
+    buffer: &horizon_vk::Buffer,
+) -> horizon_vk::BindGroup {
+    device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: Some("Jacaranda draw uniforms"),
         layout,
-        entries: &[wgpu::BindGroupEntry {
+        entries: &[horizon_vk::BindGroupEntry {
             binding: 0,
-            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            resource: horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                 buffer,
                 offset: 0,
                 size: NonZeroU64::new(size_of::<Uniform>() as u64),
@@ -605,31 +610,31 @@ fn uniform_group(
     })
 }
 
-fn create_texture_descriptor([width, height]: [u32; 2]) -> wgpu::TextureDescriptor<'static> {
-    wgpu::TextureDescriptor {
+fn create_texture_descriptor([width, height]: [u32; 2]) -> horizon_vk::TextureDescriptor<'static> {
+    horizon_vk::TextureDescriptor {
         label: Some("Jacaranda image"),
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width,
             height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::COPY_DST | horizon_vk::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     }
 }
 
-fn create_texture(device: &wgpu::Device, size: [u32; 2]) -> wgpu::Texture {
+fn create_texture(device: &horizon_vk::Device, size: [u32; 2]) -> horizon_vk::Texture {
     device.create_texture(&create_texture_descriptor(size))
 }
 
 fn upload_texture(
     uploads: &mut Uploads,
-    encoder: &mut wgpu::CommandEncoder,
-    texture: &wgpu::Texture,
+    encoder: &mut horizon_vk::CommandEncoder,
+    texture: &horizon_vk::Texture,
     rgba: &[u8],
 ) {
     uploads.texture(

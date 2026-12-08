@@ -372,16 +372,16 @@ fn one_capture_runs_at_a_time_and_nothing_marks_or_stops_without_one() {
     assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
 }
 
-fn adapter() -> wgpu::AdapterInfo {
-    wgpu::AdapterInfo {
+fn adapter() -> horizon_vk::AdapterInfo {
+    horizon_vk::AdapterInfo {
         name: "Test GPU".into(),
         vendor: 0,
         device: 0,
-        device_type: wgpu::DeviceType::DiscreteGpu,
+        device_type: horizon_vk::DeviceType::DiscreteGpu,
         device_pci_bus_id: String::new(),
         driver: "NVIDIA".into(),
         driver_info: "570.1".into(),
-        backend: wgpu::Backend::Vulkan,
+        backend: horizon_vk::Backend::Vulkan,
         subgroup_min_size: 0,
         subgroup_max_size: 0,
         transient_saves_memory: None,

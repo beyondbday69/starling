@@ -59,7 +59,7 @@ pub struct FrameGen {
     hand: Vec<crate::mesher::Vertex>,
     hand_view: Mat4,
     /// Offscreen, the frame the made frame is drawn into.
-    offscreen_generated: Option<wgpu::Texture>,
+    offscreen_generated: Option<horizon_vk::Texture>,
     /// Motion vectors for what moves on its own, made on the first frame.
     motion: Option<motion::ObjectMotion>,
     /// Real frames and made ones handed to the screen since `shown_since`, and the share
@@ -78,9 +78,9 @@ struct Gpu {
     interpolation: interpolation::Interpolation,
     /// This frame's world at the screen's size, and bindings that copy it or the
     /// interpolation's output (`Post::finish_with`).
-    world: wgpu::TextureView,
-    world_group: wgpu::BindGroup,
-    output_group: wgpu::BindGroup,
+    world: horizon_vk::TextureView,
+    world_group: horizon_vk::BindGroup,
+    output_group: horizon_vk::BindGroup,
     /// The next interpolation has no previous frame.
     reset: bool,
 }
@@ -90,7 +90,7 @@ pub struct Camera {
     /// The world's projection this frame (with TAA's jitter) and without the jitter.
     pub jittered: Mat4,
     pub view_proj: Mat4,
-    pub depth: wgpu::TextureView,
+    pub depth: horizon_vk::TextureView,
     pub render_size: [u32; 2],
     pub jitter: [f32; 2],
     /// This frame's unjittered clip space to the previous frame's, `None` without one.
@@ -178,8 +178,8 @@ impl FrameGen {
     /// entities' textures. Before `generate`, every frame.
     pub fn track_entities(
         &mut self,
-        device: &wgpu::Device,
-        atlas: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        atlas: &horizon_vk::TextureView,
         entities: &[crate::mesher::Vertex],
         spans: &[(u32, u64)],
         camera: DVec3,
@@ -203,13 +203,13 @@ impl FrameGen {
     /// frame generation `paused`.
     pub fn frames(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        surface: Option<&Arc<wgpu::Surface<'static>>>,
-        offscreen: Option<&wgpu::Texture>,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        surface: Option<&Arc<horizon_vk::Surface<'static>>>,
+        offscreen: Option<&horizon_vk::Texture>,
         window: &Arc<winit::window::Window>,
-        config: &wgpu::SurfaceConfiguration,
-    ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        config: &horizon_vk::SurfaceConfiguration,
+    ) -> Option<(horizon_vk::Texture, horizon_vk::Texture)> {
         let Some(surface) = surface else {
             let real = offscreen.cloned().unwrap_or_else(|| frame(device, config));
             if self
@@ -244,28 +244,28 @@ impl FrameGen {
     /// The world's target at the screen's size this frame, where `Post::finish` draws.
     pub fn world(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         post: &super::world_post::Post,
-        config: &wgpu::SurfaceConfiguration,
-    ) -> wgpu::TextureView {
+        config: &horizon_vk::SurfaceConfiguration,
+    ) -> horizon_vk::TextureView {
         let size = [config.width, config.height];
         if self.gpu.as_ref().is_none_or(|g| g.size != size) {
             let world = device
-                .create_texture(&wgpu::TextureDescriptor {
+                .create_texture(&horizon_vk::TextureDescriptor {
                     label: Some("Frame generation world"),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: size[0],
                         height: size[1],
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
+                    dimension: horizon_vk::TextureDimension::D2,
                     format: config.format.remove_srgb_suffix(),
                     // COPY_SRC: the interpolation keeps it as the previous frame.
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
+                    usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                        | horizon_vk::TextureUsages::TEXTURE_BINDING
+                        | horizon_vk::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 })
                 .create_view(&Default::default());
@@ -289,12 +289,12 @@ impl FrameGen {
     #[allow(clippy::too_many_arguments)]
     pub fn generate(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         post: &super::world_post::Post,
-        screen: &wgpu::TextureView,
-        generated: &wgpu::TextureView,
+        screen: &horizon_vk::TextureView,
+        generated: &horizon_vk::TextureView,
         camera: &Camera,
     ) -> bool {
         let gpu = self.gpu.as_mut().expect("world() ran this frame");
@@ -350,7 +350,12 @@ impl FrameGen {
 
     /// Hand this frame's pair to the present thread, after the frame's submission: the
     /// made frame (when `made`) goes first.
-    pub fn present(&mut self, real: wgpu::Texture, generated: wgpu::Texture, made: bool) {
+    pub fn present(
+        &mut self,
+        real: horizon_vk::Texture,
+        generated: horizon_vk::Texture,
+        made: bool,
+    ) {
         let now = Instant::now();
         if let Some(last) = self.last {
             // A real frame's time, smoothed: the made frame shows for half of it.
@@ -394,22 +399,25 @@ impl FrameGen {
 }
 
 /// A frame to draw into, like the swapchain's.
-fn frame(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+fn frame(
+    device: &horizon_vk::Device,
+    config: &horizon_vk::SurfaceConfiguration,
+) -> horizon_vk::Texture {
+    device.create_texture(&horizon_vk::TextureDescriptor {
         label: Some("Frame generation frame"),
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: config.width,
             height: config.height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+        dimension: horizon_vk::TextureDimension::D2,
         format: config.format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
+        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+            | horizon_vk::TextureUsages::TEXTURE_BINDING
+            | horizon_vk::TextureUsages::COPY_SRC
+            | horizon_vk::TextureUsages::COPY_DST,
         view_formats: &config.view_formats,
     })
 }
@@ -417,17 +425,17 @@ fn frame(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Te
 /// One real frame's frames for the present thread: `first` (the made frame) now,
 /// `second` (the real one) half an `interval` later; `spare` goes straight back.
 struct Pair {
-    first: Option<wgpu::Texture>,
-    second: wgpu::Texture,
-    spare: Option<wgpu::Texture>,
+    first: Option<horizon_vk::Texture>,
+    second: horizon_vk::Texture,
+    spare: Option<horizon_vk::Texture>,
     interval: Duration,
 }
 
 /// The thread that copies frames to the swapchain and presents them on time.
 struct Presenter {
-    config: wgpu::SurfaceConfiguration,
+    config: horizon_vk::SurfaceConfiguration,
     send: Option<mpsc::SyncSender<Pair>>,
-    free: mpsc::Receiver<wgpu::Texture>,
+    free: mpsc::Receiver<horizon_vk::Texture>,
     /// The surface gave something other than a frame: the renderer takes it back.
     failed: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
@@ -435,11 +443,11 @@ struct Presenter {
 
 impl Presenter {
     fn start(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        surface: Arc<wgpu::Surface<'static>>,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        surface: Arc<horizon_vk::Surface<'static>>,
         window: Arc<winit::window::Window>,
-        config: &wgpu::SurfaceConfiguration,
+        config: &horizon_vk::SurfaceConfiguration,
     ) -> Self {
         // One pair waiting at most: the renderer then waits as for a swapchain image.
         let (send, receive) = mpsc::sync_channel::<Pair>(1);
@@ -448,13 +456,13 @@ impl Presenter {
             let _ = give.send(frame(device, config));
         }
         let (device, queue) = (device.clone(), queue.clone());
-        let vsync = config.present_mode == wgpu::PresentMode::Fifo;
+        let vsync = config.present_mode == horizon_vk::PresentMode::Fifo;
         let failed = Arc::new(AtomicBool::new(false));
         let failed_here = failed.clone();
         let thread = thread::Builder::new()
             .name("Frame generation present".into())
             .spawn(move || {
-                let show = |texture: &wgpu::Texture| {
+                let show = |texture: &horizon_vk::Texture| {
                     if failed_here.load(Ordering::Relaxed) {
                         return;
                     }
@@ -462,8 +470,8 @@ impl Presenter {
                     // stops this thread and acquires itself, handling it as it does
                     // without frame generation. A suboptimal frame still shows.
                     let target = match surface.get_current_texture() {
-                        wgpu::CurrentSurfaceTexture::Success(t) => t,
-                        wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+                        horizon_vk::CurrentSurfaceTexture::Success(t) => t,
+                        horizon_vk::CurrentSurfaceTexture::Suboptimal(t) => {
                             failed_here.store(true, Ordering::Relaxed);
                             t
                         }

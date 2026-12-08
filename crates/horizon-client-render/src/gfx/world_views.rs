@@ -98,16 +98,16 @@ fn near_plane_on(view_proj: Mat4, plane: Vec4, k: f32) -> Mat4 {
 /// flat ones).
 pub(super) struct Flipped {
     pub solid: SolidPipeline,
-    pub translucent: wgpu::RenderPipeline,
+    pub translucent: horizon_vk::RenderPipeline,
 }
 
 /// A view's targets, kept while it is asked for each frame.
 pub(super) struct Target {
     size: [u32; 2],
-    format: wgpu::TextureFormat,
-    color: wgpu::Texture,
-    color_view: wgpu::TextureView,
-    depth: wgpu::TextureView,
+    format: horizon_vk::TextureFormat,
+    color: horizon_vk::Texture,
+    color_view: horizon_vk::TextureView,
+    depth: horizon_vk::TextureView,
 }
 
 /// The views' targets by id, the pipelines mirrored views draw with, the entities' one clipped
@@ -115,7 +115,7 @@ pub(super) struct Target {
 pub(super) struct Kept {
     targets: HashMap<u64, Target>,
     flipped: Flipped,
-    clipped_entities: wgpu::RenderPipeline,
+    clipped_entities: horizon_vk::RenderPipeline,
     pub sections: super::view_sections::Sections,
 }
 
@@ -123,21 +123,21 @@ impl Kept {
     /// `entity` is gfx.rs's `entity_pipeline_with`.
     pub fn new(
         solid: SolidPipeline,
-        translucent: wgpu::RenderPipeline,
-        entity: impl Fn(EntityPipelineOptions<'_>) -> wgpu::RenderPipeline,
+        translucent: horizon_vk::RenderPipeline,
+        entity: impl Fn(EntityPipelineOptions<'_>) -> horizon_vk::RenderPipeline,
     ) -> Self {
         // gfx.rs's `entity_pipeline` without its constant bias, through `fs_entity_clipped`
         let clipped_entities = entity(EntityPipelineOptions {
             label: "Entities (clipped world view)",
             cull_mode: None,
             depth_write: true,
-            compare: wgpu::CompareFunction::GreaterEqual,
+            compare: horizon_vk::CompareFunction::GreaterEqual,
             bias: Default::default(),
-            blend: wgpu::BlendState::ALPHA_BLENDING,
+            blend: horizon_vk::BlendState::ALPHA_BLENDING,
             clouds: false,
             vertex: "vs_entity",
             fragment: "fs_entity_clipped",
-            write_mask: wgpu::ColorWrites::ALL,
+            write_mask: horizon_vk::ColorWrites::ALL,
         });
         Self {
             targets: HashMap::new(),
@@ -151,7 +151,7 @@ impl Kept {
 /// What of the frame the views draw.
 struct Lists {
     pub globals: Globals,
-    pub clear: wgpu::Color,
+    pub clear: horizon_vk::Color,
     pub sky: bool,
     pub flat: bool,
     pub hdr: bool,
@@ -165,7 +165,7 @@ impl Renderer {
     /// `globals` are the frame's, `flat` whether it drew flat, `entity_quads` its entity quads.
     pub(super) fn draw_world_views(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &Frame,
         globals: Globals,
         flat: bool,
@@ -177,9 +177,9 @@ impl Renderer {
             globals,
             // as the world pass clears, but for a shader pack's own sky
             clear: if frame.end_sky && !frame.underwater && super::sky_open(frame) {
-                wgpu::Color::BLACK
+                horizon_vk::Color::BLACK
             } else {
-                wgpu::Color { r, g, b, a: 1.0 }
+                horizon_vk::Color { r, g, b, a: 1.0 }
             },
             sky: super::sky_visible(frame),
             flat,
@@ -254,29 +254,29 @@ impl Renderer {
     /// cull no faces); a clipped view's entities without the constant bias (`ENTITY_MARGIN`).
     fn draw_world_view(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         target: &Target,
         frame: &Frame,
         lists: &Lists,
         k: usize,
         view: &native_render::WorldView,
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Native world view"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &target.color_view,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(lists.clear),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(lists.clear),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &target.depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.0),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(0.0),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -305,7 +305,7 @@ impl Renderer {
                 pass.set_pipeline(
                     flipped.map_or(self.solid.get(lists.hdr), |f| f.solid.get(lists.hdr)),
                 );
-                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 self.draw_solid_sections(&mut pass, &self.indirect, 0, solid, translucent - solid);
             }
@@ -321,7 +321,7 @@ impl Renderer {
             pass.set_bind_group(1, &self.static_entity_group, &[]);
             pass.set_index_buffer(
                 self.static_entity_indices.slice(..),
-                wgpu::IndexFormat::Uint32,
+                horizon_vk::IndexFormat::Uint32,
             );
             for gpu in static_entities {
                 let quads = gpu.vertices / 4;
@@ -332,7 +332,7 @@ impl Renderer {
                 }
             }
         }
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
         if lists.entity_quads > 0 {
             pass.set_pipeline(match view.clip_plane {
                 Some(_) => &self.world_views.clipped_entities,
@@ -358,30 +358,34 @@ impl Renderer {
 }
 
 impl Target {
-    fn new(device: &wgpu::Device, [width, height]: [u32; 2], format: wgpu::TextureFormat) -> Self {
+    fn new(
+        device: &horizon_vk::Device,
+        [width, height]: [u32; 2],
+        format: horizon_vk::TextureFormat,
+    ) -> Self {
         let texture = |label, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width,
                     height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
                 usage,
                 view_formats: &[],
             })
         };
-        let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC;
+        let sampled = horizon_vk::TextureUsages::RENDER_ATTACHMENT
+            | horizon_vk::TextureUsages::TEXTURE_BINDING
+            | horizon_vk::TextureUsages::COPY_SRC;
         let color = texture("Native world view", format, sampled);
         let depth = texture(
             "Native world view depth",
-            wgpu::TextureFormat::Depth32Float,
+            horizon_vk::TextureFormat::Depth32Float,
             sampled,
         );
         Self {

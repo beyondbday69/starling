@@ -4,7 +4,7 @@
 use super::depth_test::{Gpu, SIZE, VERTEX, fixture_frame};
 use super::*;
 use crate::hud::HudBatch;
-use wgpu::TextureFormat as T;
+use horizon_vk::TextureFormat as T;
 
 /// The width of `noisetex` that `final` sees, with these lines added to `final.vsh` and `final.fsh`.
 fn noise_width(vertex_extra: &str, fragment_extra: &str) -> u8 {

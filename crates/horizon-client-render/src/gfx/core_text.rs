@@ -91,7 +91,7 @@ impl super::Renderer {
 
     pub(super) fn bind_world_text(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         allowed: bool,
         see_through: bool,
     ) {
@@ -121,53 +121,53 @@ const BLOCK_OFFSETS: [u64; 4] = [0, 256, 512, 768];
 const BLOCK_SIZES: [u64; 4] = [48, 64, 160, 48];
 
 pub(super) struct CoreText {
-    pub(super) polygon_offset: Option<wgpu::RenderPipeline>,
-    pub(super) see_through: Option<wgpu::RenderPipeline>,
-    pub(super) group: wgpu::BindGroup,
-    uniform: wgpu::Buffer,
+    pub(super) polygon_offset: Option<horizon_vk::RenderPipeline>,
+    pub(super) see_through: Option<horizon_vk::RenderPipeline>,
+    pub(super) group: horizon_vk::BindGroup,
+    uniform: horizon_vk::Buffer,
 }
 
 impl CoreText {
     pub(super) fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        format: horizon_vk::TextureFormat,
         world: Option<&CoreProgram>,
         see_through: Option<&CoreProgram>,
-        atlas: &wgpu::TextureView,
-        lightmap: (&wgpu::TextureView, &wgpu::Sampler),
+        atlas: &horizon_vk::TextureView,
+        lightmap: (&horizon_vk::TextureView, &horizon_vk::Sampler),
     ) -> Option<Self> {
         if world.is_none() && see_through.is_none() {
             return None;
         }
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let buffer = |binding| wgpu::BindGroupLayoutEntry {
+        let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
+        let buffer = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
-                min_binding_size: wgpu::BufferSize::new(BLOCK_SIZES[binding as usize]),
+                min_binding_size: horizon_vk::BufferSize::new(BLOCK_SIZES[binding as usize]),
             },
             count: None,
         };
-        let texture = |binding| wgpu::BindGroupLayoutEntry {
+        let texture = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+            ty: horizon_vk::BindingType::Texture {
+                sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                view_dimension: horizon_vk::TextureViewDimension::D2,
                 multisampled: false,
             },
             count: None,
         };
-        let sampler = |binding| wgpu::BindGroupLayoutEntry {
+        let sampler = |binding| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+            ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Resource pack world text"),
             entries: &[
                 buffer(0),
@@ -180,105 +180,106 @@ impl CoreText {
                 sampler(9),
             ],
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Resource pack world text uniforms"),
             size: 1024,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let glyphs = device.create_sampler(&wgpu::SamplerDescriptor {
+        let glyphs = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Resource pack world text glyphs"),
             ..Default::default()
         });
-        let mut resources: Vec<wgpu::BindGroupEntry> = (0..4)
-            .map(|i| wgpu::BindGroupEntry {
+        let mut resources: Vec<horizon_vk::BindGroupEntry> = (0..4)
+            .map(|i| horizon_vk::BindGroupEntry {
                 binding: i as u32,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                     buffer: &uniform,
                     offset: BLOCK_OFFSETS[i],
-                    size: wgpu::BufferSize::new(BLOCK_SIZES[i]),
+                    size: horizon_vk::BufferSize::new(BLOCK_SIZES[i]),
                 }),
             })
             .collect();
         resources.extend([
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 4,
-                resource: wgpu::BindingResource::TextureView(atlas),
+                resource: horizon_vk::BindingResource::TextureView(atlas),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 5,
-                resource: wgpu::BindingResource::Sampler(&glyphs),
+                resource: horizon_vk::BindingResource::Sampler(&glyphs),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 8,
-                resource: wgpu::BindingResource::TextureView(lightmap.0),
+                resource: horizon_vk::BindingResource::TextureView(lightmap.0),
             },
-            wgpu::BindGroupEntry {
+            horizon_vk::BindGroupEntry {
                 binding: 9,
-                resource: wgpu::BindingResource::Sampler(lightmap.1),
+                resource: horizon_vk::BindingResource::Sampler(lightmap.1),
             },
         ]);
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Resource pack world text"),
             layout: &layout,
             entries: &resources,
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Resource pack world text"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
-        let buffers = [Some(wgpu::VertexBufferLayout {
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Resource pack world text"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
+        let buffers = [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<crate::mesher::Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &attributes,
         })];
-        let pipeline = |label, program: &CoreProgram, depth: wgpu::DepthStencilState| {
+        let pipeline = |label, program: &CoreProgram, depth: horizon_vk::DepthStencilState| {
             let module = |module: &naga::Module| {
-                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                     label: Some(label),
-                    source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module.clone())),
+                    source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module.clone())),
                 })
             };
             let (vertex, fragment) = (module(&program.vertex), module(&program.fragment));
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &vertex,
                     entry_point: Some("main"),
                     compilation_options: Default::default(),
                     buffers: &buffers,
                 },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
+                primitive: horizon_vk::PrimitiveState {
+                    cull_mode: Some(horizon_vk::Face::Back),
                     ..Default::default()
                 },
                 depth_stencil: Some(depth),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &fragment,
                     entry_point: Some("main"),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
+                        blend: Some(horizon_vk::BlendState::ALPHA_BLENDING),
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let depth = |write, compare, bias| wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
+        let depth = |write, compare, bias| horizon_vk::DepthStencilState {
+            format: horizon_vk::TextureFormat::Depth32Float,
             depth_write_enabled: Some(write),
             depth_compare: Some(compare),
             stencil: Default::default(),
             bias,
         };
-        let offset = wgpu::DepthBiasState {
+        let offset = horizon_vk::DepthBiasState {
             constant: 10,
             slope_scale: 1.0,
             clamp: 0.0,
@@ -287,14 +288,18 @@ impl CoreText {
             pipeline(
                 "Resource pack polygon offset text",
                 program,
-                depth(true, wgpu::CompareFunction::GreaterEqual, offset),
+                depth(true, horizon_vk::CompareFunction::GreaterEqual, offset),
             )
         });
         let see_through = see_through.map(|program| {
             pipeline(
                 "Resource pack see-through text",
                 program,
-                depth(false, wgpu::CompareFunction::Always, Default::default()),
+                depth(
+                    false,
+                    horizon_vk::CompareFunction::Always,
+                    Default::default(),
+                ),
             )
         });
         let internal = pollster::block_on(internal.pop());

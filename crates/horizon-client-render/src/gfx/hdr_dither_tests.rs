@@ -4,7 +4,7 @@ use super::{
     Hdr, Output,
     tests::{fill, gpu},
 };
-use wgpu::TextureFormat as F;
+use horizon_vk::TextureFormat as F;
 
 const SIZE: [u32; 2] = [64, 1024];
 /// The ramp: grey rising by one half-float step every `ROWS` rows from `FIRST / 2048`. That is
@@ -24,10 +24,14 @@ fn ramp_code(y: u32) -> f64 {
     code(200.0 * (f64::from(FIRST + y / ROWS) / 2048.0).powf(2.2))
 }
 
-fn ramp(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::Texture) {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+fn ramp(
+    device: &horizon_vk::Device,
+    encoder: &mut horizon_vk::CommandEncoder,
+    frame: &horizon_vk::Texture,
+) {
+    let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(
+        source: horizon_vk::ShaderSource::Wgsl(
             format!(
                 r#"
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
@@ -41,10 +45,10 @@ fn ramp(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &wgpu:
             .into(),
         ),
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: None,
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
@@ -53,7 +57,7 @@ fn ramp(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &wgpu:
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &shader,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
@@ -63,7 +67,7 @@ fn ramp(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &wgpu:
         cache: None,
     });
     let view = frame.create_view(&Default::default());
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
         color_attachments: &[Some(super::super::hud_coverage::attachment(&view))],
         ..Default::default()
     });
@@ -75,10 +79,10 @@ fn ramp(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, frame: &wgpu:
 /// a swapchain image of its output (`Hdr::present`), or a screenshot's HDR10 copy
 /// (`Hdr::capture`). Every pixel's bytes, row by row.
 fn shown(
-    (device, queue): &(wgpu::Device, wgpu::Queue),
+    (device, queue): &(horizon_vk::Device, horizon_vk::Queue),
     hdr: &mut Hdr,
     screenshot: bool,
-    paint: impl Fn(&mut wgpu::CommandEncoder, &wgpu::Texture),
+    paint: impl Fn(&mut horizon_vk::CommandEncoder, &horizon_vk::Texture),
 ) -> Vec<u8> {
     let frame = hdr.frame(device, SIZE);
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -88,31 +92,32 @@ fn shown(
     let image = if screenshot {
         hdr.capture(device, queue, &mut encoder, true).unwrap()
     } else {
-        let image = device.create_texture(&wgpu::TextureDescriptor {
+        let image = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
             size: frame.size(),
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: hdr.output.format(),
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         hdr.present(queue, &mut encoder, &image, true, None);
         image
     };
     let row = SIZE[0] * image.format().block_copy_size(None).unwrap();
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+    let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: u64::from(row * SIZE[1]),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     encoder.copy_texture_to_buffer(
         image.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
+            layout: horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(row),
                 rows_per_image: None,
@@ -121,12 +126,14 @@ fn shown(
         image.size(),
     );
     queue.submit([encoder.finish()]);
-    buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     buffer.get_mapped_range(..).unwrap().to_vec()
 }
 
-fn float_hdr((device, queue): &(wgpu::Device, wgpu::Queue), output: Output) -> Hdr {
+fn float_hdr((device, queue): &(horizon_vk::Device, horizon_vk::Queue), output: Output) -> Hdr {
     Hdr::with_debug(device, queue, F::Rgba16Float, output, true, None)
 }
 
@@ -170,7 +177,7 @@ fn a_slow_gradient_gets_grain_instead_of_bands_on_hdr10() {
     let Some(gpu) = gpu() else {
         return;
     };
-    let ramp = |encoder: &mut wgpu::CommandEncoder, frame: &wgpu::Texture| {
+    let ramp = |encoder: &mut horizon_vk::CommandEncoder, frame: &horizon_vk::Texture| {
         ramp(&gpu.0, encoder, frame);
     };
     let mut hdr = float_hdr(&gpu, Output::Pq);
@@ -238,13 +245,13 @@ fn hdr10s_dither_keeps_both_ends_exact_and_leans_to_them_in_their_last_code() {
         return;
     };
     // Software adapters need not preserve the sub-code precision this dither check measures.
-    if gpu.0.adapter_info().device_type == wgpu::DeviceType::Cpu {
+    if gpu.0.adapter_info().device_type == horizon_vk::DeviceType::Cpu {
         eprintln!("skipped: software adapter");
         return;
     }
     let mut hdr = float_hdr(&gpu, Output::Pq);
     let grey = |g: f64| {
-        move |encoder: &mut wgpu::CommandEncoder, frame: &wgpu::Texture| {
+        move |encoder: &mut horizon_vk::CommandEncoder, frame: &horizon_vk::Texture| {
             fill(encoder, frame, [g, g, g, 1.0]);
         }
     };
@@ -308,7 +315,7 @@ fn scrgb_and_screenshots_get_no_dither() {
     let Some(gpu) = gpu() else {
         return;
     };
-    let ramp = |encoder: &mut wgpu::CommandEncoder, frame: &wgpu::Texture| {
+    let ramp = |encoder: &mut horizon_vk::CommandEncoder, frame: &horizon_vk::Texture| {
         ramp(&gpu.0, encoder, frame);
     };
     let (mut hdr10, mut scrgb) = (float_hdr(&gpu, Output::Pq), float_hdr(&gpu, Output::ScRgb));

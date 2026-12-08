@@ -5,7 +5,7 @@ use horizon_shaders::{CustomTexture, Group, Kind, Texels, Texture, TextureDim, T
 
 /// What a custom texture is once uploaded: an image of ours, or one the game already has.
 pub(super) enum Image {
-    View(wgpu::TextureView),
+    View(horizon_vk::TextureView),
     Lightmap,
     Atlas,
 }
@@ -13,8 +13,8 @@ pub(super) enum Image {
 pub(super) struct PackTexture {
     pub(super) stage: String,
     pub(super) name: String,
-    pub(super) dimension: wgpu::TextureViewDimension,
-    pub(super) sample_type: wgpu::TextureSampleType,
+    pub(super) dimension: horizon_vk::TextureViewDimension,
+    pub(super) sample_type: horizon_vk::TextureSampleType,
     pub(super) blur: bool,
     pub(super) clamp: bool,
     /// Decoded from a PNG, the pack's or the game's (not a raw dump, not a generated texture).
@@ -24,8 +24,8 @@ pub(super) struct PackTexture {
 
 /// Uploads `textures`, with a note for each the game can't provide.
 pub(super) fn upload(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
     textures: Vec<CustomTexture>,
     notes: &mut Vec<String>,
 ) -> Vec<PackTexture> {
@@ -42,9 +42,9 @@ pub(super) fn upload(
                     }
                 };
                 let dimension = match texture.dim {
-                    TextureDim::D1 => wgpu::TextureViewDimension::D1,
-                    TextureDim::D2 => wgpu::TextureViewDimension::D2,
-                    TextureDim::D3 => wgpu::TextureViewDimension::D3,
+                    TextureDim::D1 => horizon_vk::TextureViewDimension::D1,
+                    TextureDim::D2 => horizon_vk::TextureViewDimension::D2,
+                    TextureDim::D3 => horizon_vk::TextureViewDimension::D3,
                 };
                 (
                     Image::View(view),
@@ -68,10 +68,10 @@ pub(super) fn upload(
                     ));
                     continue;
                 };
-                let float = wgpu::TextureSampleType::Float { filterable: true };
+                let float = horizon_vk::TextureSampleType::Float { filterable: true };
                 (
                     image,
-                    wgpu::TextureViewDimension::D2,
+                    horizon_vk::TextureViewDimension::D2,
                     float,
                     true,
                     true,
@@ -112,11 +112,11 @@ pub(super) fn stage(group: Group) -> &'static str {
 /// dimension, which every program reads.
 pub(super) fn find(textures: &[PackTexture], group: Group, ty: &str, name: &str) -> Option<usize> {
     let dimension = if ty.contains("1D") {
-        wgpu::TextureViewDimension::D1
+        horizon_vk::TextureViewDimension::D1
     } else if ty.contains("3D") {
-        wgpu::TextureViewDimension::D3
+        horizon_vk::TextureViewDimension::D3
     } else {
-        wgpu::TextureViewDimension::D2
+        horizon_vk::TextureViewDimension::D2
     };
     let buffer = horizon_shaders::buffer_index(name);
     let staged = textures.iter().position(|t| {
@@ -141,10 +141,10 @@ fn key(stage: &str, name: &str) -> String {
 }
 
 /// `texture.noise`, if the pack has one.
-pub(super) fn noise(textures: &[PackTexture]) -> Option<&wgpu::TextureView> {
+pub(super) fn noise(textures: &[PackTexture]) -> Option<&horizon_vk::TextureView> {
     textures
         .iter()
-        .find(|t| t.stage == "noise" && t.dimension == wgpu::TextureViewDimension::D2)
+        .find(|t| t.stage == "noise" && t.dimension == horizon_vk::TextureViewDimension::D2)
         .and_then(|t| match &t.image {
             Image::View(v) => Some(v),
             _ => None,
@@ -153,8 +153,8 @@ pub(super) fn noise(textures: &[PackTexture]) -> Option<&wgpu::TextureView> {
 
 /// The wgpu format a texture of `texture.format` is stored in: sampled, never rendered to, so
 /// any format whose texels hold the values.
-fn format(texture: &Texture) -> wgpu::TextureFormat {
-    use wgpu::TextureFormat as T;
+fn format(texture: &Texture) -> horizon_vk::TextureFormat {
+    use horizon_vk::TextureFormat as T;
     let f = texture.format;
     let pick = |r, rg, rgba| match texture.components() {
         1 => r,
@@ -178,14 +178,14 @@ fn format(texture: &Texture) -> wgpu::TextureFormat {
 }
 
 /// `texture`'s texels as the bytes of `format`, row after row.
-fn bytes(texture: &Texture, format: wgpu::TextureFormat) -> Vec<u8> {
+fn bytes(texture: &Texture, format: horizon_vk::TextureFormat) -> Vec<u8> {
     match (&texture.texels, format) {
         (Texels::Float(v), f) if f.block_copy_size(None) == Some(texture.components() as u32) => {
             if matches!(
                 f,
-                wgpu::TextureFormat::R8Snorm
-                    | wgpu::TextureFormat::Rg8Snorm
-                    | wgpu::TextureFormat::Rgba8Snorm
+                horizon_vk::TextureFormat::R8Snorm
+                    | horizon_vk::TextureFormat::Rg8Snorm
+                    | horizon_vk::TextureFormat::Rgba8Snorm
             ) {
                 v.iter()
                     .map(|x| (x.clamp(-1.0, 1.0) * 127.0).round() as i8 as u8)
@@ -221,11 +221,11 @@ fn bytes(texture: &Texture, format: wgpu::TextureFormat) -> Vec<u8> {
 }
 
 fn create(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
     texture: &Texture,
-    features: wgpu::Features,
-) -> Result<(wgpu::TextureView, wgpu::TextureSampleType), String> {
+    features: horizon_vk::Features,
+) -> Result<(horizon_vk::TextureView, horizon_vk::TextureSampleType), String> {
     let format = format(texture);
     let bytes = bytes(texture, format);
     let [width, height, depth] = texture.size;
@@ -247,30 +247,30 @@ fn create(
             bytes.len()
         ));
     }
-    let size = wgpu::Extent3d {
+    let size = horizon_vk::Extent3d {
         width,
         height,
         depth_or_array_layers: depth,
     };
     let dimension = match texture.dim {
-        TextureDim::D1 => wgpu::TextureDimension::D1,
-        TextureDim::D2 => wgpu::TextureDimension::D2,
-        TextureDim::D3 => wgpu::TextureDimension::D3,
+        TextureDim::D1 => horizon_vk::TextureDimension::D1,
+        TextureDim::D2 => horizon_vk::TextureDimension::D2,
+        TextureDim::D3 => horizon_vk::TextureDimension::D3,
     };
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
+    let tex = device.create_texture(&horizon_vk::TextureDescriptor {
         label: Some("Shader pack custom texture"),
         size,
         mip_level_count: 1,
         sample_count: 1,
         dimension,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
         view_formats: &[],
     });
     queue.write_texture(
         tex.as_image_copy(),
         &bytes,
-        wgpu::TexelCopyBufferLayout {
+        horizon_vk::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(row),
             rows_per_image: Some(height),
@@ -279,7 +279,7 @@ fn create(
     );
     let sample_type = format
         .sample_type(None, Some(features))
-        .unwrap_or(wgpu::TextureSampleType::Float { filterable: false });
+        .unwrap_or(horizon_vk::TextureSampleType::Float { filterable: false });
     Ok((tex.create_view(&Default::default()), sample_type))
 }
 
@@ -288,12 +288,16 @@ mod tests {
     use super::*;
     use horizon_shaders::Format;
 
-    fn lightmap(stage: &str, name: &str, dimension: wgpu::TextureViewDimension) -> PackTexture {
+    fn lightmap(
+        stage: &str,
+        name: &str,
+        dimension: horizon_vk::TextureViewDimension,
+    ) -> PackTexture {
         PackTexture {
             stage: stage.into(),
             name: name.into(),
             dimension,
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
             blur: false,
             clamp: false,
             png: false,
@@ -315,7 +319,7 @@ mod tests {
 
     #[test]
     fn samplers_find_their_stage_name_and_dimension() {
-        use wgpu::TextureViewDimension as D;
+        use horizon_vk::TextureViewDimension as D;
         let textures = [
             lightmap("composite", "colortex4", D::D2),
             lightmap("composite", "noisetex", D::D3),
@@ -349,7 +353,7 @@ mod tests {
     /// a `texture.<stage>.<name>` of the same name comes first in its stage.
     #[test]
     fn custom_textures_reach_every_program() {
-        use wgpu::TextureViewDimension as D;
+        use horizon_vk::TextureViewDimension as D;
         let every = horizon_shaders::EVERY_STAGE;
         let textures = [
             lightmap(every, "texClouds", D::D3),
@@ -389,21 +393,21 @@ mod tests {
     #[test]
     fn texels_pack_into_their_format() {
         let t = texture("RGBA8", Texels::Float(vec![0.0, 0.5, 1.0, 2.0]));
-        assert_eq!(format(&t), wgpu::TextureFormat::Rgba8Unorm);
+        assert_eq!(format(&t), horizon_vk::TextureFormat::Rgba8Unorm);
         assert_eq!(bytes(&t, format(&t)), [0, 128, 255, 255]);
         let t = texture("RG8_SNORM", Texels::Float(vec![-1.0, 0.5]));
-        assert_eq!(format(&t), wgpu::TextureFormat::Rg8Snorm);
+        assert_eq!(format(&t), horizon_vk::TextureFormat::Rg8Snorm);
         assert_eq!(bytes(&t, format(&t)), [0x81, 64]);
         let t = texture("R32F", Texels::Float(vec![1.0]));
         assert_eq!(bytes(&t, format(&t)), 1.0f32.to_le_bytes());
         let t = texture("R16F", Texels::Float(vec![1.0]));
-        assert_eq!(format(&t), wgpu::TextureFormat::R16Float);
+        assert_eq!(format(&t), horizon_vk::TextureFormat::R16Float);
         assert_eq!(bytes(&t, format(&t)), [0x00, 0x3c]);
         let t = texture("RG16I", Texels::Int(vec![-2, 3]));
-        assert_eq!(format(&t), wgpu::TextureFormat::Rg16Sint);
+        assert_eq!(format(&t), horizon_vk::TextureFormat::Rg16Sint);
         assert_eq!(bytes(&t, format(&t)), [0xfe, 0xff, 3, 0]);
         let t = texture("R8UI", Texels::Uint(vec![7]));
-        assert_eq!(format(&t), wgpu::TextureFormat::R8Uint);
+        assert_eq!(format(&t), horizon_vk::TextureFormat::R8Uint);
         assert_eq!(bytes(&t, format(&t)), [7]);
     }
 }

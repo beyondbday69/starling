@@ -1,7 +1,7 @@
 //! Paged maps (`paged_maps.rs`) through the translator's `hz_pagedTexture` and the pass's
 //! binding: a pack reads the map's texels at the colour's coordinates.
 use super::*;
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 /// The atlas the fixture's coordinates are in, and the one mapped texture's place.
 const ATLAS: (u32, u32) = (64, 32);
@@ -18,11 +18,12 @@ fn a_pack_reads_paged_maps_at_the_colours_coordinates() {
     let _gpu = crate::gfx::test_gpu::lock();
     let instance = crate::gfx::test_gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: adapter.limits(),
-        ..Default::default()
-    }))
-    .unwrap();
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .unwrap();
     let root = std::env::temp_dir().join(format!("horizon-paged-pack-{}", std::process::id()));
     std::fs::create_dir_all(root.join("shaders")).unwrap();
     std::fs::write(
@@ -67,21 +68,21 @@ void main() {
     let map = device
         .create_texture_with_data(
             &queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: Some("Fixture paged normal map"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: normals.width,
                     height: normals.height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &normals.pixels,
         )
         .create_view(&Default::default());
@@ -127,7 +128,7 @@ void main() {
         &queue,
         &adapter,
         post,
-        wgpu::TextureFormat::Rgba8Unorm,
+        horizon_vk::TextureFormat::Rgba8Unorm,
         world,
         &Default::default(),
     )
@@ -141,22 +142,22 @@ void main() {
     post.set_paged_maps([Some(map), None]);
     post.copied |= 1;
     post.resize(&device, [8, 1]);
-    let read = device.create_buffer(&wgpu::BufferDescriptor {
+    let read = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: 256,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     {
-        let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let _clear = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Initialize fixture depth"),
             color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &post.targets.as_ref().unwrap().depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(1.0),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -176,22 +177,24 @@ void main() {
     let output = post.targets.as_ref().unwrap().color[0].as_ref().unwrap()[0].texture();
     encoder.copy_texture_to_buffer(
         output.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &read,
-            layout: wgpu::TexelCopyBufferLayout {
+            layout: horizon_vk::TexelCopyBufferLayout {
                 bytes_per_row: Some(256),
                 ..Default::default()
             },
         },
-        wgpu::Extent3d {
+        horizon_vk::Extent3d {
             width: 8,
             height: 1,
             depth_or_array_layers: 1,
         },
     );
     queue.submit([encoder.finish()]);
-    read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     let data = read.slice(..).get_mapped_range().unwrap();
     let local = |x: u32, y: u32| texel(x - x0, y - y0);
     let expected = [

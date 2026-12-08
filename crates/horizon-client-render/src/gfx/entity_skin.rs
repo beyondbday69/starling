@@ -176,34 +176,34 @@ impl SkinFrame {
 const ROW: u32 = 32_768;
 
 pub(super) struct EntitySkin {
-    pipeline: wgpu::ComputePipeline,
-    layout: wgpu::BindGroupLayout,
+    pipeline: horizon_vk::ComputePipeline,
+    layout: horizon_vk::BindGroupLayout,
     model: Vec<SkinVertex>,
-    model_buffer: Option<wgpu::Buffer>,
+    model_buffer: Option<horizon_vk::Buffer>,
     parts: Grow,
     jobs: Grow,
     /// The jobs with `dst` moved to the frame's gap, as uploaded.
     staged: Vec<SkinJob>,
     /// The bind group and the buffers it binds (buffers compare by identity).
-    group: Option<(wgpu::BindGroup, [wgpu::Buffer; 4])>,
+    group: Option<(horizon_vk::BindGroup, [horizon_vk::Buffer; 4])>,
 }
 
 /// A storage buffer that grows to the next power of two.
 struct Grow {
     label: &'static str,
-    buffer: Option<wgpu::Buffer>,
+    buffer: Option<horizon_vk::Buffer>,
 }
 
 impl Grow {
-    fn ensure(&mut self, device: &wgpu::Device, bytes: u64) -> bool {
+    fn ensure(&mut self, device: &horizon_vk::Device, bytes: u64) -> bool {
         let bytes = bytes.max(256).next_power_of_two();
         if self.buffer.as_ref().is_some_and(|b| b.size() >= bytes) {
             return false;
         }
-        self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+        self.buffer = Some(device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some(self.label),
             size: bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
         true
@@ -212,10 +212,10 @@ impl Grow {
 
 impl EntitySkin {
     /// The entity vertex buffer's usage: the jobs write into it.
-    pub(super) fn usage(skinning: bool) -> wgpu::BufferUsages {
-        let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
+    pub(super) fn usage(skinning: bool) -> horizon_vk::BufferUsages {
+        let usage = horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST;
         if skinning {
-            usage | wgpu::BufferUsages::STORAGE
+            usage | horizon_vk::BufferUsages::STORAGE
         } else {
             usage
         }
@@ -223,7 +223,7 @@ impl EntitySkin {
 
     /// The compute pipeline, or `None` without compute shaders (the CPU path
     /// then draws every model).
-    pub(super) fn new(device: &wgpu::Device, compute: bool) -> Option<Self> {
+    pub(super) fn new(device: &horizon_vk::Device, compute: bool) -> Option<Self> {
         // HORIZON_NO_ENTITY_SKIN: every model on the CPU path (A/B runs, a driver's bug).
         if !compute
             || device.limits().max_storage_buffers_per_shader_stage < 4
@@ -231,13 +231,13 @@ impl EntitySkin {
         {
             return None;
         }
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Entity skinning"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("entity_skin.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("entity_skin.wgsl").into()),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
             label: Some("Entity skinning"),
             layout: None,
             module: &module,
@@ -278,9 +278,9 @@ impl EntitySkin {
     /// holds every model they read).
     pub(super) fn register(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &SkinFrame,
     ) -> bool {
         if frame.reset {
@@ -310,10 +310,10 @@ impl EntitySkin {
                 bytemuck::cast_slice(&frame.new_model),
             );
         } else {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Entity skinning models"),
                 size: bytes.max(256).next_power_of_two(),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             uploads.buffer(encoder, &buffer, 0, bytemuck::cast_slice(&self.model));
@@ -328,11 +328,11 @@ impl EntitySkin {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dispatch(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &SkinFrame,
-        out: &wgpu::Buffer,
+        out: &horizon_vk::Buffer,
         base: u32,
         outline_base: u32,
     ) {
@@ -361,12 +361,12 @@ impl EntitySkin {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dispatch_pack(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         frame: &SkinFrame,
-        out: &wgpu::Buffer,
-        outline_out: &wgpu::Buffer,
+        out: &horizon_vk::Buffer,
+        outline_out: &horizon_vk::Buffer,
         outline_base: u32,
     ) {
         self.dispatch_jobs(
@@ -393,12 +393,12 @@ impl EntitySkin {
     #[allow(clippy::too_many_arguments)]
     fn dispatch_jobs(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         parts: &[SkinPart],
         jobs: impl Iterator<Item = SkinJob>,
-        out: &wgpu::Buffer,
+        out: &horizon_vk::Buffer,
     ) {
         self.staged.clear();
         self.staged.extend(jobs);
@@ -436,12 +436,12 @@ impl EntitySkin {
             let entries: Vec<_> = key
                 .iter()
                 .enumerate()
-                .map(|(binding, buffer)| wgpu::BindGroupEntry {
+                .map(|(binding, buffer)| horizon_vk::BindGroupEntry {
                     binding: binding as u32,
                     resource: buffer.as_entire_binding(),
                 })
                 .collect();
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some("Entity skinning"),
                 layout: &self.layout,
                 entries: &entries,
@@ -451,7 +451,7 @@ impl EntitySkin {
         let Some((group, _)) = &self.group else {
             return;
         };
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Entity skinning"),
             timestamp_writes: None,
         });
@@ -527,7 +527,7 @@ fn expand_jobs(
 mod tests {
     use super::*;
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
@@ -690,10 +690,10 @@ mod tests {
         // silhouettes 3 past them.
         let before = 5u32;
         let outline_base = before + frame.vertices + 3;
-        let out = device.create_buffer(&wgpu::BufferDescriptor {
+        let out = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(outline_base + frame.outline_vertices) * 44,
-            usage: EntitySkin::usage(true) | wgpu::BufferUsages::COPY_SRC,
+            usage: EntitySkin::usage(true) | horizon_vk::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         let sentinel = vec![0xabu8; before as usize * 44];
@@ -710,18 +710,20 @@ mod tests {
             before,
             outline_base,
         );
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
+        let read = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: out.size(),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         encoder.copy_buffer_to_buffer(&out, 0, &read, 0, out.size());
         uploads.finish(&encoder);
         queue.submit([encoder.finish()]);
         read.slice(..)
-            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let data = read.slice(..).get_mapped_range().unwrap();
         assert_eq!(&data[..sentinel.len()], &sentinel[..]);
         let got: &[Vertex] = bytemuck::cast_slice(&data[sentinel.len()..]);
@@ -755,20 +757,20 @@ mod tests {
         // Standard packs own the model buffer, while outlines follow unrelated CPU
         // geometry in the ordinary buffer. Neither output may overwrite the other's gap.
         let buffers = [frame.vertices + 3, before + frame.outline_vertices + 2].map(|vertices| {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: u64::from(vertices) * 44,
-                usage: EntitySkin::usage(true) | wgpu::BufferUsages::COPY_SRC,
+                usage: EntitySkin::usage(true) | horizon_vk::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             });
             queue.write_buffer(&buffer, 0, &vec![0xab; buffer.size() as usize]);
             buffer
         });
         let reads = buffers.each_ref().map(|buffer| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: buffer.size(),
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         });
@@ -790,9 +792,11 @@ mod tests {
         queue.submit([encoder.finish()]);
         for read in &reads {
             read.slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
         }
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         for (i, (expected, start)) in [(&expected, 0usize), (&outline, before as usize)]
             .into_iter()
             .enumerate()

@@ -78,6 +78,13 @@ impl Game<'_> {
     pub(in crate::game) fn native_tick(&mut self) {
         self.holdmyitems_tick();
         self.spatial_gui.renderer.touch_input = self.has_touch() || !self.keyboard_mouse;
+        // The keys come from Options > Mods, as the zoom key's do: read them before the tick
+        // so this frame's input sees a rebind.
+        {
+            let mod_id = crate::game::spatial_gui::MOD_ID;
+            let bound = |name: &str, default: &str| self.native_mod_key(mod_id, name, default);
+            self.spatial_gui.refresh_keybinds(bound);
+        }
         self.spatial_gui
             .tick(self.screen, self.player.is_some(), self.yaw, self.pitch);
         self.elytratrails_tick();
@@ -389,23 +396,18 @@ impl Game<'_> {
                 description: crate::game::spatial_gui::lang::tr(
                     "yacl3.config.spatial-gui:config.title",
                 ),
-                keys: vec![
-                    [
-                        "key.spatial-gui.open_config".to_owned(),
-                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_config"),
-                        "key.keyboard.unknown".to_owned(),
-                    ],
-                    [
-                        "key.spatial-gui.open_editor".to_owned(),
-                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_editor"),
-                        "key.keyboard.unknown".to_owned(),
-                    ],
-                    [
-                        "key.spatial-gui.open_profile_picker".to_owned(),
-                        crate::game::spatial_gui::lang::tr("key.spatial-gui.open_profile_picker"),
-                        "key.keyboard.grave.accent".to_owned(),
-                    ],
-                ],
+                // Every action that has no `Model` entry: the same five Java registers, each
+                // read back through `native_mod_key` in `native_tick`.
+                keys: crate::game::spatial_gui::keybinds::BindAction::ALL
+                    .iter()
+                    .map(|action| {
+                        [
+                            action.name().to_owned(),
+                            crate::game::spatial_gui::lang::tr(action.name()),
+                            action.default_key().to_owned(),
+                        ]
+                    })
+                    .collect(),
             });
         }
         if !mods.iter().any(|m| m.id == "fallingtrees") {

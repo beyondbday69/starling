@@ -16,7 +16,8 @@ pub(crate) fn lock() -> MutexGuard<'static, ()> {
 #[cfg(test)]
 /// Default setup for tests that skip when either the adapter or device is unavailable.
 /// The caller must hold [`lock`] until every returned object and GPU resource drops.
-pub(crate) fn optional_device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+pub(crate) fn optional_device()
+-> Option<(horizon_vk::Adapter, horizon_vk::Device, horizon_vk::Queue)> {
     let instance = instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -25,11 +26,11 @@ pub(crate) fn optional_device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Qu
 
 #[cfg(test)]
 /// Find an adapter, reporting an unavailable adapter without hiding other failures.
-pub(crate) fn adapter() -> Option<wgpu::Adapter> {
+pub(crate) fn adapter() -> Option<horizon_vk::Adapter> {
     let instance = instance();
     let adapter = match pollster::block_on(instance.request_adapter(&Default::default())) {
         Ok(adapter) => adapter,
-        Err(error @ wgpu::RequestAdapterError::NotFound { .. }) => {
+        Err(error @ horizon_vk::RequestAdapterError::NotFound { .. }) => {
             eprintln!("skipped: no adapter: {error}");
             return None;
         }
@@ -41,9 +42,9 @@ pub(crate) fn adapter() -> Option<wgpu::Adapter> {
 #[cfg(test)]
 /// Check format usages before constructing a pipeline that needs them.
 pub(crate) fn supports_texture_usage(
-    adapter: &wgpu::Adapter,
-    format: wgpu::TextureFormat,
-    usage: wgpu::TextureUsages,
+    adapter: &horizon_vk::Adapter,
+    format: horizon_vk::TextureFormat,
+    usage: horizon_vk::TextureUsages,
 ) -> bool {
     if adapter
         .get_texture_format_features(format)
@@ -62,9 +63,9 @@ pub(crate) fn supports_texture_usage(
 
 #[cfg(test)]
 /// Naga's GLSL writer cannot lower depth textureLoad (no downlevel flag describes it).
-pub(crate) fn supports_depth_load(adapter: &wgpu::Adapter) -> bool {
+pub(crate) fn supports_depth_load(adapter: &horizon_vk::Adapter) -> bool {
     let info = adapter.get_info();
-    if info.backend != wgpu::Backend::Gl {
+    if info.backend != horizon_vk::Backend::Gl {
         return true;
     }
     eprintln!(
@@ -76,7 +77,7 @@ pub(crate) fn supports_depth_load(adapter: &wgpu::Adapter) -> bool {
 
 #[cfg(test)]
 /// Once capabilities are checked, device errors must fail rather than skip.
-pub(crate) fn device(adapter: &wgpu::Adapter) -> (wgpu::Device, wgpu::Queue) {
+pub(crate) fn device(adapter: &horizon_vk::Adapter) -> (horizon_vk::Device, horizon_vk::Queue) {
     pollster::block_on(adapter.request_device(&Default::default()))
         .expect("GPU test device creation failed")
 }
@@ -87,12 +88,12 @@ pub(crate) fn device(adapter: &wgpu::Adapter) -> (wgpu::Device, wgpu::Queue) {
 /// deadlocked NVIDIA's driver, and the render tests hung most runs (#5238).
 /// The game runs there on Vulkan or DirectX 12 unless neither works.
 /// `WGPU_BACKEND` and the other `WGPU_*` variables still apply, as in the game.
-pub(crate) fn instance() -> wgpu::Instance {
-    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+pub(crate) fn instance() -> horizon_vk::Instance {
+    let mut descriptor = horizon_vk::InstanceDescriptor::new_without_display_handle();
     if cfg!(windows) {
-        descriptor.backends = wgpu::Backends::PRIMARY;
+        descriptor.backends = horizon_vk::Backends::PRIMARY;
     }
-    wgpu::Instance::new(descriptor.with_env())
+    horizon_vk::Instance::new(descriptor.with_env())
 }
 
 #[cfg(test)]
@@ -104,29 +105,29 @@ pub(crate) mod culling {
     /// Intel's Gen11 and Gen12 Vulkan driver, which gets first instances wrong
     /// and is never offered GPU culling (`supported`).
     fn device(
-        backends: wgpu::Backends,
-        compiler: wgpu::Dx12Compiler,
+        backends: horizon_vk::Backends,
+        compiler: horizon_vk::Dx12Compiler,
         name: &str,
-    ) -> Option<(wgpu::Device, wgpu::Queue)> {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    ) -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
+        let mut desc = horizon_vk::InstanceDescriptor::new_without_display_handle();
         desc.backends = backends;
         desc.backend_options.dx12.shader_compiler = compiler;
-        let instance = wgpu::Instance::new(desc);
+        let instance = horizon_vk::Instance::new(desc);
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        let needed =
-            wgpu::Features::MULTI_DRAW_INDIRECT_COUNT | wgpu::Features::INDIRECT_FIRST_INSTANCE;
+        let needed = horizon_vk::Features::MULTI_DRAW_INDIRECT_COUNT
+            | horizon_vk::Features::INDIRECT_FIRST_INSTANCE;
         let timing = adapter.features()
-            & (wgpu::Features::TIMESTAMP_QUERY
-                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES
-                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
-                | wgpu::Features::SHADER_EARLY_DEPTH_TEST);
+            & (horizon_vk::Features::TIMESTAMP_QUERY
+                | horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_PASSES
+                | horizon_vk::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+                | horizon_vk::Features::SHADER_EARLY_DEPTH_TEST);
         if !adapter.features().contains(needed)
             || super::super::flat::is_broken_intel_vulkan(&adapter.get_info())
         {
             return None;
         }
         eprintln!("GPU culling on {} ({name})", adapter.get_info().name);
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
             required_features: needed | timing,
             ..Default::default()
         }))
@@ -138,19 +139,19 @@ pub(crate) mod culling {
     /// compiles with FXC, part of Windows, and with DXC (`dxcompiler.dll`,
     /// beside the game in the Windows x64 zip) on integrated GPUs
     /// (`gfx/dx12_compiler.rs`).
-    pub(crate) fn on_each_device(test: impl Fn(&wgpu::Device, &Queue)) {
+    pub(crate) fn on_each_device(test: impl Fn(&horizon_vk::Device, &Queue)) {
         let _gpu = super::lock();
         let mut tested = false;
         for (backends, compiler, name) in [
-            (wgpu::Backends::VULKAN, Default::default(), "Vulkan"),
+            (horizon_vk::Backends::VULKAN, Default::default(), "Vulkan"),
             (
-                wgpu::Backends::DX12,
-                wgpu::Dx12Compiler::Fxc,
+                horizon_vk::Backends::DX12,
+                horizon_vk::Dx12Compiler::Fxc,
                 "DirectX 12, FXC",
             ),
             (
-                wgpu::Backends::DX12,
-                wgpu::Dx12Compiler::default_dynamic_dxc(),
+                horizon_vk::Backends::DX12,
+                horizon_vk::Dx12Compiler::default_dynamic_dxc(),
                 "DirectX 12, DXC",
             ),
         ] {

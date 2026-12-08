@@ -7,11 +7,11 @@ use std::sync::Arc;
 use winit::window::Window;
 
 pub struct Compositor {
-    surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    config: wgpu::SurfaceConfiguration,
-    present_modes: Vec<wgpu::PresentMode>,
+    surface: horizon_vk::Surface<'static>,
+    device: horizon_vk::Device,
+    queue: horizon_vk::Queue,
+    config: horizon_vk::SurfaceConfiguration,
+    present_modes: Vec<horizon_vk::PresentMode>,
     suspended: bool,
 }
 
@@ -39,7 +39,7 @@ impl Renderer {
     }
 
     /// The last offscreen frame (`--offscreen`), for the compositor.
-    pub fn offscreen_frame(&self) -> Option<&wgpu::Texture> {
+    pub fn offscreen_frame(&self) -> Option<&horizon_vk::Texture> {
         self.offscreen.as_ref()
     }
 
@@ -57,19 +57,19 @@ impl Compositor {
     /// Present offscreen BGRA frames on a compatible surface using their existing device.
     /// The surface must support COPY_DST and Bgra8Unorm; unsupported surfaces return an error.
     pub fn new(
-        surface: wgpu::Surface<'static>,
-        adapter: &wgpu::Adapter,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        surface: horizon_vk::Surface<'static>,
+        adapter: &horizon_vk::Adapter,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         size: [u32; 2],
     ) -> Result<Self> {
         let caps = surface.get_capabilities(adapter);
         // ponytail: a plain texture copy needs the offscreen frames' format; a blit pass would
         // take any surface format (Rgba8Unorm on some Linux drivers).
-        if !caps.usages.contains(wgpu::TextureUsages::COPY_DST) {
+        if !caps.usages.contains(horizon_vk::TextureUsages::COPY_DST) {
             return Err("surface does not support copying offscreen frames".into());
         }
-        let format = wgpu::TextureFormat::Bgra8Unorm;
+        let format = horizon_vk::TextureFormat::Bgra8Unorm;
         if !caps.formats.contains(&format) {
             return Err(format!(
                 "splitscreen needs a {format:?} surface; this one offers {:?}",
@@ -78,16 +78,17 @@ impl Compositor {
             .into());
         }
         let max = device.limits().max_texture_dimension_2d;
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
+        let config = horizon_vk::SurfaceConfiguration {
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_DST,
             format,
             width: size[0].clamp(1, max),
             height: size[1].clamp(1, max),
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode: horizon_vk::PresentMode::Fifo,
             desired_maximum_frame_latency: 2,
-            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+            alpha_mode: horizon_vk::CompositeAlphaMode::Opaque,
             view_formats: vec![],
-            color_space: wgpu::SurfaceColorSpace::default(),
+            color_space: horizon_vk::SurfaceColorSpace::default(),
         };
         surface.configure(device, &config);
         Ok(Compositor {
@@ -102,10 +103,13 @@ impl Compositor {
 
     /// Vsync on: presents wait for the display. Off: they don't (Mailbox, else Immediate).
     pub fn set_vsync(&mut self, vsync: bool) {
-        let mode = [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate]
-            .into_iter()
-            .find(|m| !vsync && self.present_modes.contains(m))
-            .unwrap_or(wgpu::PresentMode::Fifo);
+        let mode = [
+            horizon_vk::PresentMode::Mailbox,
+            horizon_vk::PresentMode::Immediate,
+        ]
+        .into_iter()
+        .find(|m| !vsync && self.present_modes.contains(m))
+        .unwrap_or(horizon_vk::PresentMode::Fifo);
         if mode != self.config.present_mode {
             self.config.present_mode = mode;
             self.surface.configure(&self.device, &self.config);
@@ -126,38 +130,41 @@ impl Compositor {
     /// don't fit are clipped; parts of the window no view covers (a view before its first frame,
     /// one still at its old size after a resize) are black. Nothing when the window has no frame
     /// to give (occluded, resized, timed out). Returns true when a frame was submitted.
-    pub fn present(&mut self, views: &[(&wgpu::Texture, [u32; 2])]) -> bool {
+    pub fn present(&mut self, views: &[(&horizon_vk::Texture, [u32; 2])]) -> bool {
         if self.suspended {
             return false;
         }
         let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+            horizon_vk::CurrentSurfaceTexture::Success(f)
+            | horizon_vk::CurrentSurfaceTexture::Suboptimal(f) => f,
+            horizon_vk::CurrentSurfaceTexture::Outdated
+            | horizon_vk::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.config);
                 return false;
             }
             _ => return false,
         };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Splitscreen compositor"),
-            });
+        let mut encoder =
+            self.device
+                .create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
+                    label: Some("Splitscreen compositor"),
+                });
         let target = frame.texture.create_view(&Default::default());
-        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Splitscreen compositor clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        }));
+        drop(
+            encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
+                label: Some("Splitscreen compositor clear"),
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
+                    view: &target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                        store: horizon_vk::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            }),
+        );
         for &(texture, [x, y]) in views {
             let [width, height] = clipped_size(
                 [texture.width(), texture.height()],
@@ -169,11 +176,11 @@ impl Compositor {
             }
             encoder.copy_texture_to_texture(
                 texture.as_image_copy(),
-                wgpu::TexelCopyTextureInfo {
-                    origin: wgpu::Origin3d { x, y, z: 0 },
+                horizon_vk::TexelCopyTextureInfo {
+                    origin: horizon_vk::Origin3d { x, y, z: 0 },
                     ..frame.texture.as_image_copy()
                 },
-                wgpu::Extent3d {
+                horizon_vk::Extent3d {
                     width,
                     height,
                     depth_or_array_layers: 1,

@@ -330,10 +330,10 @@ const UNIT: f64 = f32::EPSILON as f64 / 2.0;
 const HEADROOM: f64 = (1 << 30) as f64;
 
 /// Tests read the counts, draws and origins back.
-const TEST_READ: wgpu::BufferUsages = if cfg!(test) {
-    wgpu::BufferUsages::COPY_SRC
+const TEST_READ: horizon_vk::BufferUsages = if cfg!(test) {
+    horizon_vk::BufferUsages::COPY_SRC
 } else {
-    wgpu::BufferUsages::empty()
+    horizon_vk::BufferUsages::empty()
 };
 
 /// What a frame's pass works from.
@@ -376,10 +376,10 @@ pub(super) enum Prepared {
 
 /// A part of a compute pass: `pipeline` over `[x, y]` workgroups, nothing when `x` is 0.
 fn step<'a>(
-    group: &'a wgpu::BindGroup,
-    pipeline: &'a wgpu::ComputePipeline,
+    group: &'a horizon_vk::BindGroup,
+    pipeline: &'a horizon_vk::ComputePipeline,
     [x, y]: [u32; 2],
-) -> impl FnMut(&mut wgpu::ComputePass<'_>) + 'a {
+) -> impl FnMut(&mut horizon_vk::ComputePass<'_>) + 'a {
     move |pass| {
         if x > 0 {
             pass.set_bind_group(0, group, &[]);
@@ -520,17 +520,17 @@ fn tables(input: &FrameInputs<'_>, words: &mut Vec<u32>) -> Option<Params> {
 /// draws off, or for a shader pack's terrain alone): flat draws copy the CPU's
 /// lists.
 pub(super) fn supported(
-    info: &wgpu::AdapterInfo,
-    features: wgpu::Features,
-    downlevel: wgpu::DownlevelFlags,
-    limits: &wgpu::Limits,
+    info: &horizon_vk::AdapterInfo,
+    features: horizon_vk::Features,
+    downlevel: horizon_vk::DownlevelFlags,
+    limits: &horizon_vk::Limits,
     multi_draw: bool,
     flat_min_sections: Option<usize>,
 ) -> bool {
     super::translucent_batchable(info, multi_draw)
         && flat_min_sections.is_none_or(|min| min == usize::MAX)
-        && features.contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
-        && downlevel.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
+        && features.contains(horizon_vk::Features::MULTI_DRAW_INDIRECT_COUNT)
+        && downlevel.contains(horizon_vk::DownlevelFlags::COMPUTE_SHADERS)
         // The pass binds 8, the last cave culling's graph.
         && limits.max_storage_buffers_per_shader_stage >= 8
         && !super::flat::is_broken_intel_vulkan(info)
@@ -540,8 +540,8 @@ pub(super) fn supported(
 /// DX12's count draws leave each draw's base vertex out of `vertex_index`, by which the
 /// pulled solid pipelines (those of a device with flat page groups) read the page.
 /// shortcut: not offered there, until GPU culling's draws carry their base vertex otherwise.
-pub(super) fn loses_base_vertex(info: &wgpu::AdapterInfo, flat_page_groups: bool) -> bool {
-    info.backend == wgpu::Backend::Dx12 && flat_page_groups
+pub(super) fn loses_base_vertex(info: &horizon_vk::AdapterInfo, flat_page_groups: bool) -> bool {
+    info.backend == horizon_vk::Backend::Dx12 && flat_page_groups
 }
 
 /// What the settings offer (`graphics::GpuCullingOffer`): where `supported`
@@ -549,7 +549,7 @@ pub(super) fn loses_base_vertex(info: &wgpu::AdapterInfo, flat_page_groups: bool
 /// on the CPU beside the frame, as occlusion culling's default has it; where it
 /// doesn't, DX12 with flat page groups says why (`loses_base_vertex`).
 pub(super) fn offer(
-    info: &wgpu::AdapterInfo,
+    info: &horizon_vk::AdapterInfo,
     supported: bool,
     flat_page_groups: bool,
 ) -> GpuCullingOffer {
@@ -563,18 +563,18 @@ pub(super) fn offer(
 
 /// A buffer that is recreated larger when it must hold more.
 struct Grown {
-    buffer: wgpu::Buffer,
+    buffer: horizon_vk::Buffer,
     bytes: u64,
     label: &'static str,
-    usage: wgpu::BufferUsages,
+    usage: horizon_vk::BufferUsages,
 }
 
 impl Grown {
     fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         label: &'static str,
         bytes: u64,
-        usage: wgpu::BufferUsages,
+        usage: horizon_vk::BufferUsages,
     ) -> Option<Self> {
         Some(Self {
             buffer: try_create(device, label, bytes, usage)?,
@@ -586,13 +586,13 @@ impl Grown {
     /// Room for `bytes`, in a power of two within the device's limits:
     /// `Some(true)` when the buffer was made anew (its contents lost), `None`
     /// past the limits or when the memory for it is missing.
-    fn reserve(&mut self, device: &wgpu::Device, bytes: u64) -> Option<bool> {
+    fn reserve(&mut self, device: &horizon_vk::Device, bytes: u64) -> Option<bool> {
         if bytes <= self.bytes {
             return Some(false);
         }
         let limits = device.limits();
         let mut limit = limits.max_buffer_size;
-        if self.usage.contains(wgpu::BufferUsages::STORAGE) {
+        if self.usage.contains(horizon_vk::BufferUsages::STORAGE) {
             limit = limit.min(limits.max_storage_buffer_binding_size);
         }
         if bytes > limit {
@@ -606,8 +606,8 @@ impl Grown {
     /// `reserve`, keeping what the buffer held (`runs`' stamps).
     fn reserve_keeping(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         bytes: u64,
     ) -> Option<bool> {
         let (old, old_bytes) = (self.buffer.clone(), self.bytes);
@@ -828,7 +828,7 @@ impl Fades {
 /// One GPU frame's statistics on their way back: `counts[..STATS]`, and what
 /// the CPU drew of the same frame.
 struct Readback {
-    buffer: wgpu::Buffer,
+    buffer: horizon_vk::Buffer,
     state: Arc<AtomicU8>,
     /// Its frame (gfx.rs `frame_serial`), and the CPU's part of its statistics:
     /// the sections it drew that the pass didn't count, its section draws, and
@@ -842,38 +842,42 @@ struct Readback {
 /// The occlusion test (`gpu_occlusion.wgsl`): its boxes' pipeline and bind
 /// group, and phase 2's passes (count2, scan2, scatter2).
 struct BoxTest {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
-    group: Option<wgpu::BindGroup>,
-    phase2: [wgpu::ComputePipeline; 3],
+    pipeline: horizon_vk::RenderPipeline,
+    layout: horizon_vk::BindGroupLayout,
+    group: Option<horizon_vk::BindGroup>,
+    phase2: [horizon_vk::ComputePipeline; 3],
 }
 
 impl BoxTest {
     /// `color`: the world pass's colour format. `None` when the device fails to
     /// make the pipelines: GPU culling then runs without the test.
     fn new(
-        device: &wgpu::Device,
-        color: wgpu::TextureFormat,
-        compute: &wgpu::BindGroupLayout,
+        device: &horizon_vk::Device,
+        color: horizon_vk::TextureFormat,
+        compute: &horizon_vk::BindGroupLayout,
     ) -> Option<Self> {
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+        let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
+        let entry = |binding, visibility, ty| horizon_vk::BindGroupLayoutEntry {
             binding,
             visibility,
-            ty: wgpu::BindingType::Buffer {
+            ty: horizon_vk::BindingType::Buffer {
                 ty,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
-        use wgpu::ShaderStages as S;
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let storage = |read_only| horizon_vk::BufferBindingType::Storage { read_only };
+        use horizon_vk::ShaderStages as S;
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("GPU culling occlusion test"),
             entries: &[
-                entry(0, S::VERTEX_FRAGMENT, wgpu::BufferBindingType::Uniform),
+                entry(
+                    0,
+                    S::VERTEX_FRAGMENT,
+                    horizon_vk::BufferBindingType::Uniform,
+                ),
                 entry(9, S::VERTEX, storage(true)),
                 entry(10, S::VERTEX, storage(true)),
                 entry(11, S::FRAGMENT, storage(false)),
@@ -885,60 +889,60 @@ impl BoxTest {
             include_str!("gpu_occlusion.wgsl"),
         ]
         .concat();
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("GPU culling occlusion test"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: horizon_vk::ShaderSource::Wgsl(source.into()),
         });
         let layouts = [Some(&layout)];
-        let box_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let box_layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("GPU culling occlusion test"),
             bind_group_layouts: &layouts,
             ..Default::default()
         });
         // cull.rs's `Early` pipeline: front faces against the world pass's
         // reversed depth, without writes.
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("GPU culling occlusion test"),
             layout: Some(&box_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: Some("vs_box"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
+            primitive: horizon_vk::PrimitiveState {
+                cull_mode: Some(horizon_vk::Face::Back),
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+            depth_stencil: Some(horizon_vk::DepthStencilState {
+                format: horizon_vk::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &module,
                 entry_point: Some("fs_box"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format: color,
                     blend: None,
-                    write_mask: wgpu::ColorWrites::empty(),
+                    write_mask: horizon_vk::ColorWrites::empty(),
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
         let compute_layouts = [Some(compute)];
-        let compute_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let compute_layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("GPU culling phase 2"),
             bind_group_layouts: &compute_layouts,
             ..Default::default()
         });
         let phase2 = ["count2", "scan2", "scatter2"].map(|entry| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                 label: Some("GPU culling phase 2"),
                 layout: Some(&compute_layout),
                 module: &module,
@@ -962,15 +966,19 @@ impl BoxTest {
 
     /// Its bind group: the parameters, then the test list (`counts`), the
     /// origins, the stamps (`runs`) and the records.
-    fn bind(&self, device: &wgpu::Device, buffers: [&wgpu::Buffer; 5]) -> wgpu::BindGroup {
+    fn bind(
+        &self,
+        device: &horizon_vk::Device,
+        buffers: [&horizon_vk::Buffer; 5],
+    ) -> horizon_vk::BindGroup {
         let entries = [0, 9, 10, 11, 12]
             .into_iter()
             .zip(buffers)
-            .map(|(binding, buffer)| wgpu::BindGroupEntry {
+            .map(|(binding, buffer)| horizon_vk::BindGroupEntry {
                 binding,
                 resource: buffer.as_entire_binding(),
             });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("GPU culling occlusion test"),
             layout: &self.layout,
             entries: &entries.collect::<Vec<_>>(),
@@ -982,9 +990,9 @@ impl BoxTest {
 /// is switched on, dropped when it is switched off.
 pub(super) struct GpuCulling {
     /// `gpu_culling.wgsl`'s entry points: apply, cull, scan, scatter.
-    pipelines: [wgpu::ComputePipeline; 4],
-    layout: wgpu::BindGroupLayout,
-    params: wgpu::Buffer,
+    pipelines: [horizon_vk::ComputePipeline; 4],
+    layout: horizon_vk::BindGroupLayout,
+    params: horizon_vk::Buffer,
     sections: Grown,
     tables: Grown,
     updates: Grown,
@@ -998,7 +1006,7 @@ pub(super) struct GpuCulling {
     /// written, or after it was made anew.
     reach_generation: Option<u64>,
     /// Dropped as soon as one of its buffers is made anew.
-    group: Option<wgpu::BindGroup>,
+    group: Option<horizon_vk::BindGroup>,
     /// What `sections` holds once `prepare` writes it; a field of its own, so
     /// that the arena's compaction moves records while it borrows the
     /// renderer's other fields.
@@ -1038,25 +1046,32 @@ impl GpuCulling {
     /// `None` when the device fails to make the pipelines or the memory for the
     /// buffers is missing (caught, not raised: raised errors are fatal). `test`:
     /// the world pass's colour format, where frames can run the occlusion test.
-    pub fn new(device: &wgpu::Device, test: Option<wgpu::TextureFormat>) -> Option<Self> {
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+    pub fn new(
+        device: &horizon_vk::Device,
+        test: Option<horizon_vk::TextureFormat>,
+    ) -> Option<Self> {
+        let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
+        let entry = |binding, ty| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
+            visibility: horizon_vk::ShaderStages::COMPUTE,
+            ty: horizon_vk::BindingType::Buffer {
                 ty,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let storage =
-            |binding, read_only| entry(binding, wgpu::BufferBindingType::Storage { read_only });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let storage = |binding, read_only| {
+            entry(
+                binding,
+                horizon_vk::BufferBindingType::Storage { read_only },
+            )
+        };
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("GPU culling"),
             entries: &[
-                entry(0, wgpu::BufferBindingType::Uniform),
+                entry(0, horizon_vk::BufferBindingType::Uniform),
                 storage(1, false),
                 storage(2, true),
                 storage(3, true),
@@ -1067,17 +1082,18 @@ impl GpuCulling {
                 storage(8, true),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("GPU culling"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("gpu_culling.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("gpu_culling.wgsl").into()),
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GPU culling"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("GPU culling"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
         let pipelines = ["apply", "cull", "scan", "scatter"].map(|entry| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                 label: Some("GPU culling"),
                 layout: Some(&pipeline_layout),
                 module: &module,
@@ -1092,7 +1108,7 @@ impl GpuCulling {
             return None;
         }
         let test = test.and_then(|color| BoxTest::new(device, color, &layout));
-        use wgpu::BufferUsages as U;
+        use horizon_vk::BufferUsages as U;
         let readbacks = (0..READBACKS)
             .map(|_| {
                 Some(Readback {
@@ -1200,10 +1216,10 @@ impl GpuCulling {
     /// the frame is dispatched or drawn.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         queue: &Queue,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         input: &FrameInputs<'_>,
         timing: Option<&mut PassTiming>,
     ) -> Prepared {
@@ -1217,10 +1233,10 @@ impl GpuCulling {
 
     fn prepare_buffers(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         queue: &Queue,
         uploads: &mut Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         input: &FrameInputs<'_>,
         mut timing: Option<&mut PassTiming>,
     ) -> Option<Prepared> {
@@ -1396,14 +1412,14 @@ impl GpuCulling {
         Some(Prepared::Gpu)
     }
 
-    fn bind(&self, device: &wgpu::Device) -> wgpu::BindGroup {
-        fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
-            wgpu::BindGroupEntry {
+    fn bind(&self, device: &horizon_vk::Device) -> horizon_vk::BindGroup {
+        fn entry(binding: u32, buffer: &horizon_vk::Buffer) -> horizon_vk::BindGroupEntry<'_> {
+            horizon_vk::BindGroupEntry {
                 binding,
                 resource: buffer.as_entire_binding(),
             }
         }
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("GPU culling"),
             layout: &self.layout,
             entries: &[
@@ -1422,7 +1438,11 @@ impl GpuCulling {
 
     /// The pass, after `prepare`: the changed records into the table, then the
     /// draws of the sections it keeps.
-    pub fn dispatch(&self, encoder: &mut wgpu::CommandEncoder, timing: Option<&mut PassTiming>) {
+    pub fn dispatch(
+        &self,
+        encoder: &mut horizon_vk::CommandEncoder,
+        timing: Option<&mut PassTiming>,
+    ) {
         let Some(group) = self.group.as_ref().filter(|_| self.ids > 0) else {
             return;
         };
@@ -1452,9 +1472,9 @@ impl GpuCulling {
     /// `phase`: 0, or 1 after `compact` in a frame that occludes.
     pub fn draw<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         arena: &Arena,
-        group: impl Fn(u32) -> Option<&'a wgpu::BindGroup>,
+        group: impl Fn(u32) -> Option<&'a horizon_vk::BindGroup>,
         phase: u64,
     ) {
         if self.pages.is_empty() {
@@ -1495,7 +1515,7 @@ impl GpuCulling {
 
     /// In the world pass after phase 1's draws: the listed boxes against its
     /// depth. Leaves the pass's pipeline and group 0 changed.
-    pub fn test(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn test(&self, pass: &mut horizon_vk::RenderPass<'_>) {
         if let Some(BoxTest {
             pipeline,
             group: Some(group),
@@ -1511,7 +1531,11 @@ impl GpuCulling {
 
     /// Between the world passes: phase 2's draws, of the sections the test saw,
     /// into the regions phase 1 drew from.
-    pub fn compact(&self, encoder: &mut wgpu::CommandEncoder, timing: Option<&mut PassTiming>) {
+    pub fn compact(
+        &self,
+        encoder: &mut horizon_vk::CommandEncoder,
+        timing: Option<&mut PassTiming>,
+    ) {
         let (Some(test), Some(group)) = (&self.test, &self.group) else {
             return;
         };
@@ -1541,7 +1565,12 @@ impl GpuCulling {
     /// the CPU's part of frame `frame` (`Readback::cpu`), into the next readback
     /// if it is free. While three frames' are on their way, this one's
     /// statistics are never shown.
-    pub fn copy_stats(&mut self, encoder: &mut wgpu::CommandEncoder, frame: u64, cpu: [usize; 3]) {
+    pub fn copy_stats(
+        &mut self,
+        encoder: &mut horizon_vk::CommandEncoder,
+        frame: u64,
+        cpu: [usize; 3],
+    ) {
         let r = &mut self.readbacks[self.next];
         if r.state.load(Ordering::Acquire) != FREE {
             return;
@@ -1563,7 +1592,7 @@ impl GpuCulling {
         Some(move || {
             buffer
                 .slice(..)
-                .map_async(wgpu::MapMode::Read, move |result| {
+                .map_async(horizon_vk::MapMode::Read, move |result| {
                     state.store(
                         if result.is_ok() { MAPPED } else { FAILED },
                         Ordering::Release,
@@ -1576,9 +1605,9 @@ impl GpuCulling {
     /// frame's, as (frame, [sections drawn, section draws, draw calls]), the
     /// pass's counts added to the CPU's part. Called as a frame starts, so a
     /// copy no submission took (a frame that failed on the way) is dropped.
-    pub fn collect(&mut self, device: &wgpu::Device) -> Option<(u64, [usize; 3])> {
+    pub fn collect(&mut self, device: &horizon_vk::Device) -> Option<(u64, [usize; 3])> {
         self.current = None;
-        if device.poll(wgpu::PollType::Poll).is_err() {
+        if device.poll(horizon_vk::PollType::Poll).is_err() {
             return None;
         }
         let mut newest: Option<(u64, [usize; 3])> = None;
@@ -2734,19 +2763,21 @@ mod tests {
     use crate::gfx::test_gpu::culling::on_each_device;
 
     fn read(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        buffer: &wgpu::Buffer,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        buffer: &horizon_vk::Buffer,
         bytes: u64,
     ) -> Vec<u32> {
         let (tx, rx) = std::sync::mpsc::channel();
-        wgpu::util::DownloadBuffer::read_buffer(
+        horizon_vk::util::DownloadBuffer::read_buffer(
             device,
             queue,
             &buffer.slice(..bytes),
             move |result| tx.send(result.unwrap().to_vec()).unwrap(),
         );
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         bytemuck::pod_collect_to_vec(&rx.recv().unwrap())
     }
 
@@ -2780,7 +2811,7 @@ mod tests {
         on_each_device(draws_match);
     }
 
-    fn draws_match(device: &wgpu::Device, queue: &Queue) {
+    fn draws_match(device: &horizon_vk::Device, queue: &Queue) {
         let mut rng = Rng(0x2545_F491_4F6C_DD1D);
         // The flags have their own sequence: the cases are otherwise as before.
         let mut flags = Rng(0x9E37_79B9_7F4A_7C15);
@@ -3157,14 +3188,14 @@ mod tests {
             let mut timing = PassTiming::new(device, queue);
             let early = device
                 .features()
-                .contains(wgpu::Features::SHADER_EARLY_DEPTH_TEST);
+                .contains(horizon_vk::Features::SHADER_EARLY_DEPTH_TEST);
             let Some(t) = timing.as_mut().filter(|_| early) else {
                 eprintln!("no timestamps or early depth test: skipped");
                 return;
             };
             t.set_detail(true);
             let run = |timing: &mut Option<PassTiming>| {
-                let mut gpu = GpuCulling::new(device, Some(wgpu::TextureFormat::Rgba8Unorm))
+                let mut gpu = GpuCulling::new(device, Some(horizon_vk::TextureFormat::Rgba8Unorm))
                     .expect("the pass");
                 let mut uploads = Uploads::new(device);
                 for r in &records {
@@ -3204,7 +3235,9 @@ mod tests {
                     if let Some(t) = timing {
                         t.submitted(queue);
                     }
-                    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                    device
+                        .poll(horizon_vk::PollType::wait_indefinitely())
+                        .unwrap();
                     let pages = u64::from(gpu.pass_pages);
                     out.push((
                         read(device, queue, &gpu.counts.buffer, (STATS + 2 * pages) * 4),
@@ -3279,7 +3312,9 @@ mod tests {
                 };
                 let landed = |gpu: &mut GpuCulling| {
                     queue.landed();
-                    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                    device
+                        .poll(horizon_vk::PollType::wait_indefinitely())
+                        .unwrap();
                     gpu.collect(device)
                 };
                 for f in 1..=3 {
@@ -3294,7 +3329,9 @@ mod tests {
                 let lost = gpu.next;
                 assert!(frame(&mut gpu, 6));
                 queue.landed();
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                device
+                    .poll(horizon_vk::PollType::wait_indefinitely())
+                    .unwrap();
                 gpu.readbacks[lost].buffer.destroy();
                 assert_eq!(gpu.collect(device), None);
                 for f in 7..=12 {
@@ -3340,7 +3377,7 @@ struct Quad {
 }
 ";
 
-    fn draws_land(device: &wgpu::Device, queue: &Queue) {
+    fn draws_land(device: &horizon_vk::Device, queue: &Queue) {
         use crate::mesher::TerrainVertex;
         // Section i's quad q covers pixel (4 * (i % 16) + q, i / 16). The
         // sections take turns on pages 0, 1 and 3, a grain each: page 2 has none.
@@ -3384,28 +3421,28 @@ struct Quad {
             gpu.records.insert(record);
             sections.push((key, sides, record));
         }
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(ORIGINS.into()),
+            source: horizon_vk::ShaderSource::Wgsl(ORIGINS.into()),
         });
-        let origins = wgpu::vertex_attr_array![5 => Float32x4];
+        let origins = horizon_vk::vertex_attr_array![5 => Float32x4];
         let buffers = [
-            Some(wgpu::VertexBufferLayout {
+            Some(horizon_vk::VertexBufferLayout {
                 array_stride: stride,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: horizon_vk::VertexStepMode::Vertex,
                 attributes: &super::super::TERRAIN_ATTRIBUTES,
             }),
-            Some(wgpu::VertexBufferLayout {
+            Some(horizon_vk::VertexBufferLayout {
                 array_stride: 16,
-                step_mode: wgpu::VertexStepMode::Instance,
+                step_mode: horizon_vk::VertexStepMode::Instance,
                 attributes: &origins,
             }),
         ];
-        let format = wgpu::TextureFormat::Rgba32Uint;
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let format = horizon_vk::TextureFormat::Rgba32Uint;
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: None,
             layout: None,
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: None,
                 compilation_options: Default::default(),
@@ -3414,7 +3451,7 @@ struct Quad {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &module,
                 entry_point: None,
                 compilation_options: Default::default(),
@@ -3423,25 +3460,26 @@ struct Quad {
             multiview_mask: None,
             cache: None,
         });
-        let target = device.create_texture(&wgpu::TextureDescriptor {
+        let target = device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width,
                 height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
-        let pixels = device.create_buffer(&wgpu::BufferDescriptor {
+        let pixels = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(width * height) * 16,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         let indices = super::super::Renderer::quad_indices(device, 4);
@@ -3512,28 +3550,28 @@ struct Quad {
             );
             before = kept;
             gpu.dispatch(&mut encoder, None);
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
                     depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
             pass.set_pipeline(&pipeline);
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(indices.slice(..), horizon_vk::IndexFormat::Uint32);
             gpu.draw(&mut pass, &arena, |_| None, 0);
             drop(pass);
             encoder.copy_texture_to_buffer(
                 target.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
+                horizon_vk::TexelCopyBufferInfo {
                     buffer: &pixels,
-                    layout: wgpu::TexelCopyBufferLayout {
+                    layout: horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(width * 16),
                         rows_per_image: None,

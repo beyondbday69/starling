@@ -2,9 +2,9 @@
 use super::{Renderer, native_pack, pack_post, pack_timing};
 
 pub(super) fn world_pass_after_culling<'e>(
-    encoder: &'e mut wgpu::CommandEncoder,
-    view: &wgpu::TextureView,
-    depth: &wgpu::TextureView,
+    encoder: &'e mut horizon_vk::CommandEncoder,
+    view: &horizon_vk::TextureView,
+    depth: &horizon_vk::TextureView,
     keep_depth: bool,
     mut timing: Option<&mut pack_timing::PassTiming>,
     name: &str,
@@ -20,38 +20,38 @@ pub(super) fn world_pass_after_culling<'e>(
     pack_timing::counted(timing, pass, pixels, "before translucent")
 }
 /// The pixels of a depth attachment, for `fragments_per_pixel`.
-pub(super) fn pixel_count(depth: &wgpu::TextureView) -> u64 {
+pub(super) fn pixel_count(depth: &horizon_vk::TextureView) -> u64 {
     let texture = depth.texture();
     u64::from(texture.width()) * u64::from(texture.height())
 }
 pub(super) fn after_culling_pass<'e>(
-    encoder: &'e mut wgpu::CommandEncoder,
-    view: &wgpu::TextureView,
-    depth: &wgpu::TextureView,
+    encoder: &'e mut horizon_vk::CommandEncoder,
+    view: &horizon_vk::TextureView,
+    depth: &horizon_vk::TextureView,
     keep_depth: bool,
-    timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
-) -> wgpu::RenderPass<'e> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    timestamp_writes: Option<horizon_vk::RenderPassTimestampWrites<'_>>,
+) -> horizon_vk::RenderPass<'e> {
+    encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
         label: Some("Horizon world, after culling"),
         timestamp_writes,
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+        color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
             view,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Load,
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Load,
+                store: horizon_vk::StoreOp::Store,
             },
         })],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+        depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
             view: depth,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Load,
+            depth_ops: Some(horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Load,
                 // A shader pack reads it as depthtex0.
                 store: if keep_depth {
-                    wgpu::StoreOp::Store
+                    horizon_vk::StoreOp::Store
                 } else {
-                    wgpu::StoreOp::Discard
+                    horizon_vk::StoreOp::Discard
                 },
             }),
             stencil_ops: None,

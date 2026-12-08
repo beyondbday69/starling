@@ -2,24 +2,28 @@
 //! the root (licences, readmes, decoy folders) is ignored (spec 1.1). Every path a pack uses is
 //! relative to that `shaders` folder, written with `/`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::fs;
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// The most bytes one file of a zipped pack unpacks to: far above any `.properties`, `.lang` or
 /// GLSL file, with room for the largest textures packs carry.
 pub const MAX_FILE: u64 = 64 << 20;
-use std::sync::Arc;
 
 use zip::ZipArchive;
 
 const ROOT: &str = "shaders";
+/// How deep to search for a misplaced `shaders/` folder in archives or extracted directories.
+const SHADERS_SEARCH_DEPTH: usize = 3;
 
 pub struct Pack {
     name: String,
     files: Files,
+    /// Decoded raw file text (before option/value rewrites) keyed by lowercase relative path.
+    text_cache: RwLock<HashMap<String, Option<Arc<str>>>>,
     /// The values the player chose for the pack's options, applied to its sources as they are
     /// read (`options::apply`).
     chosen: BTreeMap<String, String>,
@@ -29,12 +33,18 @@ pub struct Pack {
 }
 
 enum Files {
-    /// The pack's `shaders` folder.
-    Folder(PathBuf),
-    /// The archive and its entries under `shaders/`, by their path inside that folder.
+    /// The pack's `shaders` folder, with a lazy lowercase lookup index for case-insensitive
+    /// includes on case-sensitive filesystems.
+    Folder {
+        root: PathBuf,
+        lower: OnceLock<BTreeMap<String, PathBuf>>,
+    },
+    /// The archive and its entries under `shaders/`, by exact and lowercase path inside that
+    /// folder.
     Zip {
         archive: ZipArchive<Cursor<Arc<[u8]>>>,
         entries: BTreeMap<String, usize>,
+        lower: BTreeMap<String, usize>,
     },
 }
 
@@ -42,7 +52,7 @@ enum Files {
 pub enum PackError {
     Io(io::Error),
     Zip(String),
-    /// A readable folder or archive with no `shaders` folder at its root.
+    /// A readable folder or archive with no `shaders` folder within [`SHADERS_SEARCH_DEPTH`].
     NoShadersFolder,
 }
 
@@ -51,7 +61,7 @@ impl fmt::Display for PackError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Zip(e) => write!(f, "not a readable zip: {e}"),
-            Self::NoShadersFolder => f.write_str("no shaders folder at the root of the pack"),
+            Self::NoShadersFolder => f.write_str("no shaders folder in the pack"),
         }
     }
 }
@@ -64,6 +74,56 @@ impl From<io::Error> for PackError {
     }
 }
 
+/// Finds a `shaders` folder in `dir` at the root or nested up to [`SHADERS_SEARCH_DEPTH`]
+/// levels down, preferring shallowest exact `"shaders"` before case-insensitive matches.
+fn find_shaders_dir(dir: &Path) -> Option<PathBuf> {
+    let direct = dir.join(ROOT);
+    if direct.is_dir() {
+        return Some(direct);
+    }
+    let mut queue = VecDeque::from([(dir.to_path_buf(), 0usize)]);
+    let mut best_exact: Option<PathBuf> = None;
+    let mut best_ci: Option<PathBuf> = None;
+    let mut found_depth: Option<usize> = None;
+    while let Some((cur, depth)) = queue.pop_front() {
+        if found_depth.is_some_and(|d| depth > d) || depth > SHADERS_SEARCH_DEPTH {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&cur) else {
+            continue;
+        };
+        let mut children: Vec<_> = entries.flatten().collect();
+        children.sort_by_cached_key(|e| e.file_name());
+        for entry in children {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str == ROOT {
+                found_depth = Some(found_depth.map_or(depth, |d| d.min(depth)));
+                if best_exact.as_ref().is_none_or(|b| p < *b) {
+                    best_exact = Some(p);
+                }
+            } else if name_str.eq_ignore_ascii_case(ROOT) {
+                found_depth = Some(found_depth.map_or(depth, |d| d.min(depth)));
+                if best_ci.as_ref().is_none_or(|b| p < *b) {
+                    best_ci = Some(p);
+                }
+            } else if depth < SHADERS_SEARCH_DEPTH && !name_str.starts_with('.') {
+                queue.push_back((p, depth + 1));
+            }
+        }
+    }
+    best_exact.or(best_ci)
+}
+
+/// Whether `path` is a directory containing a `shaders/` root within [`SHADERS_SEARCH_DEPTH`].
+pub fn has_shaders_folder(path: &Path) -> bool {
+    path.is_dir() && find_shaders_dir(path).is_some()
+}
+
 impl Pack {
     /// Opens a pack folder or a `.zip` archive.
     pub fn open(path: &Path) -> Result<Self, PackError> {
@@ -71,17 +131,18 @@ impl Pack {
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let files = if path.is_dir() {
-            let root = path.join(ROOT);
-            if !root.is_dir() {
-                return Err(PackError::NoShadersFolder);
+            let root = find_shaders_dir(path).ok_or(PackError::NoShadersFolder)?;
+            Files::Folder {
+                root,
+                lower: OnceLock::new(),
             }
-            Files::Folder(root)
         } else {
             Self::zip_files(fs::read(path)?)?
         };
         Ok(Self {
             name,
             files,
+            text_cache: RwLock::new(HashMap::new()),
             chosen: BTreeMap::new(),
             values: Default::default(),
         })
@@ -93,6 +154,7 @@ impl Pack {
         Ok(Self {
             name: name.to_owned(),
             files,
+            text_cache: RwLock::new(HashMap::new()),
             chosen: BTreeMap::new(),
             values: Default::default(),
         })
@@ -101,7 +163,8 @@ impl Pack {
     fn zip_files(bytes: Vec<u8>) -> Result<Files, PackError> {
         let archive = ZipArchive::new(Cursor::new(Arc::from(bytes)))
             .map_err(|e| PackError::Zip(e.to_string()))?;
-        let mut entries = BTreeMap::new();
+        let mut names: Vec<(usize, String)> = Vec::with_capacity(archive.len());
+        let mut best_prefix: Option<(usize, bool, String)> = None;
         for i in 0..archive.len() {
             let Some(name) = archive.name_for_index(i) else {
                 continue;
@@ -109,17 +172,48 @@ impl Pack {
             let name = name
                 .map_err(|e| PackError::Zip(e.to_string()))?
                 .replace('\\', "/");
-            if let Some(inner) = name.strip_prefix(ROOT).and_then(|n| n.strip_prefix('/'))
+            let trimmed = name.trim_start_matches('/');
+            let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+            for (idx, seg) in parts.iter().enumerate() {
+                if idx <= SHADERS_SEARCH_DEPTH
+                    && seg.eq_ignore_ascii_case(ROOT)
+                    && idx + 1 < parts.len()
+                {
+                    let prefix = format!("{}/", parts[..=idx].join("/"));
+                    let candidate = (idx, *seg != ROOT, prefix);
+                    if best_prefix.as_ref().is_none_or(|b| candidate < *b) {
+                        best_prefix = Some(candidate);
+                    }
+                    break;
+                }
+            }
+            names.push((i, trimmed.to_owned()));
+        }
+        let Some((_, _, prefix)) = best_prefix else {
+            return Err(PackError::NoShadersFolder);
+        };
+        let mut entries = BTreeMap::new();
+        let mut lower = BTreeMap::new();
+        for (i, full) in names {
+            if let Some(inner) = full.strip_prefix(&prefix)
                 && !inner.is_empty()
                 && !inner.ends_with('/')
+                && let Some(norm) = normalize(inner)
+                && !norm.is_empty()
             {
-                entries.insert(inner.to_owned(), i);
+                let lc = norm.to_ascii_lowercase();
+                entries.insert(norm, i);
+                lower.entry(lc).or_insert(i);
             }
         }
         if entries.is_empty() {
             return Err(PackError::NoShadersFolder);
         }
-        Ok(Files::Zip { archive, entries })
+        Ok(Files::Zip {
+            archive,
+            entries,
+            lower,
+        })
     }
 
     /// The pack with options at the values in `chosen` (name to value, `true` or `false` for a
@@ -152,11 +246,26 @@ impl Pack {
     fn read_capped(&self, path: &str, cap: u64) -> Option<Vec<u8>> {
         let path = normalize(path)?;
         match &self.files {
-            Files::Folder(root) => fs::read(root.join(&path)).ok(),
-            Files::Zip { archive, entries } => {
+            Files::Folder { root, lower } => {
+                let exact = root.join(&path);
+                if let Ok(bytes) = fs::read(&exact) {
+                    return Some(bytes);
+                }
+                let index = lower.get_or_init(|| build_folder_lower_index(root));
+                let target = index.get(&path.to_ascii_lowercase())?;
+                fs::read(target).ok()
+            }
+            Files::Zip {
+                archive,
+                entries,
+                lower,
+            } => {
+                let idx = entries
+                    .get(&path)
+                    .or_else(|| lower.get(&path.to_ascii_lowercase()))?;
                 // A clone shares the bytes and the central directory; reading needs `&mut`.
                 let mut archive = archive.clone();
-                let mut entry = archive.by_index(*entries.get(&path)?).ok()?;
+                let mut entry = archive.by_index(*idx).ok()?;
                 if entry.size() > cap {
                     return None;
                 }
@@ -170,19 +279,38 @@ impl Pack {
     /// A text file, decoded as UTF-8 (invalid bytes replaced) without its byte-order mark, with
     /// the chosen option values (`with_chosen`, then `set_values`) in its sources.
     pub fn read_text(&self, path: &str) -> Option<String> {
-        let bytes = self.read(path)?;
-        let text = String::from_utf8_lossy(&bytes);
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        let source = !path.ends_with(".properties")
-            && !path.ends_with(".lang")
-            && !path.starts_with("lang/");
+        let norm = normalize(path)?;
+        let cache_key = norm.to_ascii_lowercase();
+        let cached = self
+            .text_cache
+            .read()
+            .ok()
+            .and_then(|c| c.get(&cache_key).cloned());
+        let raw: Option<Arc<str>> = match cached {
+            Some(hit) => hit,
+            None => {
+                let loaded = self.read(&norm).map(|bytes| {
+                    let text = String::from_utf8_lossy(&bytes);
+                    let stripped = text.strip_prefix('\u{feff}').unwrap_or(&text);
+                    Arc::<str>::from(stripped)
+                });
+                if let Ok(mut cache) = self.text_cache.write() {
+                    cache.insert(cache_key, loaded.clone());
+                }
+                loaded
+            }
+        };
+        let text = raw?;
+        let source = !norm.ends_with(".properties")
+            && !norm.ends_with(".lang")
+            && !norm.starts_with("lang/");
         if !source || (self.chosen.is_empty() && self.values.is_empty()) {
-            return Some(text.to_owned());
+            return Some(text.as_ref().to_owned());
         }
         if self.chosen.is_empty() {
-            return Some(self.values.apply(text));
+            return Some(self.values.apply(&text));
         }
-        let chosen = crate::options::apply(text, &self.chosen);
+        let chosen = crate::options::apply(&text, &self.chosen);
         Some(self.values.apply(&chosen))
     }
 
@@ -196,8 +324,15 @@ impl Pack {
             return false;
         };
         match &self.files {
-            Files::Folder(root) => root.join(path).is_file(),
-            Files::Zip { entries, .. } => entries.contains_key(&path),
+            Files::Folder { root, lower } => {
+                root.join(&path).is_file()
+                    || lower
+                        .get_or_init(|| build_folder_lower_index(root))
+                        .contains_key(&path.to_ascii_lowercase())
+            }
+            Files::Zip { entries, lower, .. } => {
+                entries.contains_key(&path) || lower.contains_key(&path.to_ascii_lowercase())
+            }
         }
     }
 
@@ -208,7 +343,7 @@ impl Pack {
             return Vec::new();
         };
         let mut names: Vec<String> = match &self.files {
-            Files::Folder(root) => fs::read_dir(root.join(&dir))
+            Files::Folder { root, .. } => fs::read_dir(root.join(&dir))
                 .into_iter()
                 .flatten()
                 .flatten()
@@ -236,35 +371,46 @@ impl Pack {
     /// Every file of the pack, by its path inside `shaders`, sorted.
     pub fn all_files(&self) -> Vec<String> {
         let mut names = match &self.files {
-            Files::Folder(root) => {
-                let mut names = Vec::new();
-                let mut dirs = vec![String::new()];
-                while let Some(dir) = dirs.pop() {
-                    for e in fs::read_dir(root.join(&dir))
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                    {
-                        let name = e.file_name().to_string_lossy().into_owned();
-                        let path = if dir.is_empty() {
-                            name
-                        } else {
-                            format!("{dir}/{name}")
-                        };
-                        match e.file_type() {
-                            Ok(t) if t.is_dir() => dirs.push(path),
-                            Ok(t) if t.is_file() => names.push(path),
-                            _ => {}
-                        }
-                    }
-                }
-                names
-            }
+            Files::Folder { root, .. } => walk_folder_files(root),
             Files::Zip { entries, .. } => entries.keys().cloned().collect(),
         };
         names.sort();
         names
     }
+}
+
+fn walk_folder_files(root: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut dirs = vec![String::new()];
+    while let Some(dir) = dirs.pop() {
+        for e in fs::read_dir(root.join(&dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = if dir.is_empty() {
+                name
+            } else {
+                format!("{dir}/{name}")
+            };
+            match e.file_type() {
+                Ok(t) if t.is_dir() => dirs.push(path),
+                Ok(t) if t.is_file() => names.push(path),
+                _ => {}
+            }
+        }
+    }
+    names
+}
+
+fn build_folder_lower_index(root: &Path) -> BTreeMap<String, PathBuf> {
+    let mut map = BTreeMap::new();
+    for rel in walk_folder_files(root) {
+        map.entry(rel.to_ascii_lowercase())
+            .or_insert_with(|| root.join(&rel));
+    }
+    map
 }
 
 /// `a/./b/../c` → `a/c`; `None` for a path that climbs out of `shaders`.
@@ -349,16 +495,30 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn archives_without_a_shaders_folder_are_not_packs() {
-        let bytes = zip(&[("Pack/shaders/final.fsh", ""), ("readme.txt", "")]);
+    fn archives_without_a_shaders_folder_are_not_packs_and_nested_zips_open() {
+        let nested = zip(&[("Pack/shaders/final.fsh", ""), ("readme.txt", "")]);
+        assert!(Pack::from_zip_bytes("P.zip", nested).is_ok());
+
+        let deep = zip(&[("A/B/C/D/shaders/final.fsh", "")]);
         assert!(matches!(
-            Pack::from_zip_bytes("P.zip", bytes),
+            Pack::from_zip_bytes("P.zip", deep),
             Err(PackError::NoShadersFolder)
         ));
         assert!(matches!(
             Pack::from_zip_bytes("P.zip", b"not a zip".to_vec()),
             Err(PackError::Zip(_))
         ));
+    }
+
+    #[test]
+    fn case_insensitive_lookup_falls_back_on_folders_and_zips() {
+        let bytes = zip(&[("Pack/Shaders/lib/Common.glsl", "// ok\n")]);
+        let pack = Pack::from_zip_bytes("P.zip", bytes).unwrap();
+        assert!(pack.exists("lib/common.glsl"));
+        assert_eq!(
+            pack.read_text("LIB/COMMON.GLSL").as_deref(),
+            Some("// ok\n")
+        );
     }
 
     #[test]

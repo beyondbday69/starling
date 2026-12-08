@@ -16,8 +16,8 @@ use super::adreno::TerrainModule;
 /// Whether frames on this GPU may draw the sky after solid terrain: any GPU behind Android's
 /// Vulkan. Adapted from Vasysik/horizon-android (`late_sky` in its `gfx.rs`, on any Android
 /// Vulkan GPU), MIT, copyright (c) 2026 Ludovic Marie and the Horizon contributors.
-pub(super) fn wanted(info: &wgpu::AdapterInfo) -> bool {
-    cfg!(target_os = "android") && info.backend == wgpu::Backend::Vulkan
+pub(super) fn wanted(info: &horizon_vk::AdapterInfo) -> bool {
+    cfg!(target_os = "android") && info.backend == horizon_vk::Backend::Vulkan
 }
 
 /// Whether frames take the late sky until asked otherwise (`Renderer::set_late_sky`, the
@@ -30,11 +30,11 @@ pub(super) fn on_by_default(name: &str) -> bool {
 }
 
 pub(super) struct LateSky {
-    pub sky: wgpu::RenderPipeline,
-    pub sunrise: wgpu::RenderPipeline,
-    pub celestial: wgpu::RenderPipeline,
-    pub stars: wgpu::RenderPipeline,
-    pub dark_disc: wgpu::RenderPipeline,
+    pub sky: horizon_vk::RenderPipeline,
+    pub sunrise: horizon_vk::RenderPipeline,
+    pub celestial: horizon_vk::RenderPipeline,
+    pub stars: horizon_vk::RenderPipeline,
+    pub dark_disc: horizon_vk::RenderPipeline,
 }
 
 impl LateSky {
@@ -42,9 +42,12 @@ impl LateSky {
     /// the sky keeps its usual order.
     pub fn new(
         terrain: &TerrainModule<'_>,
-        layout: &wgpu::PipelineLayout,
-        sunrise: (&[Option<wgpu::VertexBufferLayout<'_>>], wgpu::BlendState),
-        celestial: &wgpu::RenderPipelineDescriptor<'_>,
+        layout: &horizon_vk::PipelineLayout,
+        sunrise: (
+            &[Option<horizon_vk::VertexBufferLayout<'_>>],
+            horizon_vk::BlendState,
+        ),
+        celestial: &horizon_vk::RenderPipelineDescriptor<'_>,
         stars: &super::stars::Stars,
     ) -> Option<Self> {
         let sky = |label, vertex, fragment, buffers, blend| {
@@ -60,14 +63,14 @@ impl LateSky {
                 Some(sunrise.1),
             )?,
             celestial: terrain.kept.try_create_render_pipeline(
-                &wgpu::RenderPipelineDescriptor {
+                &horizon_vk::RenderPipelineDescriptor {
                     label: Some("Late celestial bodies"),
-                    vertex: wgpu::VertexState {
+                    vertex: horizon_vk::VertexState {
                         entry_point: Some("vs_entity_sky"),
                         ..celestial.vertex.clone()
                     },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    depth_stencil: Some(horizon_vk::DepthStencilState {
+                        depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                         ..celestial.depth_stencil.clone()?
                     }),
                     ..celestial.clone()
@@ -79,7 +82,7 @@ impl LateSky {
                 "vs_sky",
                 "fs_dark_disc",
                 &[],
-                Some(wgpu::BlendState::ALPHA_BLENDING),
+                Some(horizon_vk::BlendState::ALPHA_BLENDING),
             )?,
         })
     }

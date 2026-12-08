@@ -105,34 +105,34 @@ const BLOCK_SIZES: [u64; 4] = [48, 64, 160, 48];
 /// The pipeline and its resources.
 pub(super) struct PackText {
     pipeline: Pipeline,
-    group: wgpu::BindGroup,
-    uniform: wgpu::Buffer,
+    group: horizon_vk::BindGroup,
+    uniform: horizon_vk::Buffer,
 }
 
 impl PackText {
     pub(super) fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        atlas: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        format: horizon_vk::TextureFormat,
+        atlas: &horizon_vk::TextureView,
         program: &CoreProgram,
         coverage: bool,
     ) -> Option<Self> {
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
         let module = |label, module: &naga::Module| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module.clone())),
+                source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module.clone())),
             })
         };
         let vertex = module("Resource pack text (vertex)", &program.vertex);
         let fragment = module("Resource pack text (fragment)", &program.fragment);
-        let visibility = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let mut entries: Vec<wgpu::BindGroupLayoutEntry> = (0..4)
-            .map(|binding| wgpu::BindGroupLayoutEntry {
+        let visibility = horizon_vk::ShaderStages::VERTEX_FRAGMENT;
+        let mut entries: Vec<horizon_vk::BindGroupLayoutEntry> = (0..4)
+            .map(|binding| horizon_vk::BindGroupLayoutEntry {
                 binding,
                 visibility,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
@@ -140,100 +140,102 @@ impl PackText {
             })
             .collect();
         for (_, binding) in crate::core_shader::SAMPLERS {
-            entries.push(wgpu::BindGroupLayoutEntry {
+            entries.push(horizon_vk::BindGroupLayoutEntry {
                 binding,
                 visibility,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                ty: horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                    view_dimension: horizon_vk::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
             });
-            entries.push(wgpu::BindGroupLayoutEntry {
+            entries.push(horizon_vk::BindGroupLayoutEntry {
                 binding: binding + 1,
                 visibility,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                 count: None,
             });
         }
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Resource pack text"),
             entries: &entries,
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Resource pack text uniforms"),
             size: 1024,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         // The font textures' nearest filtering; every sampler a pack names reads the atlas.
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Resource pack text"),
             ..Default::default()
         });
-        let mut resources: Vec<wgpu::BindGroupEntry> = (0..4)
-            .map(|i| wgpu::BindGroupEntry {
+        let mut resources: Vec<horizon_vk::BindGroupEntry> = (0..4)
+            .map(|i| horizon_vk::BindGroupEntry {
                 binding: i as u32,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                     buffer: &uniform,
                     offset: BLOCK_OFFSETS[i],
-                    size: wgpu::BufferSize::new(BLOCK_SIZES[i]),
+                    size: horizon_vk::BufferSize::new(BLOCK_SIZES[i]),
                 }),
             })
             .collect();
         for (_, binding) in crate::core_shader::SAMPLERS {
-            resources.push(wgpu::BindGroupEntry {
+            resources.push(horizon_vk::BindGroupEntry {
                 binding,
-                resource: wgpu::BindingResource::TextureView(atlas),
+                resource: horizon_vk::BindingResource::TextureView(atlas),
             });
-            resources.push(wgpu::BindGroupEntry {
+            resources.push(horizon_vk::BindGroupEntry {
                 binding: binding + 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
+                resource: horizon_vk::BindingResource::Sampler(&sampler),
             });
         }
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Resource pack text"),
             layout: &layout,
             entries: &resources,
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Resource pack text"),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let attributes = wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Unorm8x4];
-        let desc = wgpu::RenderPipelineDescriptor {
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Resource pack text"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+        let attributes = horizon_vk::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Unorm8x4];
+        let desc = horizon_vk::RenderPipelineDescriptor {
             label: Some("Resource pack text"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &vertex,
                 entry_point: Some("main"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+                buffers: &[Some(horizon_vk::VertexBufferLayout {
                     array_stride: std::mem::size_of::<HudVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
+                    step_mode: horizon_vk::VertexStepMode::Vertex,
                     attributes: &attributes,
                 })],
             },
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &fragment,
                 entry_point: Some("main"),
                 compilation_options: Default::default(),
                 // BlendFunction.TRANSLUCENT.
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    blend: Some(horizon_vk::BlendState::ALPHA_BLENDING),
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         };
-        let source = wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(program.fragment.clone()));
+        let source =
+            horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(program.fragment.clone()));
         let pipeline = Pipeline::new(device, &desc, source, coverage);
         if let Some(e) = pollster::block_on(scope.pop()) {
             log::warn!("the resource pack's text shader is not used: {e}");
@@ -254,7 +256,7 @@ impl PackText {
     pub(super) fn prepare(
         &self,
         uploads: &mut crate::gfx::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         batch: &HudBatch,
         size: [u32; 2],
         scale: f32,
@@ -266,7 +268,7 @@ impl PackText {
     /// pipeline and bind group again after.
     pub(super) fn draw(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         range: std::ops::Range<u32>,
         coverage: bool,
     ) {

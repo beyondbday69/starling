@@ -328,7 +328,7 @@ fn load_custom_driver() -> Vec<(log::Level, String)> {
         return notes;
     }
     let addr = get as usize;
-    wgpu::hal::vulkan::set_custom_get_instance_proc_addr(addr);
+    horizon_vk::hal::vulkan::set_custom_get_instance_proc_addr(addr);
     crate::gpu_drivers::set_active(&id, addr);
     notes.push((
         log::Level::Info,

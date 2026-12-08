@@ -30,47 +30,46 @@ struct MotionVertex {
 }
 
 pub struct ObjectMotion {
-    pipeline: wgpu::RenderPipeline,
-    atlas: wgpu::TextureView,
-    sampler: wgpu::Sampler,
-    params: wgpu::Buffer,
-    vertices: wgpu::Buffer,
+    pipeline: horizon_vk::RenderPipeline,
+    atlas: horizon_vk::TextureView,
+    sampler: horizon_vk::Sampler,
+    params: horizon_vk::Buffer,
+    vertices: horizon_vk::Buffer,
     /// Triangles of the entities matched this frame.
     staged: Vec<MotionVertex>,
     /// Last frame's vertices by entity, and its camera.
     tracked: HashMap<u64, Vec<Vertex>>,
     camera: DVec3,
-    target: Option<([u32; 2], wgpu::TextureView)>,
+    target: Option<([u32; 2], horizon_vk::TextureView)>,
 }
 
-pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub const FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba16Float;
 
 impl ObjectMotion {
     /// `atlas`: the entities' texture atlas.
-    pub fn new(device: &wgpu::Device, atlas: wgpu::TextureView) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub fn new(device: &horizon_vk::Device, atlas: horizon_vk::TextureView) -> Self {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Frame generation motion"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("motion.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("motion.wgsl").into()),
         });
-        let attributes =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let attributes = horizon_vk::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Frame generation motion"),
             layout: None,
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: Some("vs_motion"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+                buffers: &[Some(horizon_vk::VertexBufferLayout {
                     array_stride: std::mem::size_of::<MotionVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
+                    step_mode: horizon_vk::VertexStepMode::Vertex,
                     attributes: &attributes,
                 })],
             },
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &module,
                 entry_point: Some("fs_motion"),
                 compilation_options: Default::default(),
@@ -83,10 +82,10 @@ impl ObjectMotion {
             pipeline,
             atlas,
             sampler: device.create_sampler(&Default::default()),
-            params: device.create_buffer(&wgpu::BufferDescriptor {
+            params: device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Frame generation motion"),
                 size: std::mem::size_of::<Params>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
             vertices: vertex_buffer(device, 1 << 12),
@@ -150,30 +149,30 @@ impl ObjectMotion {
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        depth: &wgpu::TextureView,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
+        depth: &horizon_vk::TextureView,
         size: [u32; 2],
         jittered: Mat4,
         current: Mat4,
         previous: Mat4,
-    ) -> wgpu::TextureView {
+    ) -> horizon_vk::TextureView {
         if self.target.as_ref().is_none_or(|t| t.0 != size) {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
+            let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Frame generation motion"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: size[0],
                     height: size[1],
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format: FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             self.target = Some((size, texture.create_view(&Default::default())));
@@ -192,38 +191,38 @@ impl ObjectMotion {
             previous: previous.to_cols_array_2d(),
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Frame generation motion"),
             layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: self.params.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(depth),
+                    resource: horizon_vk::BindingResource::TextureView(depth),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&self.atlas),
+                    resource: horizon_vk::BindingResource::TextureView(&self.atlas),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&self.sampler),
                 },
             ],
         });
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
+        let attachments = [Some(horizon_vk::RenderPassColorAttachment {
             view: &target,
             resolve_target: None,
             depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                store: wgpu::StoreOp::Store,
+            ops: horizon_vk::Operations {
+                load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                store: horizon_vk::StoreOp::Store,
             },
         })];
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Frame generation motion"),
             color_attachments: &attachments,
             ..Default::default()
@@ -239,11 +238,11 @@ impl ObjectMotion {
     }
 }
 
-fn vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+fn vertex_buffer(device: &horizon_vk::Device, size: u64) -> horizon_vk::Buffer {
+    device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some("Frame generation motion vertices"),
         size,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }

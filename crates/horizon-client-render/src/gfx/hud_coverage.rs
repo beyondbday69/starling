@@ -1,42 +1,45 @@
 //! HUD coverage beside its unchanged colour and alpha, only on the float HDR lane.
 
-pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+pub(crate) const FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::R8Unorm;
 /// The HUD's own target on the layered frame (`Hdr::hud`): 8-bit, so each HUD draw clips at
 /// white and rounds as on vanilla's frame. The coverage pipelines are the only ones that draw
 /// on it.
-pub(crate) const HUD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const HUD_FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba8Unorm;
 
 pub(crate) fn supported(
     attachments: u32,
-    flags: wgpu::DownlevelFlags,
-    format: wgpu::TextureFormatFeatures,
+    flags: horizon_vk::DownlevelFlags,
+    format: horizon_vk::TextureFormatFeatures,
 ) -> bool {
     attachments >= 2
-        && flags.contains(wgpu::DownlevelFlags::INDEPENDENT_BLEND)
-        && format
-            .allowed_usages
-            .contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
+        && flags.contains(horizon_vk::DownlevelFlags::INDEPENDENT_BLEND)
+        && format.allowed_usages.contains(
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
+        )
         && format
             .flags
-            .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
+            .contains(horizon_vk::TextureFormatFeatureFlags::BLENDABLE)
 }
 
-pub(crate) fn attachment(view: &wgpu::TextureView) -> wgpu::RenderPassColorAttachment<'_> {
-    wgpu::RenderPassColorAttachment {
+pub(crate) fn attachment(
+    view: &horizon_vk::TextureView,
+) -> horizon_vk::RenderPassColorAttachment<'_> {
+    horizon_vk::RenderPassColorAttachment {
         view,
         resolve_target: None,
         depth_slice: None,
-        ops: wgpu::Operations {
-            load: wgpu::LoadOp::Load,
-            store: wgpu::StoreOp::Store,
+        ops: horizon_vk::Operations {
+            load: horizon_vk::LoadOp::Load,
+            store: horizon_vk::StoreOp::Store,
         },
     }
 }
 
-pub(crate) fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
+pub(crate) fn clear(encoder: &mut horizon_vk::CommandEncoder, view: &horizon_vk::TextureView) {
     let mut color = attachment(view);
-    color.ops.load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+    color.ops.load = horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT);
+    encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
         label: Some("HUD coverage reset"),
         color_attachments: &[Some(color)],
         ..Default::default()
@@ -44,17 +47,17 @@ pub(crate) fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView
 }
 
 pub(crate) struct Pipeline {
-    plain: wgpu::RenderPipeline,
-    coverage: Option<wgpu::RenderPipeline>,
+    plain: horizon_vk::RenderPipeline,
+    coverage: Option<horizon_vk::RenderPipeline>,
 }
 
 impl Pipeline {
     /// `None` when `enabled` and the shader can't be given a coverage output (a resource
     /// pack's, which the caller then doesn't use).
     pub(crate) fn new(
-        device: &wgpu::Device,
-        desc: &wgpu::RenderPipelineDescriptor<'_>,
-        source: wgpu::ShaderSource<'_>,
+        device: &horizon_vk::Device,
+        desc: &horizon_vk::RenderPipelineDescriptor<'_>,
+        source: horizon_vk::ShaderSource<'_>,
         enabled: bool,
     ) -> Option<Self> {
         let coverage = if enabled {
@@ -68,7 +71,7 @@ impl Pipeline {
         })
     }
 
-    pub(crate) fn get(&self, coverage: bool) -> &wgpu::RenderPipeline {
+    pub(crate) fn get(&self, coverage: bool) -> &horizon_vk::RenderPipeline {
         if coverage {
             self.coverage.as_ref().expect("HUD coverage pipeline")
         } else {
@@ -82,52 +85,55 @@ impl Pipeline {
 /// returns and discard all apply to coverage.
 /// `None` for a fragment shader without a colour output at location 0.
 pub(super) fn pipeline(
-    device: &wgpu::Device,
-    desc: &wgpu::RenderPipelineDescriptor<'_>,
-    source: wgpu::ShaderSource<'_>,
-) -> Option<wgpu::RenderPipeline> {
+    device: &horizon_vk::Device,
+    desc: &horizon_vk::RenderPipelineDescriptor<'_>,
+    source: horizon_vk::ShaderSource<'_>,
+) -> Option<horizon_vk::RenderPipeline> {
     let mut desc = desc.clone();
     let fragment = desc.fragment.as_mut()?;
     let mut module = match source {
-        wgpu::ShaderSource::Wgsl(s) => naga::front::wgsl::parse_str(&s).ok()?,
-        wgpu::ShaderSource::Naga(m) => m.into_owned(),
+        horizon_vk::ShaderSource::Wgsl(s) => naga::front::wgsl::parse_str(&s).ok()?,
+        horizon_vk::ShaderSource::Naga(m) => m.into_owned(),
         _ => return None,
     };
     let mut primary = fragment.targets.first()?.clone()?;
     primary.format = HUD_FORMAT;
-    let blend = primary.blend.unwrap_or(wgpu::BlendState::REPLACE).color;
+    let blend = primary
+        .blend
+        .unwrap_or(horizon_vk::BlendState::REPLACE)
+        .color;
     let additive = matches!(
         (blend.src_factor, blend.dst_factor),
         (
-            wgpu::BlendFactor::One
-                | wgpu::BlendFactor::Src
-                | wgpu::BlendFactor::SrcAlpha
-                | wgpu::BlendFactor::Zero,
-            wgpu::BlendFactor::One
+            horizon_vk::BlendFactor::One
+                | horizon_vk::BlendFactor::Src
+                | horizon_vk::BlendFactor::SrcAlpha
+                | horizon_vk::BlendFactor::Zero,
+            horizon_vk::BlendFactor::One
         )
-    ) && blend.operation == wgpu::BlendOperation::Add;
+    ) && blend.operation == horizon_vk::BlendOperation::Add;
     wrap(&mut module, fragment.entry_point?, blend)?;
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: desc.label,
-        source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+        source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
     });
-    let over = wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::One,
-        dst_factor: wgpu::BlendFactor::OneMinusSrc,
-        operation: wgpu::BlendOperation::Add,
+    let over = horizon_vk::BlendComponent {
+        src_factor: horizon_vk::BlendFactor::One,
+        dst_factor: horizon_vk::BlendFactor::OneMinusSrc,
+        operation: horizon_vk::BlendOperation::Add,
     };
     let targets = [
         Some(primary),
-        Some(wgpu::ColorTargetState {
+        Some(horizon_vk::ColorTargetState {
             format: FORMAT,
-            blend: Some(wgpu::BlendState {
+            blend: Some(horizon_vk::BlendState {
                 color: over,
                 alpha: over,
             }),
             write_mask: if additive {
-                wgpu::ColorWrites::empty()
+                horizon_vk::ColorWrites::empty()
             } else {
-                wgpu::ColorWrites::RED
+                horizon_vk::ColorWrites::RED
             },
         }),
     ];
@@ -136,9 +142,9 @@ pub(super) fn pipeline(
     Some(device.create_render_pipeline(&desc))
 }
 
-fn wrap(module: &mut naga::Module, name: &str, blend: wgpu::BlendComponent) -> Option<()> {
+fn wrap(module: &mut naga::Module, name: &str, blend: horizon_vk::BlendComponent) -> Option<()> {
+    use horizon_vk::BlendFactor as B;
     use naga::{Expression as E, Statement as S, TypeInner as T};
-    use wgpu::BlendFactor as B;
     let span = naga::Span::UNDEFINED;
     let entry = module.entry_points.iter_mut().find(|e| e.name == name)?;
     // Checked before anything is taken apart: a resource pack's shader may have no colour.
@@ -246,7 +252,7 @@ fn wrap(module: &mut naga::Module, name: &str, blend: wgpu::BlendComponent) -> O
     let high = math(naga::MathFunction::Max, high, b);
     // A scalar cannot reproduce RGB-dependent replacement or inversion: surviving pixels
     // cover fully, so the later composite cannot leak world light through them.
-    let c = if blend.operation != wgpu::BlendOperation::Add {
+    let c = if blend.operation != horizon_vk::BlendOperation::Add {
         one
     } else {
         match (blend.src_factor, blend.dst_factor) {
@@ -346,36 +352,36 @@ mod tests {
 
     #[test]
     fn coverage_requires_two_attachments_and_independent_r8_blending() {
-        let flags = wgpu::DownlevelFlags::INDEPENDENT_BLEND;
-        let format = wgpu::TextureFormatFeatures {
-            allowed_usages: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            flags: wgpu::TextureFormatFeatureFlags::BLENDABLE,
+        let flags = horizon_vk::DownlevelFlags::INDEPENDENT_BLEND;
+        let format = horizon_vk::TextureFormatFeatures {
+            allowed_usages: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
+            flags: horizon_vk::TextureFormatFeatureFlags::BLENDABLE,
         };
         assert!(supported(2, flags, format));
         assert!(!supported(1, flags, format));
-        assert!(!supported(2, wgpu::DownlevelFlags::empty(), format));
+        assert!(!supported(2, horizon_vk::DownlevelFlags::empty(), format));
         assert!(!supported(
             2,
             flags,
-            wgpu::TextureFormatFeatures {
-                flags: wgpu::TextureFormatFeatureFlags::empty(),
+            horizon_vk::TextureFormatFeatures {
+                flags: horizon_vk::TextureFormatFeatureFlags::empty(),
                 ..format
             }
         ));
         assert!(!supported(
             2,
             flags,
-            wgpu::TextureFormatFeatures {
-                allowed_usages: wgpu::TextureUsages::TEXTURE_BINDING,
+            horizon_vk::TextureFormatFeatures {
+                allowed_usages: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 ..format
             }
         ));
         assert!(!supported(
             2,
             flags,
-            wgpu::TextureFormatFeatures {
-                allowed_usages: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            horizon_vk::TextureFormatFeatures {
+                allowed_usages: horizon_vk::TextureUsages::RENDER_ATTACHMENT,
                 ..format
             }
         ));
@@ -392,26 +398,26 @@ mod tests {
         else {
             return;
         };
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 "@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4(0.0); }".into(),
             ),
         });
-        let desc = wgpu::RenderPipelineDescriptor {
+        let desc = horizon_vk::RenderPipelineDescriptor {
             label: None,
             layout: None,
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+            depth_stencil: Some(horizon_vk::DepthStencilState {
+                format: horizon_vk::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
+                depth_compare: Some(horizon_vk::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -424,7 +430,7 @@ mod tests {
         let pipeline = Pipeline::new(
             &device,
             &desc,
-            wgpu::ShaderSource::Wgsl("invalid".into()),
+            horizon_vk::ShaderSource::Wgsl("invalid".into()),
             false,
         )
         .unwrap();
@@ -437,7 +443,7 @@ mod tests {
         wrap(
             &mut module,
             "fs_debug_line",
-            wgpu::BlendState::ALPHA_BLENDING.color,
+            horizon_vk::BlendState::ALPHA_BLENDING.color,
         )
         .unwrap();
         naga::valid::Validator::new(
@@ -455,7 +461,12 @@ mod tests {
              @fragment fn fs() -> Out { return Out(vec4(0.5), vec4(1.0)); }",
         )
         .unwrap();
-        wrap(&mut module, "fs", wgpu::BlendState::ALPHA_BLENDING.color).unwrap();
+        wrap(
+            &mut module,
+            "fs",
+            horizon_vk::BlendState::ALPHA_BLENDING.color,
+        )
+        .unwrap();
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all(),

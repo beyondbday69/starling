@@ -5,19 +5,19 @@
 use std::collections::BTreeMap;
 
 use horizon_shaders::{BufferObject, CustomImage, Format, Kind};
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 pub(super) struct PackImage {
     pub(super) def: CustomImage,
-    pub(super) format: wgpu::TextureFormat,
-    pub(super) dimension: wgpu::TextureViewDimension,
-    pub(super) view: Option<wgpu::TextureView>,
+    pub(super) format: horizon_vk::TextureFormat,
+    pub(super) dimension: horizon_vk::TextureViewDimension,
+    pub(super) view: Option<horizon_vk::TextureView>,
     /// Last frame's contents, for a pass that samples and stores the image (`copied`).
-    pub(super) copy: Option<wgpu::TextureView>,
+    pub(super) copy: Option<horizon_vk::TextureView>,
     pub(super) copied: bool,
     /// The contents before a compute pass that reads them so (`snapshot`), apart from `copy`,
     /// which a later pass may still sample.
-    pub(super) before: Option<wgpu::TextureView>,
+    pub(super) before: Option<horizon_vk::TextureView>,
     pub(super) snapshotted: bool,
     /// The render size the image was made for (relative images follow it).
     made_for: [u32; 2],
@@ -31,10 +31,13 @@ impl PackImage {
         self.made_for = [0; 2];
     }
 
-    pub(super) fn sample_type(&self, features: wgpu::Features) -> wgpu::TextureSampleType {
+    pub(super) fn sample_type(
+        &self,
+        features: horizon_vk::Features,
+    ) -> horizon_vk::TextureSampleType {
         self.format
             .sample_type(None, Some(features))
-            .unwrap_or(wgpu::TextureSampleType::Float { filterable: false })
+            .unwrap_or(horizon_vk::TextureSampleType::Float { filterable: false })
     }
 }
 
@@ -45,11 +48,11 @@ pub(super) fn images(defs: Vec<CustomImage>, packed_float: bool) -> Vec<PackImag
         .map(|def| PackImage {
             format: format(def.format, packed_float),
             dimension: if def.is_1d() {
-                wgpu::TextureViewDimension::D1
+                horizon_vk::TextureViewDimension::D1
             } else if def.is_3d() {
-                wgpu::TextureViewDimension::D3
+                horizon_vk::TextureViewDimension::D3
             } else {
-                wgpu::TextureViewDimension::D2
+                horizon_vk::TextureViewDimension::D2
             },
             def,
             view: None,
@@ -63,11 +66,11 @@ pub(super) fn images(defs: Vec<CustomImage>, packed_float: bool) -> Vec<PackImag
 }
 
 /// The texture dimension a view of `view` needs.
-fn texture_dimension(view: wgpu::TextureViewDimension) -> wgpu::TextureDimension {
+fn texture_dimension(view: horizon_vk::TextureViewDimension) -> horizon_vk::TextureDimension {
     match view {
-        wgpu::TextureViewDimension::D1 => wgpu::TextureDimension::D1,
-        wgpu::TextureViewDimension::D3 => wgpu::TextureDimension::D3,
-        _ => wgpu::TextureDimension::D2,
+        horizon_vk::TextureViewDimension::D1 => horizon_vk::TextureDimension::D1,
+        horizon_vk::TextureViewDimension::D3 => horizon_vk::TextureDimension::D3,
+        _ => horizon_vk::TextureDimension::D2,
     }
 }
 
@@ -75,8 +78,8 @@ fn texture_dimension(view: wgpu::TextureViewDimension) -> wgpu::TextureDimension
 /// `R11F_G11F_B10F` is itself where the device stores into it (`packed_float`): no alpha, so it
 /// reads 1 there, as Iris 1.11.7 read it with a probe pack of ours (#10490); elsewhere an
 /// `Rgba16Float` stand-in, which keeps an alpha.
-pub(super) fn format(f: Format, packed_float: bool) -> wgpu::TextureFormat {
-    use wgpu::TextureFormat as T;
+pub(super) fn format(f: Format, packed_float: bool) -> horizon_vk::TextureFormat {
+    use horizon_vk::TextureFormat as T;
     let pick = |r, rg, rgba| match f.channels {
         1 => r,
         2 => rg,
@@ -104,7 +107,7 @@ pub(super) fn format(f: Format, packed_float: bool) -> wgpu::TextureFormat {
 /// Whether this device can make `def`: its format's features, and a size in pixels within the
 /// device's limits.
 pub(super) fn makeable(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     def: &CustomImage,
     packed_float: bool,
 ) -> Result<(), String> {
@@ -135,7 +138,7 @@ pub(super) fn makeable(
 
 /// Makes the images that are missing or sized for another render size; whether it made any.
 pub(super) fn resize_images(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     images: &mut [PackImage],
     size: [u32; 2],
 ) -> bool {
@@ -152,9 +155,9 @@ pub(super) fn resize_images(
         let [width, height] = [width.min(largest), height.min(largest)];
         let make = |usage| {
             device
-                .create_texture(&wgpu::TextureDescriptor {
+                .create_texture(&horizon_vk::TextureDescriptor {
                     label: Some(&image.def.name),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width,
                         height,
                         depth_or_array_layers: depth,
@@ -163,34 +166,36 @@ pub(super) fn resize_images(
                     sample_count: 1,
                     dimension: texture_dimension(image.dimension),
                     format: image.format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
+                    usage: horizon_vk::TextureUsages::TEXTURE_BINDING | usage,
                     view_formats: &[],
                 })
                 .create_view(&Default::default())
         };
         // Atomics on a texture need it made for them (Metal ignores them otherwise).
-        let atomic = device.features().contains(wgpu::Features::TEXTURE_ATOMIC)
+        let atomic = device
+            .features()
+            .contains(horizon_vk::Features::TEXTURE_ATOMIC)
             && matches!(
                 image.format,
-                wgpu::TextureFormat::R32Sint | wgpu::TextureFormat::R32Uint
+                horizon_vk::TextureFormat::R32Sint | horizon_vk::TextureFormat::R32Uint
             );
         let atomic = if atomic {
-            wgpu::TextureUsages::STORAGE_ATOMIC
+            horizon_vk::TextureUsages::STORAGE_ATOMIC
         } else {
-            wgpu::TextureUsages::empty()
+            horizon_vk::TextureUsages::empty()
         };
         image.view = Some(make(
-            wgpu::TextureUsages::STORAGE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC
+            horizon_vk::TextureUsages::STORAGE_BINDING
+                | horizon_vk::TextureUsages::COPY_DST
+                | horizon_vk::TextureUsages::COPY_SRC
                 | atomic,
         ));
-        image.copy = image
-            .copied
-            .then(|| make(wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::STORAGE_BINDING));
-        image.before = image
-            .snapshotted
-            .then(|| make(wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::STORAGE_BINDING));
+        image.copy = image.copied.then(|| {
+            make(horizon_vk::TextureUsages::COPY_DST | horizon_vk::TextureUsages::STORAGE_BINDING)
+        });
+        image.before = image.snapshotted.then(|| {
+            make(horizon_vk::TextureUsages::COPY_DST | horizon_vk::TextureUsages::STORAGE_BINDING)
+        });
         image.made_for = size;
     }
     made
@@ -200,7 +205,7 @@ pub(super) fn resize_images(
 pub(super) const IMAGES: usize = 64;
 
 /// Copies `image` as it is before a compute pass whose loads read it so.
-pub(super) fn snapshot(encoder: &mut wgpu::CommandEncoder, image: &PackImage) {
+pub(super) fn snapshot(encoder: &mut horizon_vk::CommandEncoder, image: &PackImage) {
     if let (Some(view), Some(before)) = (&image.view, &image.before) {
         encoder.copy_texture_to_texture(
             view.texture().as_image_copy(),
@@ -212,7 +217,7 @@ pub(super) fn snapshot(encoder: &mut wgpu::CommandEncoder, image: &PackImage) {
 
 /// Copies the images of `mask` (bit n: image n), which a pass samples and stores, for that pass
 /// to sample.
-pub(super) fn copy(encoder: &mut wgpu::CommandEncoder, images: &[PackImage], mask: u64) {
+pub(super) fn copy(encoder: &mut horizon_vk::CommandEncoder, images: &[PackImage], mask: u64) {
     for (_, image) in images
         .iter()
         .enumerate()
@@ -231,11 +236,11 @@ pub(super) fn copy(encoder: &mut wgpu::CommandEncoder, images: &[PackImage], mas
 /// Clears the images the pack clears before each frame: with `clear_texture` where the device
 /// has it (`clear`), else by copying from `zeros`, a buffer of zeros made large enough.
 pub(super) fn clear(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
+    device: &horizon_vk::Device,
+    encoder: &mut horizon_vk::CommandEncoder,
     images: &[PackImage],
     clear: bool,
-    zeros: &mut Option<wgpu::Buffer>,
+    zeros: &mut Option<horizon_vk::Buffer>,
 ) {
     for view in images
         .iter()
@@ -256,10 +261,10 @@ pub(super) fn clear(
         let bytes = row * u64::from(rows);
         if zeros.as_ref().is_none_or(|z| z.size() < bytes) {
             // New buffers start zeroed.
-            *zeros = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            *zeros = Some(device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Shader pack image zeros"),
                 size: bytes,
-                usage: wgpu::BufferUsages::COPY_SRC,
+                usage: horizon_vk::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }));
         }
@@ -270,21 +275,21 @@ pub(super) fn clear(
             for y in (0..size.height).step_by(rows as usize) {
                 let height = rows.min(size.height - y);
                 encoder.copy_buffer_to_texture(
-                    wgpu::TexelCopyBufferInfo {
+                    horizon_vk::TexelCopyBufferInfo {
                         buffer,
-                        layout: wgpu::TexelCopyBufferLayout {
+                        layout: horizon_vk::TexelCopyBufferLayout {
                             offset: 0,
                             bytes_per_row: Some(row as u32),
                             rows_per_image: Some(height),
                         },
                     },
-                    wgpu::TexelCopyTextureInfo {
+                    horizon_vk::TexelCopyTextureInfo {
                         texture,
                         mip_level: 0,
-                        origin: wgpu::Origin3d { x: 0, y, z },
-                        aspect: wgpu::TextureAspect::All,
+                        origin: horizon_vk::Origin3d { x: 0, y, z },
+                        aspect: horizon_vk::TextureAspect::All,
                     },
-                    wgpu::Extent3d {
+                    horizon_vk::Extent3d {
                         width: size.width,
                         height,
                         depth_or_array_layers: 1,
@@ -303,19 +308,19 @@ const ZEROS: u64 = 4 << 20;
 /// of the declared format, cleared before every pass that binds it; loads and stores outside
 /// that texel are out of bounds (with the same probe pack on Vulkan, the loads read zero).
 pub(super) struct StandIn {
-    format: wgpu::TextureFormat,
-    dimension: wgpu::TextureViewDimension,
-    pub(super) view: wgpu::TextureView,
-    zeros: wgpu::Buffer,
+    format: horizon_vk::TextureFormat,
+    dimension: horizon_vk::TextureViewDimension,
+    pub(super) view: horizon_vk::TextureView,
+    zeros: horizon_vk::Buffer,
 }
 
 impl StandIn {
     /// Zero again, before a pass that binds it.
-    pub(super) fn clear(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub(super) fn clear(&self, encoder: &mut horizon_vk::CommandEncoder) {
         encoder.copy_buffer_to_texture(
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &self.zeros,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: None,
                     rows_per_image: None,
@@ -327,28 +332,30 @@ impl StandIn {
     }
 }
 
-pub(super) fn reset_stand_ins(device: &wgpu::Device, images: &mut Vec<StandIn>) {
+pub(super) fn reset_stand_ins(device: &horizon_vk::Device, images: &mut Vec<StandIn>) {
     let wanted = images.iter().map(|i| (i.format, i.dimension)).collect();
     *images = stand_ins(device, wanted);
 }
 
 /// One stand-in for each format and dimension of `wanted`.
 pub(super) fn stand_ins(
-    device: &wgpu::Device,
-    wanted: Vec<(wgpu::TextureFormat, wgpu::TextureViewDimension)>,
+    device: &horizon_vk::Device,
+    wanted: Vec<(horizon_vk::TextureFormat, horizon_vk::TextureViewDimension)>,
 ) -> Vec<StandIn> {
     wanted
         .into_iter()
         .map(|(format, dimension)| {
-            let atomic = device.features().contains(wgpu::Features::TEXTURE_ATOMIC)
+            let atomic = device
+                .features()
+                .contains(horizon_vk::Features::TEXTURE_ATOMIC)
                 && matches!(
                     format,
-                    wgpu::TextureFormat::R32Sint | wgpu::TextureFormat::R32Uint
+                    horizon_vk::TextureFormat::R32Sint | horizon_vk::TextureFormat::R32Uint
                 );
             let view = device
-                .create_texture(&wgpu::TextureDescriptor {
+                .create_texture(&horizon_vk::TextureDescriptor {
                     label: Some("Shader pack image stand-in"),
-                    size: wgpu::Extent3d {
+                    size: horizon_vk::Extent3d {
                         width: 1,
                         height: 1,
                         depth_or_array_layers: 1,
@@ -357,22 +364,22 @@ pub(super) fn stand_ins(
                     sample_count: 1,
                     dimension: texture_dimension(dimension),
                     format,
-                    usage: wgpu::TextureUsages::STORAGE_BINDING
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::COPY_SRC
+                    usage: horizon_vk::TextureUsages::STORAGE_BINDING
+                        | horizon_vk::TextureUsages::COPY_DST
+                        | horizon_vk::TextureUsages::COPY_SRC
                         | if atomic {
-                            wgpu::TextureUsages::STORAGE_ATOMIC
+                            horizon_vk::TextureUsages::STORAGE_ATOMIC
                         } else {
-                            wgpu::TextureUsages::empty()
+                            horizon_vk::TextureUsages::empty()
                         },
                     view_formats: &[],
                 })
                 .create_view(&Default::default());
             // New buffers start zeroed; one texel is at most 16 bytes.
-            let zeros = device.create_buffer(&wgpu::BufferDescriptor {
+            let zeros = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Shader pack image stand-in zeros"),
                 size: 16,
-                usage: wgpu::BufferUsages::COPY_SRC,
+                usage: horizon_vk::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             });
             StandIn {
@@ -388,8 +395,8 @@ pub(super) fn stand_ins(
 /// The stand-in of this format and dimension.
 pub(super) fn stand_in(
     stand_ins: &[StandIn],
-    format: wgpu::TextureFormat,
-    dimension: wgpu::TextureViewDimension,
+    format: horizon_vk::TextureFormat,
+    dimension: horizon_vk::TextureViewDimension,
 ) -> Option<&StandIn> {
     stand_ins
         .iter()
@@ -398,12 +405,12 @@ pub(super) fn stand_in(
 
 /// The pack's storage buffers, bound in set 4.
 pub(super) struct Buffers {
-    pub(super) layout: wgpu::BindGroupLayout,
+    pub(super) layout: horizon_vk::BindGroupLayout,
     objects: BTreeMap<u32, BufferObject>,
     /// The fewest bytes each one's shaders bind it as (`Post::buffer_minimums`).
     minimums: BTreeMap<u32, u64>,
-    pub(super) group: Option<wgpu::BindGroup>,
-    buffers: Vec<wgpu::Buffer>,
+    pub(super) group: Option<horizon_vk::BindGroup>,
+    buffers: Vec<horizon_vk::Buffer>,
     made_for: [u32; 2],
 }
 
@@ -417,25 +424,25 @@ impl Buffers {
     /// The layout of `objects`, bound in `stages`; each buffer is at least its entry in
     /// `minimums` long.
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         objects: BTreeMap<u32, BufferObject>,
         minimums: BTreeMap<u32, u64>,
-        stages: wgpu::ShaderStages,
+        stages: horizon_vk::ShaderStages,
     ) -> Self {
         let entries: Vec<_> = objects
             .keys()
-            .map(|&binding| wgpu::BindGroupLayoutEntry {
+            .map(|&binding| horizon_vk::BindGroupLayoutEntry {
                 binding,
                 visibility: stages,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                ty: horizon_vk::BindingType::Buffer {
+                    ty: horizon_vk::BufferBindingType::Storage { read_only: false },
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
                 count: None,
             })
             .collect();
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Shader pack buffers"),
             entries: &entries,
         });
@@ -451,7 +458,7 @@ impl Buffers {
 
     /// Makes the buffers (again, when one depends on the render size and it changed): their
     /// contents start zeroed and persist across frames.
-    pub(super) fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+    pub(super) fn resize(&mut self, device: &horizon_vk::Device, size: [u32; 2]) {
         let relative = self
             .objects
             .values()
@@ -483,16 +490,16 @@ impl Buffers {
                     Some(data) => {
                         let mut contents = data.to_vec();
                         contents.resize(size as usize, 0);
-                        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
                             label: Some("Shader pack buffer"),
                             contents: &contents,
-                            usage: wgpu::BufferUsages::STORAGE,
+                            usage: horizon_vk::BufferUsages::STORAGE,
                         })
                     }
-                    None => device.create_buffer(&wgpu::BufferDescriptor {
+                    None => device.create_buffer(&horizon_vk::BufferDescriptor {
                         label: Some("Shader pack buffer"),
                         size,
-                        usage: wgpu::BufferUsages::STORAGE,
+                        usage: horizon_vk::BufferUsages::STORAGE,
                         mapped_at_creation: false,
                     }),
                 }
@@ -502,12 +509,12 @@ impl Buffers {
             .objects
             .keys()
             .zip(&self.buffers)
-            .map(|(&binding, b)| wgpu::BindGroupEntry {
+            .map(|(&binding, b)| horizon_vk::BindGroupEntry {
                 binding,
                 resource: b.as_entire_binding(),
             })
             .collect();
-        self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        self.group = Some(device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Shader pack buffers"),
             layout: &self.layout,
             entries: &entries,
@@ -533,7 +540,7 @@ fn buffer_size(object: &BufferObject, render: [u32; 2], least: u64) -> u64 {
 pub(super) struct Dump {
     name: String,
     frame: u32,
-    pending: Option<(wgpu::Buffer, usize, [u32; 3], u32)>,
+    pending: Option<(horizon_vk::Buffer, usize, [u32; 3], u32)>,
 }
 
 impl Dump {
@@ -547,12 +554,14 @@ impl Dump {
     }
 
     /// Reads last frame's copy, once its commands ran.
-    pub(super) fn read(&mut self, device: &wgpu::Device) {
+    pub(super) fn read(&mut self, device: &horizon_vk::Device) {
         let Some((buffer, texel, [w, h, d], row)) = self.pending.take() else {
             return;
         };
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::Wait {
+        buffer
+            .slice(..)
+            .map_async(horizon_vk::MapMode::Read, |_| {});
+        let _ = device.poll(horizon_vk::PollType::Wait {
             submission_index: None,
             timeout: None,
         });
@@ -581,8 +590,8 @@ impl Dump {
     /// Copies the image for `read` every 60 frames.
     pub(super) fn copy(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         images: &[PackImage],
     ) {
         self.frame += 1;
@@ -596,17 +605,17 @@ impl Dump {
         let size = view.texture().size();
         let texel = image.format.block_copy_size(None).unwrap_or(4) as usize;
         let row = (size.width as usize * texel).next_multiple_of(256) as u32;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack image dump"),
             size: u64::from(row) * u64::from(size.height) * u64::from(size.depth_or_array_layers),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
             view.texture().as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(row),
                     rows_per_image: Some(size.height),

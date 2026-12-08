@@ -46,18 +46,24 @@ const GUI: client::hud::GuiScale = client::hud::GuiScale {
 static VIEWS: Mutex<Vec<WorldView>> = Mutex::new(Vec::new());
 static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Each drawn view's id, size and a copy of its picture on its way back.
-static DRAWN: Mutex<Vec<(u64, [u32; 2], wgpu::TextureFormat, wgpu::Buffer)>> =
+static DRAWN: Mutex<Vec<(u64, [u32; 2], horizon_vk::TextureFormat, horizon_vk::Buffer)>> =
     Mutex::new(Vec::new());
-static DEVICE: Mutex<Option<wgpu::Device>> = Mutex::new(None);
+static DEVICE: Mutex<Option<horizon_vk::Device>> = Mutex::new(None);
 /// What each push of the last frame returned.
 type Pushed = Result<(), (u64, WorldViewRefusalReason)>;
 static PUSHED: Mutex<Vec<Pushed>> = Mutex::new(Vec::new());
 /// Each view drawn this frame: its id, parent and nesting depth, in the order drawn, and its
 /// target.
 static ORDER: Mutex<Vec<(u64, Option<u64>, u32)>> = Mutex::new(Vec::new());
-static TARGETS: Mutex<Vec<(u64, wgpu::Texture)>> = Mutex::new(Vec::new());
+static TARGETS: Mutex<Vec<(u64, horizon_vk::Texture)>> = Mutex::new(Vec::new());
 /// In a parent's `world_view_drawn`: the parent, its child and a copy of the child's picture.
-type Copied = (u64, u64, [u32; 2], wgpu::TextureFormat, wgpu::Buffer);
+type Copied = (
+    u64,
+    u64,
+    [u32; 2],
+    horizon_vk::TextureFormat,
+    horizon_vk::Buffer,
+);
 static IN_PARENT: Mutex<Vec<Copied>> = Mutex::new(Vec::new());
 fn ask_views(views: &mut WorldViews) {
     ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -73,22 +79,22 @@ fn ask_views(views: &mut WorldViews) {
 }
 /// A buffer `texture`'s picture is copied into, in `encoder`'s order.
 fn copy_out(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
-    texture: &wgpu::Texture,
-) -> wgpu::Buffer {
-    let row = (texture.width() * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+    device: &horizon_vk::Device,
+    encoder: &mut horizon_vk::CommandEncoder,
+    texture: &horizon_vk::Texture,
+) -> horizon_vk::Buffer {
+    let row = (texture.width() * 4).next_multiple_of(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: u64::from(row * texture.height()),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
+            layout: horizon_vk::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(row),
                 rows_per_image: None,
@@ -154,22 +160,22 @@ fn drawn_views() -> Vec<(u64, [u32; 2], Vec<[u8; 4]>)> {
 /// The RGBA pixels of a `copy_out` buffer once the GPU is done with it.
 fn read_back(
     [width, height]: [u32; 2],
-    format: wgpu::TextureFormat,
-    buffer: wgpu::Buffer,
+    format: horizon_vk::TextureFormat,
+    buffer: horizon_vk::Buffer,
 ) -> Vec<[u8; 4]> {
     let device = DEVICE.lock().unwrap().clone();
     let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    slice.map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
     device
         .as_ref()
         .unwrap()
-        .poll(wgpu::PollType::wait_indefinitely())
+        .poll(horizon_vk::PollType::wait_indefinitely())
         .unwrap();
     let bytes = slice.get_mapped_range().unwrap();
     let row = bytes.len() / height as usize;
     let bgra = matches!(
         format,
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        horizon_vk::TextureFormat::Bgra8Unorm | horizon_vk::TextureFormat::Bgra8UnormSrgb
     );
     assert!(
         format.block_copy_size(None) == Some(4),

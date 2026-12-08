@@ -1,8 +1,8 @@
 //! Original asset-free post-output regressions, using only the public shader format.
 use super::*;
 use crate::{gfx::Frame, hud::HudBatch};
+use horizon_vk::TextureFormat as T;
 use std::io::{Cursor, Write};
-use wgpu::TextureFormat as T;
 
 const VERTEX: &str = "#version 120\nvarying vec2 uv;\nvoid main() { uv=gl_MultiTexCoord0.xy; gl_Position=ftransform(); }\n";
 
@@ -152,9 +152,9 @@ fn pack(
 }
 
 pub(super) struct Fixture {
-    pub(super) adapter: wgpu::Adapter,
-    pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
+    pub(super) adapter: horizon_vk::Adapter,
+    pub(super) device: horizon_vk::Device,
+    pub(super) queue: horizon_vk::Queue,
 }
 
 impl Fixture {
@@ -164,11 +164,12 @@ impl Fixture {
             eprintln!("Post destination test skipped: no GPU adapter");
             return None;
         };
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }))
-        .expect("GPU device for destination contract");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+                required_limits: adapter.limits(),
+                ..Default::default()
+            }))
+            .expect("GPU device for destination contract");
         eprintln!("Post destination adapter: {:?}", adapter.get_info());
         Some(Self {
             adapter,
@@ -177,22 +178,22 @@ impl Fixture {
         })
     }
 
-    fn texture(&self, size: [u32; 2], format: T) -> wgpu::TextureView {
+    fn texture(&self, size: [u32; 2], format: T) -> horizon_vk::TextureView {
         self.device
-            .create_texture(&wgpu::TextureDescriptor {
+            .create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Original post destination fixture"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: size[0],
                     height: size[1],
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             })
             .create_view(&Default::default())
@@ -262,11 +263,11 @@ impl Fixture {
         let world = self.texture(size, T::Rgba8Unorm);
         let depth = self.texture(size, T::Depth32Float);
         let screen = self.texture(size, T::Rgba8Unorm);
-        let stride = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let read = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let stride = horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let read = self.device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(stride * size[1]),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let hud = HudBatch::scratch(size);
@@ -287,9 +288,9 @@ impl Fixture {
         );
         encoder.copy_texture_to_buffer(
             screen.texture().as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     bytes_per_row: Some(stride),
                     ..Default::default()
                 },
@@ -297,9 +298,9 @@ impl Fixture {
             screen.texture().size(),
         );
         self.queue.submit([encoder.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
+            .poll(horizon_vk::PollType::wait_indefinitely())
             .unwrap();
         read.slice(..)
             .get_mapped_range()

@@ -80,7 +80,7 @@ fn only_buffers_drawn_into_or_flipped_get_a_second_texture() {
             );
         }
     }
-    let shared = |sides: &[wgpu::TextureView; 2]| sides[0].texture() == sides[1].texture();
+    let shared = |sides: &[horizon_vk::TextureView; 2]| sides[0].texture() == sides[1].texture();
     let targets = post.targets.as_ref().expect("rendered");
     for (b, single) in [(1, false), (2, true), (4, false)] {
         let sides = targets.color[b].as_ref().expect("used buffer");

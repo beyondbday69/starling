@@ -38,7 +38,7 @@ impl Game<'_> {
                 "wait_ms":r.last_wait.as_secs_f32()*1000.0,"resident_sections":r.resident_sections(),
                 "uploaded_bytes_total":r.uploaded_bytes,"arena_bytes":arena,"section_vertex_bytes":vertices,
                 "gpu_profile_requested":crate::performance::gpu_profile(),
-                "gpu_timestamp_supported":r.device.features().contains(wgpu::Features::TIMESTAMP_QUERY)});
+                "gpu_timestamp_supported":r.device.features().contains(horizon_vk::Features::TIMESTAMP_QUERY)});
         }
         context
     }

@@ -19,7 +19,7 @@ pub struct NativePack {
     pub vanilla_clouds: bool,
     pub vanilla_sun: bool,
     pub vanilla_stars: bool,
-    pub weather: Option<wgpu::RenderPipeline>,
+    pub weather: Option<horizon_vk::RenderPipeline>,
     /// The draw of the shadow map the stages read, if the pack asks for one.
     pub shadow: Option<NativeShadow>,
     /// `[displacement]`'s grid, while it is on and the resource packs have height maps.
@@ -86,18 +86,18 @@ impl NativePack {
     /// Also returns its stages' labels, in the order they draw. Errors name the stage wgpu
     /// refused.
     pub fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         terrain: &TerrainShape<'_>,
         report: Report,
         constants: &[(String, f64)],
         lights: super::block_light::LightTable,
-        tlas: Option<&wgpu::Tlas>,
+        tlas: Option<&horizon_vk::Tlas>,
     ) -> Result<(Self, Vec<String>), String> {
         // A backend may refuse a layout or pipeline the pack asks for (a stage's bindings
         // past its sampled-texture limit, say, as OpenGL's 16 was before #10095): the pack
         // is refused with that error instead of a validation panic in the renderer.
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
         let built = Self::build(device, queue, terrain, report, constants, lights, tlas);
         let refused = pollster::block_on(scope.pop());
         match (built, refused) {
@@ -108,13 +108,13 @@ impl NativePack {
     }
 
     fn build(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         terrain: &TerrainShape<'_>,
         report: Report,
         constants: &[(String, f64)],
         lights: super::block_light::LightTable,
-        tlas: Option<&wgpu::Tlas>,
+        tlas: Option<&horizon_vk::Tlas>,
     ) -> Result<(Self, Vec<String>), String> {
         let (globals, format) = (terrain.globals, terrain.format);
         let textures = super::native_post::pack_textures(device, queue, &report);
@@ -325,7 +325,7 @@ mod tests {
         let mut limits = adapter.limits();
         limits.max_sampled_textures_per_shader_stage = 16;
         let Ok((device, queue)) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
                 required_limits: limits,
                 ..Default::default()
             }))
@@ -334,16 +334,16 @@ mod tests {
         };
         // The terrain's group 0: its uniform and the 10 sampled textures (_terrain.wgsl_'s
         // 8 sprite arrays, the lightmap and the emission thresholds).
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        let entry = |binding, ty| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
             ty,
             count: None,
         };
         let mut entries = vec![entry(
             0,
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
@@ -351,18 +351,18 @@ mod tests {
         entries.extend((1..=10).map(|binding| {
             entry(
                 binding,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                    view_dimension: horizon_vk::TextureViewDimension::D2,
                     multisampled: false,
                 },
             )
         }));
-        let globals = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let globals = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: None,
             entries: &entries,
         });
-        let empty = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let empty = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: None,
             entries: &[],
         });
@@ -370,7 +370,7 @@ mod tests {
             globals: &globals,
             flat: None,
             sprites: [1.0, 2048.0],
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
             linear: false,
             sprite_tags: &[],
             sprite_materials: &[],

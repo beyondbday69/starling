@@ -8,11 +8,11 @@
 /// on the swapchain afterwards.
 #[derive(Default)]
 pub struct Readback {
-    texture: Option<wgpu::Texture>,
+    texture: Option<horizon_vk::Texture>,
     /// The 8-bit texture `finish` put the frame on, where the swapchain image can't be read
     /// back; `present` then draws it instead of `texture`.
-    finished: Option<wgpu::Texture>,
-    blitter: Option<(wgpu::TextureFormat, wgpu::util::TextureBlitter)>,
+    finished: Option<horizon_vk::Texture>,
+    blitter: Option<(horizon_vk::TextureFormat, horizon_vk::util::TextureBlitter)>,
     /// A frame drew into `texture` (or `finished`) and still has to reach the swapchain.
     drawn: bool,
 }
@@ -24,13 +24,16 @@ impl Readback {
     /// cannot be copied from.
     pub fn target(
         &mut self,
-        device: &wgpu::Device,
-        surface: &wgpu::Texture,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        surface: &horizon_vk::Texture,
+        format: horizon_vk::TextureFormat,
         screenshot: bool,
-    ) -> Option<wgpu::Texture> {
+    ) -> Option<horizon_vk::Texture> {
         if format == surface.format().remove_srgb_suffix()
-            && (!screenshot || surface.usage().contains(wgpu::TextureUsages::COPY_SRC))
+            && (!screenshot
+                || surface
+                    .usage()
+                    .contains(horizon_vk::TextureUsages::COPY_SRC))
         {
             return None;
         }
@@ -39,16 +42,16 @@ impl Readback {
             .as_ref()
             .is_none_or(|t| t.size() != surface.size() || t.format() != format)
         {
-            self.texture = Some(device.create_texture(&wgpu::TextureDescriptor {
+            self.texture = Some(device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Horizon screenshot frame"),
                 size: surface.size(),
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::COPY_SRC
+                    | horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             }));
         }
@@ -62,33 +65,37 @@ impl Readback {
     /// from, a texture of its own that `present` then draws there.
     pub fn finish(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        surface: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        surface: &horizon_vk::Texture,
         screenshot: bool,
-    ) -> Option<wgpu::Texture> {
+    ) -> Option<horizon_vk::Texture> {
         let frame = self.texture.clone().filter(|_| self.drawn)?;
         let format = surface.format().remove_srgb_suffix();
-        let target = if !screenshot || surface.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+        let target = if !screenshot
+            || surface
+                .usage()
+                .contains(horizon_vk::TextureUsages::COPY_SRC)
+        {
             self.drawn = false;
             surface.clone()
         } else {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
+            let texture = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Horizon finished frame"),
                 size: frame.size(),
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::COPY_SRC
+                    | horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             self.finished = Some(texture.clone());
             texture
         };
-        let view = target.create_view(&wgpu::TextureViewDescriptor {
+        let view = target.create_view(&horizon_vk::TextureViewDescriptor {
             format: Some(format),
             ..Default::default()
         });
@@ -100,9 +107,9 @@ impl Readback {
     /// when this frame drew straight into it.
     pub fn present(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        surface: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        surface: &horizon_vk::Texture,
     ) {
         let finished = self.finished.take();
         if !std::mem::take(&mut self.drawn) {
@@ -117,15 +124,15 @@ impl Readback {
     /// Draws `frame` onto the swapchain image (or offscreen target) `surface`.
     pub fn draw_onto(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::Texture,
-        surface: &wgpu::Texture,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        frame: &horizon_vk::Texture,
+        surface: &horizon_vk::Texture,
     ) {
         // The frame's passes write the swapchain through its non-sRGB view
         // (`view_formats`), so the copy goes there unconverted too.
         let format = surface.format().remove_srgb_suffix();
-        let target = surface.create_view(&wgpu::TextureViewDescriptor {
+        let target = surface.create_view(&horizon_vk::TextureViewDescriptor {
             format: Some(format),
             ..Default::default()
         });
@@ -136,19 +143,20 @@ impl Readback {
     /// as an 8-bit frame holds it, for a screenshot to read back.
     pub fn unorm_copy(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::Texture,
-        format: wgpu::TextureFormat,
-    ) -> wgpu::Texture {
-        let copy = device.create_texture(&wgpu::TextureDescriptor {
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        frame: &horizon_vk::Texture,
+        format: horizon_vk::TextureFormat,
+    ) -> horizon_vk::Texture {
+        let copy = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Horizon screenshot copy"),
             size: frame.size(),
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let target = copy.create_view(&Default::default());
@@ -158,14 +166,17 @@ impl Readback {
 
     fn blit(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        source: &wgpu::Texture,
-        target: &wgpu::TextureView,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
+        source: &horizon_vk::Texture,
+        target: &horizon_vk::TextureView,
+        format: horizon_vk::TextureFormat,
     ) {
         if self.blitter.as_ref().is_none_or(|b| b.0 != format) {
-            self.blitter = Some((format, wgpu::util::TextureBlitter::new(device, format)));
+            self.blitter = Some((
+                format,
+                horizon_vk::util::TextureBlitter::new(device, format),
+            ));
         }
         let source = source.create_view(&Default::default());
         if let Some((_, blitter)) = &self.blitter {
@@ -178,56 +189,65 @@ impl Readback {
 mod tests {
     use super::*;
 
-    const F: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+    const F: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Bgra8Unorm;
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
     }
 
-    fn texture(device: &wgpu::Device, usage: wgpu::TextureUsages) -> wgpu::Texture {
-        device.create_texture(&wgpu::TextureDescriptor {
+    fn texture(
+        device: &horizon_vk::Device,
+        usage: horizon_vk::TextureUsages,
+    ) -> horizon_vk::Texture {
+        device.create_texture(&horizon_vk::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: 70,
                 height: 3,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format: F,
             usage,
             view_formats: &[],
         })
     }
 
-    fn clear(encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture, color: wgpu::Color) {
+    fn clear(
+        encoder: &mut horizon_vk::CommandEncoder,
+        texture: &horizon_vk::Texture,
+        color: horizon_vk::Color,
+    ) {
         let view = texture.create_view(&Default::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &view,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(color),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(color),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
         });
     }
 
-    fn read(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
-        buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    fn read(device: &horizon_vk::Device, buffer: &horizon_vk::Buffer) -> Vec<u8> {
+        buffer.map_async(horizon_vk::MapMode::Read, .., |r| r.unwrap());
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         buffer.get_mapped_range(..).unwrap().to_vec()
     }
 
     /// The last pixel of the last row of a 70x3 frame read back by `copy_frame`.
-    fn last_pixel(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
+    fn last_pixel(device: &horizon_vk::Device, buffer: &horizon_vk::Buffer) -> Vec<u8> {
         let pixels = read(device, buffer);
         let row = 70usize * 4;
         let last = row.next_multiple_of(256) * 2 + row - 4;
@@ -248,13 +268,14 @@ mod tests {
         // Sampled only so the test can look at what reached it.
         let surface = texture(
             &device,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
         );
         let check = texture(
             &device,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         );
-        let blitter = wgpu::util::TextureBlitter::new(&device, F);
+        let blitter = horizon_vk::util::TextureBlitter::new(&device, F);
         let mut readback = Readback::default();
         let colors = [
             (1.0, [0, 0, 255, 255]),
@@ -262,13 +283,13 @@ mod tests {
             (0.0, [255, 0, 0, 255]),
         ];
         for (r, bgra) in colors {
-            let color = wgpu::Color {
+            let color = horizon_vk::Color {
                 r,
                 g: 0.0,
                 b: 1.0 - r,
                 a: 1.0,
             };
-            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
             let mut encoder = device.create_command_encoder(&Default::default());
             let frame = readback
                 .target(&device, &surface, F, true)
@@ -282,7 +303,7 @@ mod tests {
             }
             assert_eq!(last_pixel(&device, &buffer), bgra);
             let mut encoder = device.create_command_encoder(&Default::default());
-            let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+            let view = |t: &horizon_vk::Texture| t.create_view(&Default::default());
             blitter.copy(&device, &mut encoder, &view(&surface), &view(&check));
             let buffer = crate::gfx::copy_frame(&device, &mut encoder, &check, [70, 3]);
             queue.submit([encoder.finish()]);
@@ -303,10 +324,10 @@ mod tests {
         let mut readback = Readback::default();
         let readable = texture(
             &device,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         );
         assert!(readback.target(&device, &readable, F, true).is_none());
-        let surface = texture(&device, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let surface = texture(&device, horizon_vk::TextureUsages::RENDER_ATTACHMENT);
         assert!(readback.target(&device, &surface, F, false).is_none());
         assert!(readback.texture.is_none() && !readback.drawn);
     }
@@ -314,18 +335,18 @@ mod tests {
     /// A 16-bit frame with HDR output off draws into a 16-bit texture of its own, and both
     /// the swapchain and a screenshot's 8-bit copy get it clamped as an 8-bit frame holds it.
     fn reaches_an_8_bit_swapchain(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
-        color: wgpu::Color,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        format: horizon_vk::TextureFormat,
+        color: horizon_vk::Color,
         expected: [u8; 4],
     ) {
         let surface = texture(
             device,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         );
         let mut readback = Readback::default();
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
         let mut encoder = device.create_command_encoder(&Default::default());
         let frame = readback.target(device, &surface, format, false).unwrap();
         assert_eq!(frame.format(), format);
@@ -352,25 +373,25 @@ mod tests {
         let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
             return;
         };
-        let wide = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+        let wide = horizon_vk::Features::TEXTURE_FORMAT_16BIT_NORM
+            | horizon_vk::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
         if !adapter.features().contains(wide) {
             return;
         }
-        let descriptor = wgpu::DeviceDescriptor {
+        let descriptor = horizon_vk::DeviceDescriptor {
             required_features: wide,
             ..Default::default()
         };
         let Ok((device, queue)) = pollster::block_on(adapter.request_device(&descriptor)) else {
             return;
         };
-        let color = wgpu::Color {
+        let color = horizon_vk::Color {
             r: 1.0,
             g: 0.2,
             b: 0.0,
             a: 1.0,
         };
-        let unorm = wgpu::TextureFormat::Rgba16Unorm;
+        let unorm = horizon_vk::TextureFormat::Rgba16Unorm;
         reaches_an_8_bit_swapchain(&device, &queue, unorm, color, [0, 51, 255, 255]);
     }
 
@@ -389,13 +410,13 @@ mod tests {
         else {
             return;
         };
-        let color = wgpu::Color {
+        let color = horizon_vk::Color {
             r: 1.5,
             g: 0.2,
             b: -0.5,
             a: 1.0,
         };
-        let float = wgpu::TextureFormat::Rgba16Float;
+        let float = horizon_vk::TextureFormat::Rgba16Float;
         reaches_an_8_bit_swapchain(&device, &queue, float, color, [0, 51, 255, 255]);
     }
 
@@ -409,8 +430,8 @@ mod tests {
         let Some((device, queue)) = device() else {
             return;
         };
-        let float = wgpu::TextureFormat::Rgba16Float;
-        let color = wgpu::Color {
+        let float = horizon_vk::TextureFormat::Rgba16Float;
+        let color = horizon_vk::Color {
             r: 1.5,
             g: 0.2,
             b: -0.5,
@@ -418,24 +439,24 @@ mod tests {
         };
         let check = texture(
             &device,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         );
-        let blitter = wgpu::util::TextureBlitter::new(&device, F);
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let blitter = horizon_vk::util::TextureBlitter::new(&device, F);
+        let view = |t: &horizon_vk::Texture| t.create_view(&Default::default());
         for (usage, screenshot) in [
-            (wgpu::TextureUsages::COPY_SRC, false),
-            (wgpu::TextureUsages::COPY_SRC, true),
-            (wgpu::TextureUsages::empty(), false),
-            (wgpu::TextureUsages::empty(), true),
+            (horizon_vk::TextureUsages::COPY_SRC, false),
+            (horizon_vk::TextureUsages::COPY_SRC, true),
+            (horizon_vk::TextureUsages::empty(), false),
+            (horizon_vk::TextureUsages::empty(), true),
         ] {
             let surface = texture(
                 &device,
-                wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
+                horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::TEXTURE_BINDING
                     | usage,
             );
             let mut readback = Readback::default();
-            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let scope = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
             let mut encoder = device.create_command_encoder(&Default::default());
             let frame = readback
                 .target(&device, &surface, float, screenshot)

@@ -5,7 +5,7 @@ impl super::HudRenderer {
     pub(crate) fn animate(
         &mut self,
         uploads: &mut crate::gfx::upload::Uploads,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         tick: u64,
         animator: &crate::gfx::animate::SpriteAnimator,
     ) {
@@ -41,15 +41,15 @@ impl super::HudRenderer {
             };
             uploads.texture(
                 encoder,
-                wgpu::TexelCopyTextureInfo {
+                horizon_vk::TexelCopyTextureInfo {
                     texture,
                     mip_level: 0,
-                    origin: wgpu::Origin3d {
+                    origin: horizon_vk::Origin3d {
                         x: (rect.u0 * texture.width() as f32).round() as u32,
                         y: (rect.v0 * texture.height() as f32).round() as u32,
                         z: 0,
                     },
-                    aspect: wgpu::TextureAspect::All,
+                    aspect: horizon_vk::TextureAspect::All,
                 },
                 w,
                 h,

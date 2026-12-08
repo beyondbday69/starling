@@ -9,14 +9,14 @@ use super::oit_features::Features;
 use glam::Mat4;
 
 /// The depth bounds' clear: `LevelRenderer.DEPTH_BOUNDS_CLEAR_COLOR`.
-const BOUNDS_CLEAR: wgpu::Color = wgpu::Color {
+const BOUNDS_CLEAR: horizon_vk::Color = horizon_vk::Color {
     r: -(f32::MAX as f64),
     g: 0.0,
     b: 0.0,
     a: 0.0,
 };
-const BOUNDS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
-const COEFFICIENT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const BOUNDS_FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba32Float;
+const COEFFICIENT_FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba16Float;
 /// The shader's bind group: `terrain.wgsl` holds groups 0 and 1.
 const GROUP: u32 = 2;
 
@@ -36,7 +36,7 @@ pub enum Stage {
 /// `create_render_pipeline` validates blend state against those physical
 /// features and rejects OIT's depth-bounds pipeline at world load. Ask the
 /// format, not just the feature bit.
-pub fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
+pub fn features(adapter: &horizon_vk::Adapter) -> horizon_vk::Features {
     features_for(
         adapter.features(),
         adapter.get_texture_format_features(BOUNDS_FORMAT).flags,
@@ -47,42 +47,42 @@ pub fn features(adapter: &wgpu::Adapter) -> wgpu::Features {
 /// be blendable on this adapter. Kept separate so the decision is testable
 /// without a GPU.
 fn features_for(
-    adapter_features: wgpu::Features,
-    bounds_flags: wgpu::TextureFormatFeatureFlags,
-) -> wgpu::Features {
-    if bounds_flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE) {
-        adapter_features & wgpu::Features::FLOAT32_BLENDABLE
+    adapter_features: horizon_vk::Features,
+    bounds_flags: horizon_vk::TextureFormatFeatureFlags,
+) -> horizon_vk::Features {
+    if bounds_flags.contains(horizon_vk::TextureFormatFeatureFlags::BLENDABLE) {
+        adapter_features & horizon_vk::Features::FLOAT32_BLENDABLE
     } else {
-        wgpu::Features::empty()
+        horizon_vk::Features::empty()
     }
 }
 
-pub fn supported(device: &wgpu::Device) -> bool {
+pub fn supported(device: &horizon_vk::Device) -> bool {
     device
         .features()
-        .contains(wgpu::Features::FLOAT32_BLENDABLE)
+        .contains(horizon_vk::Features::FLOAT32_BLENDABLE)
 }
 
 /// What a stage's pipelines write: `OIT_*_SNIPPET`'s colour targets.
-pub(super) fn stage_targets(stage: Stage) -> Vec<Option<wgpu::ColorTargetState>> {
-    let blend = |operation| wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::One,
-        dst_factor: wgpu::BlendFactor::One,
+pub(super) fn stage_targets(stage: Stage) -> Vec<Option<horizon_vk::ColorTargetState>> {
+    let blend = |operation| horizon_vk::BlendComponent {
+        src_factor: horizon_vk::BlendFactor::One,
+        dst_factor: horizon_vk::BlendFactor::One,
         operation,
     };
     let target = |format, operation| {
-        Some(wgpu::ColorTargetState {
+        Some(horizon_vk::ColorTargetState {
             format,
-            blend: Some(wgpu::BlendState {
+            blend: Some(horizon_vk::BlendState {
                 color: blend(operation),
                 alpha: blend(operation),
             }),
-            write_mask: wgpu::ColorWrites::ALL,
+            write_mask: horizon_vk::ColorWrites::ALL,
         })
     };
-    let add = wgpu::BlendOperation::Add;
+    let add = horizon_vk::BlendOperation::Add;
     match stage {
-        Stage::DepthBounds => vec![target(BOUNDS_FORMAT, wgpu::BlendOperation::Max)],
+        Stage::DepthBounds => vec![target(BOUNDS_FORMAT, horizon_vk::BlendOperation::Max)],
         Stage::Transmittance => vec![
             target(COEFFICIENT_FORMAT, add),
             target(COEFFICIENT_FORMAT, add),
@@ -99,16 +99,16 @@ fn projection_terms(projection: &Mat4) -> [f32; 2] {
 
 struct Targets {
     size: [u32; 2],
-    bounds: wgpu::Texture,
-    culled: wgpu::Texture,
+    bounds: horizon_vk::Texture,
+    culled: horizon_vk::Texture,
     views: Views,
     /// The uniform alone, with the culled bounds, with those and the
     /// coefficients, for the cull with the unculled bounds, and the composite.
-    alone: wgpu::BindGroup,
-    sampled: wgpu::BindGroup,
-    accumulate: wgpu::BindGroup,
-    cull: wgpu::BindGroup,
-    composite: wgpu::BindGroup,
+    alone: horizon_vk::BindGroup,
+    sampled: horizon_vk::BindGroup,
+    accumulate: horizon_vk::BindGroup,
+    cull: horizon_vk::BindGroup,
+    composite: horizon_vk::BindGroup,
     /// The depth the terrain's stages test against while a water mask is
     /// drawn (a copy of the world's, plus the masks), and the clouds' own.
     terrain_depth: Option<Depth>,
@@ -116,20 +116,21 @@ struct Targets {
 }
 
 struct Depth {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
+    texture: horizon_vk::Texture,
+    view: horizon_vk::TextureView,
 }
 
 impl Depth {
-    fn new(device: &wgpu::Device, label: &str, size: [u32; 2]) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+    fn new(device: &horizon_vk::Device, label: &str, size: [u32; 2]) -> Self {
+        let texture = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some(label),
             size: extent(size),
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Depth32Float,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         Self {
@@ -139,8 +140,8 @@ impl Depth {
     }
 }
 
-fn extent(size: [u32; 2]) -> wgpu::Extent3d {
-    wgpu::Extent3d {
+fn extent(size: [u32; 2]) -> horizon_vk::Extent3d {
+    horizon_vk::Extent3d {
         width: size[0].max(1),
         height: size[1].max(1),
         depth_or_array_layers: 1,
@@ -152,35 +153,35 @@ fn extent(size: [u32; 2]) -> wgpu::Extent3d {
 #[derive(Default)]
 pub struct Extras<'a> {
     /// `executeOitWaterMask`: the boats' water patches, depth only.
-    pub water_mask: Option<&'a dyn Fn(&mut wgpu::RenderPass<'_>)>,
+    pub water_mask: Option<&'a dyn Fn(&mut horizon_vk::RenderPass<'_>)>,
     /// `CloudRenderer.renderOit`: draws the clouds with the pipeline given.
-    pub clouds: Option<&'a dyn Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline)>,
+    pub clouds: Option<&'a dyn Fn(&mut horizon_vk::RenderPass<'_>, &horizon_vk::RenderPipeline)>,
     /// "Features, World Border, Weather": draws what the entity, weather and
     /// border shaders put after the opaque world, with `Oit::features`'s
     /// pipelines of the stage.
-    pub features: Option<&'a dyn Fn(&mut wgpu::RenderPass<'_>, Stage)>,
+    pub features: Option<&'a dyn Fn(&mut horizon_vk::RenderPass<'_>, Stage)>,
 }
 
 struct Views {
-    bounds: wgpu::TextureView,
-    culled: wgpu::TextureView,
-    coefficients: [wgpu::TextureView; 2],
-    accumulated: wgpu::TextureView,
+    bounds: horizon_vk::TextureView,
+    culled: horizon_vk::TextureView,
+    coefficients: [horizon_vk::TextureView; 2],
+    accumulated: horizon_vk::TextureView,
 }
 
 pub struct Oit {
-    uniform: wgpu::Buffer,
+    uniform: horizon_vk::Buffer,
     /// Layouts of the groups at `GROUP`: the uniform; with the bounds; with the
     /// coefficients; and with the accumulation too.
-    layouts: [wgpu::BindGroupLayout; 4],
+    layouts: [horizon_vk::BindGroupLayout; 4],
     /// One per `Stage`.
-    terrain: [wgpu::RenderPipeline; 3],
+    terrain: [horizon_vk::RenderPipeline; 3],
     /// The terrain's flat section draws (`Flat`), where the device has them.
-    flat: Option<[wgpu::RenderPipeline; 3]>,
+    flat: Option<[horizon_vk::RenderPipeline; 3]>,
     features: Features,
-    clouds: [wgpu::RenderPipeline; 3],
-    cull: wgpu::RenderPipeline,
-    composite: wgpu::RenderPipeline,
+    clouds: [horizon_vk::RenderPipeline; 3],
+    cull: horizon_vk::RenderPipeline,
+    composite: horizon_vk::RenderPipeline,
     targets: Option<Targets>,
 }
 
@@ -191,69 +192,69 @@ impl Oit {
     /// `clouds` the cloud pipeline's two, `sprites` the terrain's override
     /// constants, `format` the world target's.
     pub fn new(
-        device: &wgpu::Device,
-        terrain: &wgpu::BindGroupLayout,
-        flat: Option<&wgpu::BindGroupLayout>,
-        features: [&wgpu::BindGroupLayout; 3],
-        clouds: [&wgpu::BindGroupLayout; 2],
+        device: &horizon_vk::Device,
+        terrain: &horizon_vk::BindGroupLayout,
+        flat: Option<&horizon_vk::BindGroupLayout>,
+        features: [&horizon_vk::BindGroupLayout; 3],
+        clouds: [&horizon_vk::BindGroupLayout; 2],
         sprites: [f64; 2],
-        format: wgpu::TextureFormat,
+        format: horizon_vk::TextureFormat,
     ) -> Self {
-        let instance = wgpu::vertex_attr_array![5=>Float32x4];
+        let instance = horizon_vk::vertex_attr_array![5=>Float32x4];
         let buffers = [
-            Some(wgpu::VertexBufferLayout {
+            Some(horizon_vk::VertexBufferLayout {
                 array_stride: std::mem::size_of::<super::TerrainVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: horizon_vk::VertexStepMode::Vertex,
                 attributes: &super::TERRAIN_ATTRIBUTES,
             }),
-            Some(wgpu::VertexBufferLayout {
+            Some(horizon_vk::VertexBufferLayout {
                 array_stride: 16,
-                step_mode: wgpu::VertexStepMode::Instance,
+                step_mode: horizon_vk::VertexStepMode::Instance,
                 attributes: &instance,
             }),
         ];
         let buffers = &buffers[..];
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon improved transparency"),
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 (super::terrain_shader()
                     + include_str!("../oit.wgsl")
                     + include_str!("../oit_world.wgsl"))
                 .into(),
             ),
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Improved transparency"),
             size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let entry = |binding: u32, ty| wgpu::BindGroupLayoutEntry {
+        let entry = |binding: u32, ty| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: horizon_vk::ShaderStages::FRAGMENT,
             ty,
             count: None,
         };
         let texture = |binding| {
             entry(
                 binding,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                horizon_vk::BindingType::Texture {
+                    sample_type: horizon_vk::TextureSampleType::Float { filterable: false },
+                    view_dimension: horizon_vk::TextureViewDimension::D2,
                     multisampled: false,
                 },
             )
         };
         let params = entry(
             0,
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
         );
-        let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = |label, entries: &[horizon_vk::BindGroupLayoutEntry]| {
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
                 label: Some(label),
                 entries,
             })
@@ -270,8 +271,8 @@ impl Oit {
                 &[params, texture(1), texture(2), texture(3), texture(4)],
             ),
         ];
-        let pipeline_layout = |first: Option<&wgpu::BindGroupLayout>, group: usize| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = |first: Option<&horizon_vk::BindGroupLayout>, group: usize| {
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                 label: Some("Improved transparency"),
                 bind_group_layouts: &[first, None, Some(&layouts[group])],
                 ..Default::default()
@@ -285,45 +286,47 @@ impl Oit {
                 f64::from(u8::from(format == super::LINEAR_FRAME)),
             ),
         ];
-        let add = wgpu::BlendOperation::Add;
+        let add = horizon_vk::BlendOperation::Add;
         let depth = |write| {
-            Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+            Some(horizon_vk::DepthStencilState {
+                format: horizon_vk::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(write),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             })
         };
         let pipeline = |label,
-                        layout: &wgpu::PipelineLayout,
+                        layout: &horizon_vk::PipelineLayout,
                         vertex: &str,
                         fragment: &str,
-                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
-                        targets: &[Option<wgpu::ColorTargetState>],
+                        buffers: &[Option<horizon_vk::VertexBufferLayout<'_>>],
+                        targets: &[Option<horizon_vk::ColorTargetState>],
                         depth_stencil| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some(vertex),
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants: &constants,
                         ..Default::default()
                     },
                     buffers,
                 },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: vertex.starts_with("vs_terrain").then_some(wgpu::Face::Back),
+                primitive: horizon_vk::PrimitiveState {
+                    cull_mode: vertex
+                        .starts_with("vs_terrain")
+                        .then_some(horizon_vk::Face::Back),
                     ..Default::default()
                 },
                 depth_stencil,
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some(fragment),
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants: &constants,
                         ..Default::default()
                     },
@@ -375,7 +378,7 @@ impl Oit {
                 ),
             ]
             .map(|(label, fragment, stage)| {
-                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
                     label: Some("Improved transparency flat terrain"),
                     bind_group_layouts: &[
                         Some(terrain),
@@ -407,10 +410,10 @@ impl Oit {
             )
         };
         let replace = |format| {
-            Some(wgpu::ColorTargetState {
+            Some(horizon_vk::ColorTargetState {
                 format,
                 blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })
         };
         let cull = screen(
@@ -422,53 +425,53 @@ impl Oit {
         );
         // `RenderPipelines.OIT_COMPOSITE`: premultiplied alpha over the world,
         // the nearest see-through depth written.
-        let premultiplied = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        let premultiplied = horizon_vk::BlendComponent {
+            src_factor: horizon_vk::BlendFactor::One,
+            dst_factor: horizon_vk::BlendFactor::OneMinusSrcAlpha,
             operation: add,
         };
         let composite = screen(
             "OIT composite",
             "fs_oit_composite",
             3,
-            &[Some(wgpu::ColorTargetState {
+            &[Some(horizon_vk::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState {
+                blend: Some(horizon_vk::BlendState {
                     color: premultiplied,
                     alpha: premultiplied,
                 }),
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
-            Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+            Some(horizon_vk::DepthStencilState {
+                format: horizon_vk::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
+                depth_compare: Some(horizon_vk::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
         );
         // The clouds: entity.wgsl's vertex shader and vertex format, with the
         // stages' fragments.
-        let cloud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let cloud_shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Horizon improved transparency clouds"),
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 (super::entity_shader()
                     + include_str!("../oit.wgsl")
                     + include_str!("../oit_clouds.wgsl"))
                 .into(),
             ),
         });
-        let cloud_attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
-        let cloud_buffers = [Some(wgpu::VertexBufferLayout {
+        let cloud_attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
+        let cloud_buffers = [Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<super::Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &cloud_attributes,
         })];
         let cloud_pipeline = |label, fragment, stage: Stage| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(
-                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                layout: Some(&device.create_pipeline_layout(
+                    &horizon_vk::PipelineLayoutDescriptor {
                         label: Some("Improved transparency clouds"),
                         bind_group_layouts: &[
                             Some(clouds[0]),
@@ -476,26 +479,26 @@ impl Oit {
                             Some(&layouts[stage as usize]),
                         ],
                         ..Default::default()
-                    }),
-                ),
-                vertex: wgpu::VertexState {
+                    },
+                )),
+                vertex: horizon_vk::VertexState {
                     module: &cloud_shader,
                     entry_point: Some("vs_cloud"),
                     compilation_options: Default::default(),
                     buffers: &cloud_buffers,
                 },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
+                primitive: horizon_vk::PrimitiveState {
+                    cull_mode: Some(horizon_vk::Face::Back),
                     ..Default::default()
                 },
                 // `OIT_CLOUDS`: only the bounds stage writes the cloud depth,
                 // so the later stages keep the nearest face of each cloud.
                 depth_stencil: depth(stage == Stage::DepthBounds),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &cloud_shader,
                     entry_point: Some(fragment),
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants: &constants[2..],
                         ..Default::default()
                     },
@@ -544,13 +547,13 @@ impl Oit {
     }
 
     /// The pipeline the terrain's translucent layer draws with in `stage`.
-    pub fn terrain(&self, stage: Stage) -> &wgpu::RenderPipeline {
+    pub fn terrain(&self, stage: Stage) -> &horizon_vk::RenderPipeline {
         &self.terrain[stage as usize]
     }
 
     /// The pipeline the terrain's translucent layer draws with in `stage`
     /// as flat section draws, where they run.
-    pub fn flat(&self, stage: Stage) -> Option<&wgpu::RenderPipeline> {
+    pub fn flat(&self, stage: Stage) -> Option<&horizon_vk::RenderPipeline> {
         self.flat.as_ref().map(|f| &f[stage as usize])
     }
 
@@ -561,8 +564,8 @@ impl Oit {
     /// Sizes the targets to the world's and writes this frame's projection.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         size: [u32; 2],
         projection: &Mat4,
         wants: [bool; 2],
@@ -583,28 +586,28 @@ impl Oit {
             return;
         }
         let make = |label, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: Some(label),
                 size: extent(size),
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
                 usage,
                 view_formats: &[],
             })
         };
-        let attachment =
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let attachment = horizon_vk::TextureUsages::RENDER_ATTACHMENT
+            | horizon_vk::TextureUsages::TEXTURE_BINDING;
         let bounds = make(
             "OIT depth bounds",
             BOUNDS_FORMAT,
-            attachment | wgpu::TextureUsages::COPY_SRC,
+            attachment | horizon_vk::TextureUsages::COPY_SRC,
         );
         let culled = make(
             "OIT culled depth bounds",
             BOUNDS_FORMAT,
-            attachment | wgpu::TextureUsages::COPY_DST,
+            attachment | horizon_vk::TextureUsages::COPY_DST,
         );
         let coefficients =
             [0, 1].map(|_| make("OIT transmittance", COEFFICIENT_FORMAT, attachment));
@@ -615,16 +618,21 @@ impl Oit {
             coefficients: coefficients.map(|t| t.create_view(&Default::default())),
             accumulated: accumulated.create_view(&Default::default()),
         };
-        let group = |layout: &wgpu::BindGroupLayout, views: &[&wgpu::TextureView]| {
-            let mut entries = vec![wgpu::BindGroupEntry {
+        let group = |layout: &horizon_vk::BindGroupLayout, views: &[&horizon_vk::TextureView]| {
+            let mut entries = vec![horizon_vk::BindGroupEntry {
                 binding: 0,
                 resource: self.uniform.as_entire_binding(),
             }];
-            entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry {
-                binding: i as u32 + 1,
-                resource: wgpu::BindingResource::TextureView(v),
-            }));
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+            entries.extend(
+                views
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| horizon_vk::BindGroupEntry {
+                        binding: i as u32 + 1,
+                        resource: horizon_vk::BindingResource::TextureView(v),
+                    }),
+            );
+            device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some("Improved transparency"),
                 layout,
                 entries: &entries,
@@ -656,29 +664,29 @@ impl Oit {
     /// composite write it.
     pub fn run(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        color: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
-        draw: &dyn Fn(&mut wgpu::RenderPass<'_>, Stage),
+        encoder: &mut horizon_vk::CommandEncoder,
+        color: &horizon_vk::TextureView,
+        depth: &horizon_vk::TextureView,
+        draw: &dyn Fn(&mut horizon_vk::RenderPass<'_>, Stage),
         extras: &Extras<'_>,
         mut timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(t) = &self.targets else { return };
         let attachment = |view, load| {
-            Some(wgpu::RenderPassColorAttachment {
+            Some(horizon_vk::RenderPassColorAttachment {
                 view,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
+                ops: horizon_vk::Operations {
                     load,
-                    store: wgpu::StoreOp::Store,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })
         };
-        let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-        let load = wgpu::LoadOp::Load;
+        let clear = horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT);
+        let load = horizon_vk::LoadOp::Load;
         let read_only = |view| {
-            Some(wgpu::RenderPassDepthStencilAttachment {
+            Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view,
                 depth_ops: None,
                 stencil_ops: None,
@@ -699,7 +707,7 @@ impl Oit {
                 &t.alone,
                 vec![attachment(
                     &t.views.bounds,
-                    wgpu::LoadOp::Clear(BOUNDS_CLEAR),
+                    horizon_vk::LoadOp::Clear(BOUNDS_CLEAR),
                 )],
                 // The clouds' bounds join the culled ones.
                 vec![attachment(culled, load)],
@@ -720,7 +728,7 @@ impl Oit {
             ),
         ] {
             {
-                let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                     label: Some(label),
                     timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes(label)),
                     color_attachments: &first,
@@ -736,7 +744,7 @@ impl Oit {
             if let Some(features) = extras.features {
                 // Over the world's own depth, even where a water mask patched
                 // the terrain's: the masks only hide water.
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                     label: Some(label),
                     timestamp_writes: timing.as_deref_mut().and_then(|t| t.writes("OIT features")),
                     color_attachments: &[attachment(
@@ -776,15 +784,15 @@ impl Oit {
                 self.execute_water_mask(encoder, t, color, depth, mask, timing.as_deref_mut());
             }
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("OIT composite"),
             timestamp_writes: timing.and_then(|t| t.writes("OIT composite")),
-            color_attachments: &[attachment(color, wgpu::LoadOp::Load)],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            color_attachments: &[attachment(color, horizon_vk::LoadOp::Load)],
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -801,17 +809,17 @@ impl Oit {
     #[allow(clippy::too_many_arguments)]
     fn render_clouds(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         t: &Targets,
         stage: Stage,
-        depth: &wgpu::TextureView,
+        depth: &horizon_vk::TextureView,
         (label, group, targets): (
             &str,
-            &wgpu::BindGroup,
-            &[Option<wgpu::RenderPassColorAttachment<'_>>],
+            &horizon_vk::BindGroup,
+            &[Option<horizon_vk::RenderPassColorAttachment<'_>>],
         ),
         (draw, cloud_depth): (
-            &dyn Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
+            &dyn Fn(&mut horizon_vk::RenderPass<'_>, &horizon_vk::RenderPipeline),
             &Depth,
         ),
         timing: Option<&mut super::pack_timing::PassTiming>,
@@ -823,15 +831,15 @@ impl Oit {
                 extent(t.size),
             );
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some(label),
             timestamp_writes: timing.and_then(|t| t.writes("OIT clouds")),
             color_attachments: targets,
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &cloud_depth.view,
-                depth_ops: (stage == Stage::DepthBounds).then_some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                depth_ops: (stage == Stage::DepthBounds).then_some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -845,11 +853,11 @@ impl Oit {
     /// again, with the boats' water patches on top.
     fn execute_water_mask(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         t: &Targets,
-        color: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
-        mask: &dyn Fn(&mut wgpu::RenderPass<'_>),
+        color: &horizon_vk::TextureView,
+        depth: &horizon_vk::TextureView,
+        mask: &dyn Fn(&mut horizon_vk::RenderPass<'_>),
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(terrain) = &t.terrain_depth else {
@@ -861,23 +869,23 @@ impl Oit {
             extent(t.size),
         );
         // The mask pipeline writes depth only but has a colour target.
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("OIT water mask"),
             timestamp_writes: timing.and_then(|t| t.writes("OIT water mask")),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: color,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: &terrain.view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -891,37 +899,37 @@ impl Oit {
     /// the far bound stops there and its depth replaces the world's.
     fn execute_depth_bounds_cull(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         t: &Targets,
-        depth: &wgpu::TextureView,
+        depth: &horizon_vk::TextureView,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         encoder.copy_texture_to_texture(
             t.bounds.as_image_copy(),
             t.culled.as_image_copy(),
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width: t.size[0].max(1),
                 height: t.size[1].max(1),
                 depth_or_array_layers: 1,
             },
         );
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("OIT cull depth bounds"),
             timestamp_writes: timing.and_then(|t| t.writes("OIT cull depth bounds")),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &t.views.culled,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -943,14 +951,14 @@ mod tests {
     /// (`crash-2026-11-12_22.06.31-client.txt`).
     #[test]
     fn a_reported_feature_does_not_enable_oit_without_blendable_bounds() {
-        let reported = wgpu::Features::FLOAT32_BLENDABLE;
+        let reported = horizon_vk::Features::FLOAT32_BLENDABLE;
         assert_eq!(
-            features_for(reported, wgpu::TextureFormatFeatureFlags::empty()),
-            wgpu::Features::empty()
+            features_for(reported, horizon_vk::TextureFormatFeatureFlags::empty()),
+            horizon_vk::Features::empty()
         );
         assert_eq!(
-            features_for(reported, wgpu::TextureFormatFeatureFlags::BLENDABLE),
-            wgpu::Features::FLOAT32_BLENDABLE
+            features_for(reported, horizon_vk::TextureFormatFeatureFlags::BLENDABLE),
+            horizon_vk::Features::FLOAT32_BLENDABLE
         );
     }
 
@@ -958,10 +966,10 @@ mod tests {
     fn blendable_bounds_without_the_feature_request_nothing() {
         assert_eq!(
             features_for(
-                wgpu::Features::empty(),
-                wgpu::TextureFormatFeatureFlags::BLENDABLE
+                horizon_vk::Features::empty(),
+                horizon_vk::TextureFormatFeatureFlags::BLENDABLE
             ),
-            wgpu::Features::empty()
+            horizon_vk::Features::empty()
         );
     }
 

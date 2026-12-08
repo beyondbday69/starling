@@ -8,9 +8,9 @@ use crate::gfx::{
 use crate::mesher::Vertex;
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const FORMAT: horizon_vk::TextureFormat = horizon_vk::TextureFormat::Rgba8Unorm;
 const SIZE: u32 = 64;
 const SUNRISE_ALPHA: f32 = 0.8;
 
@@ -65,92 +65,92 @@ fn the_late_sky_draws_the_usual_pixels() {
     let reuse = Reuse::default();
     reuse.begin();
     let kept = reuse.on(&device);
-    let terrain_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let terrain_shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("Late sky terrain"),
         // As the renderer builds it: the HDR prelude (`HDR_WRITE_LIGHT`) in front.
-        source: wgpu::ShaderSource::Wgsl(
+        source: horizon_vk::ShaderSource::Wgsl(
             (include_str!("../../hdr_light.wgsl").to_owned()
                 + &terrain_source::terrain_shader(false))
                 .into(),
         ),
     });
-    let bindings = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    let bindings = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
         label: None,
-        entries: &[wgpu::BindGroupLayoutEntry {
+        entries: &[horizon_vk::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         }],
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
         label: None,
         bind_group_layouts: &[Some(&bindings)],
         ..Default::default()
     });
-    let sunrise_attributes = wgpu::vertex_attr_array![0=>Float32x4, 1=>Float32];
-    let sunrise_buffers = [Some(wgpu::VertexBufferLayout {
+    let sunrise_attributes = horizon_vk::vertex_attr_array![0=>Float32x4, 1=>Float32];
+    let sunrise_buffers = [Some(horizon_vk::VertexBufferLayout {
         array_stride: 20,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &sunrise_attributes,
     })];
     // As `Renderer::new`'s.
-    let sunrise_blend = wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::SrcAlpha,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
+    let sunrise_blend = horizon_vk::BlendState {
+        color: horizon_vk::BlendComponent {
+            src_factor: horizon_vk::BlendFactor::SrcAlpha,
+            dst_factor: horizon_vk::BlendFactor::OneMinusSrcAlpha,
+            operation: horizon_vk::BlendOperation::Add,
         },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Zero,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
-    };
-    let celestial_blend = wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Zero,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
+        alpha: horizon_vk::BlendComponent {
+            src_factor: horizon_vk::BlendFactor::Zero,
+            dst_factor: horizon_vk::BlendFactor::One,
+            operation: horizon_vk::BlendOperation::Add,
         },
     };
-    let depth_state = |compare, write| wgpu::DepthStencilState {
-        format: wgpu::TextureFormat::Depth32Float,
+    let celestial_blend = horizon_vk::BlendState {
+        color: horizon_vk::BlendComponent {
+            src_factor: horizon_vk::BlendFactor::One,
+            dst_factor: horizon_vk::BlendFactor::One,
+            operation: horizon_vk::BlendOperation::Add,
+        },
+        alpha: horizon_vk::BlendComponent {
+            src_factor: horizon_vk::BlendFactor::Zero,
+            dst_factor: horizon_vk::BlendFactor::OneMinusSrcAlpha,
+            operation: horizon_vk::BlendOperation::Add,
+        },
+    };
+    let depth_state = |compare, write| horizon_vk::DepthStencilState {
+        format: horizon_vk::TextureFormat::Depth32Float,
         depth_write_enabled: Some(write),
         depth_compare: Some(compare),
         stencil: Default::default(),
         bias: Default::default(),
     };
     let usual_sky = |vertex, fragment, buffers, blend| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: None,
             layout: Some(&layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &terrain_shader,
                 entry_point: Some(vertex),
                 compilation_options: Default::default(),
                 buffers,
             },
             primitive: Default::default(),
-            depth_stencil: Some(depth_state(wgpu::CompareFunction::Always, false)),
+            depth_stencil: Some(depth_state(horizon_vk::CompareFunction::Always, false)),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &terrain_shader,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format: FORMAT,
                     blend,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
@@ -168,39 +168,39 @@ fn the_late_sky_draws_the_usual_pixels() {
         "vs_sky",
         "fs_dark_disc",
         &[],
-        Some(wgpu::BlendState::ALPHA_BLENDING),
+        Some(horizon_vk::BlendState::ALPHA_BLENDING),
     );
-    let entity = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let entity = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("Late sky entities"),
-        source: wgpu::ShaderSource::Wgsl(entity_shader().into()),
+        source: horizon_vk::ShaderSource::Wgsl(entity_shader().into()),
     });
-    let entity_attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
-    let entity_buffers = [Some(wgpu::VertexBufferLayout {
+    let entity_attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Uint32,3=>Unorm8x4,4=>Uint8x4,5=>Snorm8x4,6=>Float32x2];
+    let entity_buffers = [Some(horizon_vk::VertexBufferLayout {
         array_stride: size_of::<Vertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &entity_attributes,
     })];
-    let celestial_targets = [Some(wgpu::ColorTargetState {
+    let celestial_targets = [Some(horizon_vk::ColorTargetState {
         format: FORMAT,
         blend: Some(celestial_blend),
-        write_mask: wgpu::ColorWrites::ALL,
+        write_mask: horizon_vk::ColorWrites::ALL,
     })];
-    let celestial = wgpu::RenderPipelineDescriptor {
+    let celestial = horizon_vk::RenderPipelineDescriptor {
         label: Some("Celestial bodies"),
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &entity,
             entry_point: Some("vs_entity"),
             compilation_options: Default::default(),
             buffers: &entity_buffers,
         },
-        primitive: wgpu::PrimitiveState {
+        primitive: horizon_vk::PrimitiveState {
             cull_mode: None,
             ..Default::default()
         },
-        depth_stencil: Some(depth_state(wgpu::CompareFunction::Always, false)),
+        depth_stencil: Some(depth_state(horizon_vk::CompareFunction::Always, false)),
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &entity,
             entry_point: Some("fs_sky_celestial"),
             compilation_options: Default::default(),
@@ -226,9 +226,9 @@ fn the_late_sky_draws_the_usual_pixels() {
     )
     .expect("the test GPU takes these pipelines");
     // Solid terrain over the lower half, with the holes a cutout leaves.
-    let occluder_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let occluder_shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
         label: Some("Late sky occluder"),
-        source: wgpu::ShaderSource::Wgsl(
+        source: horizon_vk::ShaderSource::Wgsl(
             "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
                 let p = vec2(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1));
                 return vec4(p, 0.5, 1.0);
@@ -240,19 +240,19 @@ fn the_late_sky_draws_the_usual_pixels() {
             .into(),
         ),
     });
-    let occluder = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let occluder = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: None,
         layout: None,
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &occluder_shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
             buffers: &[],
         },
         primitive: Default::default(),
-        depth_stencil: Some(depth_state(wgpu::CompareFunction::GreaterEqual, true)),
+        depth_stencil: Some(depth_state(horizon_vk::CompareFunction::GreaterEqual, true)),
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &occluder_shader,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
@@ -261,16 +261,16 @@ fn the_late_sky_draws_the_usual_pixels() {
         multiview_mask: None,
         cache: None,
     });
-    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+    let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: size_of::<Globals>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let terrain_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let terrain_group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
         label: None,
         layout: &bindings,
-        entries: &[wgpu::BindGroupEntry {
+        entries: &[horizon_vk::BindGroupEntry {
             binding: 0,
             resource: uniform.as_entire_binding(),
         }],
@@ -278,21 +278,21 @@ fn the_late_sky_draws_the_usual_pixels() {
     let texture = |pixels: &[u8], edge| {
         device.create_texture_with_data(
             &queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: edge,
                     height: edge,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             pixels,
         )
     };
@@ -310,30 +310,30 @@ fn the_late_sky_draws_the_usual_pixels() {
     let atlas = texture(&texels, 16).create_view(&Default::default());
     let lightmap = texture(&[255; 4], 1).create_view(&Default::default());
     let sampler = device.create_sampler(&Default::default());
-    let entity_group = |pipeline: &wgpu::RenderPipeline| {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let entity_group = |pipeline: &horizon_vk::RenderPipeline| {
+        device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: uniform.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&atlas),
+                    resource: horizon_vk::BindingResource::TextureView(&atlas),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&sampler),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&lightmap),
+                    resource: horizon_vk::BindingResource::TextureView(&lightmap),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: horizon_vk::BindingResource::Sampler(&sampler),
                 },
             ],
         })
@@ -372,10 +372,10 @@ fn the_late_sky_draws_the_usual_pixels() {
             let clip = view_proj * glam::Vec4::new(from[0], from[1], from[2], 1.0);
             *to = [clip.x, clip.y, clip.z, clip.w, from[3]];
         }
-        let sunrise_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let sunrise_vertices = device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&mesh),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
         // A sun in front of the camera, off its centre.
         let right = look.cross(Vec3::Y).normalize();
@@ -391,41 +391,43 @@ fn the_late_sky_draws_the_usual_pixels() {
                 normal: [0; 4],
                 glint_uv: [0.0, 0.0],
             });
-        let celestial_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&celestial_vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+        let celestial_vertices =
+            device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&celestial_vertices),
+                usage: horizon_vk::BufferUsages::VERTEX,
+            });
         let mut render = |late_order: bool, parts: &[Part]| {
-            let size = wgpu::Extent3d {
+            let size = horizon_vk::Extent3d {
                 width: SIZE,
                 height: SIZE,
                 depth_or_array_layers: 1,
             };
-            let target = device.create_texture(&wgpu::TextureDescriptor {
+            let target = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format: FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
-            let depth = device.create_texture(&wgpu::TextureDescriptor {
+            let depth = device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Depth32Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Depth32Float,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
-            let read = device.create_buffer(&wgpu::BufferDescriptor {
+            let read = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: u64::from(SIZE * SIZE * 4),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -434,26 +436,26 @@ fn the_late_sky_draws_the_usual_pixels() {
             {
                 let view = target.create_view(&Default::default());
                 let depth = depth.create_view(&Default::default());
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
+                    color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                         view: &view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                        ops: horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(horizon_vk::Color {
                                 r: 0.6,
                                 g: 0.7,
                                 b: 0.9,
                                 a: 1.0,
                             }),
-                            store: wgpu::StoreOp::Store,
+                            store: horizon_vk::StoreOp::Store,
                         },
                     })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                         view: &depth,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(0.0),
-                            store: wgpu::StoreOp::Discard,
+                        depth_ops: Some(horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(0.0),
+                            store: horizon_vk::StoreOp::Discard,
                         }),
                         stencil_ops: None,
                     }),
@@ -464,7 +466,7 @@ fn the_late_sky_draws_the_usual_pixels() {
                     pass.draw(0..3, 0..1);
                 }
                 pass.set_bind_group(0, &terrain_group, &[]);
-                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(indices.slice(..), horizon_vk::IndexFormat::Uint32);
                 for part in parts {
                     match part {
                         Part::Sky => {
@@ -517,9 +519,9 @@ fn the_late_sky_draws_the_usual_pixels() {
             }
             encoder.copy_texture_to_buffer(
                 target.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
+                horizon_vk::TexelCopyBufferInfo {
                     buffer: &read,
-                    layout: wgpu::TexelCopyBufferLayout {
+                    layout: horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(SIZE * 4),
                         rows_per_image: Some(SIZE),
@@ -529,8 +531,10 @@ fn the_late_sky_draws_the_usual_pixels() {
             );
             queue.submit([encoder.finish()]);
             read.slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             read.slice(..).get_mapped_range().unwrap().to_vec()
         };
         // A fan triangle reaching behind the camera is clipped at a different place, which can

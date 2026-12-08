@@ -49,17 +49,17 @@ pub fn projection(hud_fov: f32, aspect: f32, far: f32) -> Mat4 {
 /// The hand's vertices (also read at set 1 for normals and tangents), its uniform and quad
 /// indices.
 pub struct PackHand {
-    pub layout: wgpu::BindGroupLayout,
-    vertices: wgpu::Buffer,
-    uniform: wgpu::Buffer,
-    pub group: wgpu::BindGroup,
-    pub indices: wgpu::Buffer,
+    pub layout: horizon_vk::BindGroupLayout,
+    vertices: horizon_vk::Buffer,
+    uniform: horizon_vk::Buffer,
+    pub group: horizon_vk::BindGroup,
+    pub indices: horizon_vk::Buffer,
     capacity: u32,
     /// Quads uploaded this frame.
     pub quads: u32,
     /// `HzDraw` (set 2) of each run: the arm or one held item, and its `currentRenderedItemId`.
-    slots: wgpu::Buffer,
-    pub slot_group: wgpu::BindGroup,
+    slots: horizon_vk::Buffer,
+    pub slot_group: horizon_vk::BindGroup,
     stride: u64,
     /// This frame's runs: first quad, quads, and the dynamic offset of their slot. The opaque
     /// quads come first in the buffer, then the translucent ones (`translucent_runs`), which a
@@ -71,28 +71,31 @@ pub struct PackHand {
 
 impl PackHand {
     /// `draws`: the layout of `HzDraw` (pack_draw.rs).
-    pub fn new(device: &wgpu::Device, draws: &wgpu::BindGroupLayout) -> Self {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+    pub fn new(device: &horizon_vk::Device, draws: &horizon_vk::BindGroupLayout) -> Self {
+        let entry = |binding, ty| horizon_vk::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
+            visibility: horizon_vk::ShaderStages::VERTEX,
+            ty: horizon_vk::BindingType::Buffer {
                 ty,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Shader pack hand"),
             entries: &[
-                entry(0, wgpu::BufferBindingType::Storage { read_only: true }),
-                entry(1, wgpu::BufferBindingType::Uniform),
+                entry(
+                    0,
+                    horizon_vk::BufferBindingType::Storage { read_only: true },
+                ),
+                entry(1, horizon_vk::BufferBindingType::Uniform),
             ],
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        let uniform = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack hand"),
             size: UNIFORM,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let capacity = 256;
@@ -101,21 +104,21 @@ impl PackHand {
             device.limits().min_uniform_buffer_offset_alignment,
         ));
         // The arm and the two hands' items: a few runs a frame.
-        let slots = device.create_buffer(&wgpu::BufferDescriptor {
+        let slots = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack hand draws"),
             size: SLOTS * stride,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let slot_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let slot_group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Shader pack hand draws"),
             layout: draws,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[horizon_vk::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                     buffer: &slots,
                     offset: 0,
-                    size: wgpu::BufferSize::new(SLOT),
+                    size: horizon_vk::BufferSize::new(SLOT),
                 }),
             }],
         });
@@ -137,28 +140,28 @@ impl PackHand {
     }
 
     fn vertex_buffer(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        uniform: &wgpu::Buffer,
+        device: &horizon_vk::Device,
+        layout: &horizon_vk::BindGroupLayout,
+        uniform: &horizon_vk::Buffer,
         quads: u32,
-    ) -> (wgpu::Buffer, wgpu::BindGroup) {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+    ) -> (horizon_vk::Buffer, horizon_vk::BindGroup) {
+        let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Shader pack hand vertices"),
             size: u64::from(quads) * 4 * std::mem::size_of::<Vertex>() as u64,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::VERTEX
+                | horizon_vk::BufferUsages::STORAGE
+                | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Shader pack hand"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: buffer.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
                     resource: uniform.as_entire_binding(),
                 },
@@ -171,8 +174,8 @@ impl PackHand {
     /// (first vertex, `currentRenderedItemId`; the slots past [`SLOTS`] share the last).
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         hand: &[Vertex],
         items: &[(u32, i32)],
         projection: Mat4,
@@ -211,7 +214,7 @@ impl PackHand {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&matrices));
     }
 
-    pub fn vertices(&self) -> wgpu::BufferSlice<'_> {
+    pub fn vertices(&self) -> horizon_vk::BufferSlice<'_> {
         self.vertices.slice(..)
     }
 }

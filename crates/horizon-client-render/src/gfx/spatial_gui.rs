@@ -2,7 +2,7 @@
 
 use crate::hud::{HudBatch, HudRenderer};
 use glam::Mat4;
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -39,133 +39,134 @@ fn shader_source() -> String {
 
 /// GPU resources for Spatial GUI offscreen capture and 3D world-space drawing.
 pub struct SpatialGuiGpu {
-    pipeline_no_depth: wgpu::RenderPipeline,
-    pipeline_depth: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
-    globals_textured: wgpu::Buffer,
-    globals_solid: wgpu::Buffer,
-    sampler_nearest: wgpu::Sampler,
-    sampler_linear: wgpu::Sampler,
+    pipeline_no_depth: horizon_vk::RenderPipeline,
+    pipeline_depth: horizon_vk::RenderPipeline,
+    layout: horizon_vk::BindGroupLayout,
+    globals_textured: horizon_vk::Buffer,
+    globals_solid: horizon_vk::Buffer,
+    sampler_nearest: horizon_vk::Sampler,
+    sampler_linear: horizon_vk::Sampler,
     offscreen_size: [u32; 2],
-    offscreen_format: wgpu::TextureFormat,
-    offscreen_texture: Option<wgpu::Texture>,
-    offscreen_view: Option<wgpu::TextureView>,
-    offscreen_depth: Option<wgpu::TextureView>,
-    white_view: wgpu::TextureView,
-    group_textured_nearest: Option<wgpu::BindGroup>,
-    group_textured_linear: Option<wgpu::BindGroup>,
-    group_solid: wgpu::BindGroup,
-    vertex_buffer: Option<wgpu::Buffer>,
+    offscreen_format: horizon_vk::TextureFormat,
+    offscreen_texture: Option<horizon_vk::Texture>,
+    offscreen_view: Option<horizon_vk::TextureView>,
+    offscreen_depth: Option<horizon_vk::TextureView>,
+    white_view: horizon_vk::TextureView,
+    group_textured_nearest: Option<horizon_vk::BindGroup>,
+    group_textured_linear: Option<horizon_vk::BindGroup>,
+    group_solid: horizon_vk::BindGroup,
+    vertex_buffer: Option<horizon_vk::Buffer>,
     vertex_capacity: usize,
 }
 
 impl SpatialGuiGpu {
     pub fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        target_format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        target_format: horizon_vk::TextureFormat,
         linear_light: bool,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Spatial GUI"),
-            source: wgpu::ShaderSource::Wgsl(shader_source().into()),
+            source: horizon_vk::ShaderSource::Wgsl(shader_source().into()),
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Spatial GUI"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
+                    visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+                    ty: horizon_vk::BindingType::Buffer {
+                        ty: horizon_vk::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Texture {
+                        sample_type: horizon_vk::TextureSampleType::Float { filterable: true },
+                        view_dimension: horizon_vk::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
+                horizon_vk::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    visibility: horizon_vk::ShaderStages::FRAGMENT,
+                    ty: horizon_vk::BindingType::Sampler(horizon_vk::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Spatial GUI"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout =
+            device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
+                label: Some("Spatial GUI"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
 
         let constants = [("FRAME_LINEAR", if linear_light { 1.0 } else { 0.0 })];
-        let vertex_layout = wgpu::VertexBufferLayout {
+        let vertex_layout = horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &[
-                wgpu::VertexAttribute {
+                horizon_vk::VertexAttribute {
                     offset: 0,
                     shader_location: 0,
-                    format: wgpu::VertexFormat::Float32x3,
+                    format: horizon_vk::VertexFormat::Float32x3,
                 },
-                wgpu::VertexAttribute {
+                horizon_vk::VertexAttribute {
                     offset: 12,
                     shader_location: 1,
-                    format: wgpu::VertexFormat::Float32x2,
+                    format: horizon_vk::VertexFormat::Float32x2,
                 },
-                wgpu::VertexAttribute {
+                horizon_vk::VertexAttribute {
                     offset: 20,
                     shader_location: 2,
-                    format: wgpu::VertexFormat::Unorm8x4,
+                    format: horizon_vk::VertexFormat::Unorm8x4,
                 },
             ],
         };
 
         let make_pipeline = |depth_test: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
                 label: Some(if depth_test {
                     "Spatial GUI (depth)"
                 } else {
                     "Spatial GUI (no depth)"
                 }),
                 layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
+                vertex: horizon_vk::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
                     buffers: &[Some(vertex_layout.clone())],
                     compilation_options: Default::default(),
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(horizon_vk::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(horizon_vk::ColorTargetState {
                         format: target_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
+                        blend: Some(horizon_vk::BlendState::ALPHA_BLENDING),
+                        write_mask: horizon_vk::ColorWrites::ALL,
                     })],
-                    compilation_options: wgpu::PipelineCompilationOptions {
+                    compilation_options: horizon_vk::PipelineCompilationOptions {
                         constants: &constants,
                         ..Default::default()
                     },
                 }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
+                primitive: horizon_vk::PrimitiveState {
+                    topology: horizon_vk::PrimitiveTopology::TriangleList,
                     cull_mode: None,
                     ..Default::default()
                 },
-                depth_stencil: depth_test.then_some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                depth_stencil: depth_test.then_some(horizon_vk::DepthStencilState {
+                    format: horizon_vk::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    depth_compare: Some(horizon_vk::CompareFunction::GreaterEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
@@ -178,67 +179,67 @@ impl SpatialGuiGpu {
         let pipeline_no_depth = make_pipeline(false);
         let pipeline_depth = make_pipeline(true);
 
-        let globals_textured = device.create_buffer(&wgpu::BufferDescriptor {
+        let globals_textured = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Spatial GUI globals (textured)"),
             size: std::mem::size_of::<Globals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let globals_solid = device.create_buffer(&wgpu::BufferDescriptor {
+        let globals_solid = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Spatial GUI globals (solid)"),
             size: std::mem::size_of::<Globals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::UNIFORM | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
-        let sampler_nearest = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler_nearest = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Spatial GUI nearest"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
+            mag_filter: horizon_vk::FilterMode::Nearest,
+            min_filter: horizon_vk::FilterMode::Nearest,
             ..Default::default()
         });
-        let sampler_linear = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler_linear = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Spatial GUI linear"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
             ..Default::default()
         });
 
         let white_tex = device.create_texture_with_data(
             queue,
-            &wgpu::TextureDescriptor {
+            &horizon_vk::TextureDescriptor {
                 label: Some("Spatial GUI white"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: 1,
                     height: 1,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
+            horizon_vk::util::TextureDataOrder::LayerMajor,
             &[255, 255, 255, 255],
         );
         let white_view = white_tex.create_view(&Default::default());
-        let group_solid = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group_solid = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Spatial GUI solid"),
             layout: &layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: globals_solid.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&white_view),
+                    resource: horizon_vk::BindingResource::TextureView(&white_view),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler_nearest),
+                    resource: horizon_vk::BindingResource::Sampler(&sampler_nearest),
                 },
             ],
         });
@@ -267,9 +268,9 @@ impl SpatialGuiGpu {
 
     fn ensure_offscreen(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         size: [u32; 2],
-        format: wgpu::TextureFormat,
+        format: horizon_vk::TextureFormat,
     ) {
         if self.offscreen_view.is_some()
             && self.offscreen_size == size
@@ -277,53 +278,54 @@ impl SpatialGuiGpu {
         {
             return;
         }
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
+        let tex = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Spatial GUI offscreen"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0].max(1),
                 height: size[1].max(1),
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: horizon_vk::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                | horizon_vk::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = tex.create_view(&Default::default());
-        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+        let depth_tex = device.create_texture(&horizon_vk::TextureDescriptor {
             label: Some("Spatial GUI offscreen depth"),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width: size[0].max(1),
                 height: size[1].max(1),
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Depth32Float,
+            usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let depth_view = depth_tex.create_view(&Default::default());
 
-        let make_group = |sampler: &wgpu::Sampler, label: &str| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let make_group = |sampler: &horizon_vk::Sampler, label: &str| {
+            device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some(label),
                 layout: &self.layout,
                 entries: &[
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 0,
                         resource: self.globals_textured.as_entire_binding(),
                     },
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&view),
+                        resource: horizon_vk::BindingResource::TextureView(&view),
                     },
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::Sampler(sampler),
+                        resource: horizon_vk::BindingResource::Sampler(sampler),
                     },
                 ],
             })
@@ -342,14 +344,14 @@ impl SpatialGuiGpu {
     /// Captures `batch.offscreen_hud` into the offscreen texture and uploads 3D vertices.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        encoder: &mut horizon_vk::CommandEncoder,
         hud_renderer: &mut HudRenderer,
         jacaranda: &super::jacaranda::Gpu,
         batch: &Batch,
         frame_size: [u32; 2],
-        overlay_format: wgpu::TextureFormat,
+        overlay_format: horizon_vk::TextureFormat,
         view_proj: Mat4,
     ) {
         let scale = (batch.render_scale_percent.clamp(25, 100) as f32) / 100.0;
@@ -361,14 +363,14 @@ impl SpatialGuiGpu {
 
         if let (Some(view), Some(depth)) = (&self.offscreen_view, &self.offscreen_depth) {
             {
-                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let _clear = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                     label: Some("Spatial GUI offscreen clear"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                         view,
                         resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
+                        ops: horizon_vk::Operations {
+                            load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                            store: horizon_vk::StoreOp::Store,
                         },
                         depth_slice: None,
                     })],
@@ -416,10 +418,10 @@ impl SpatialGuiGpu {
         }
         if total_verts > self.vertex_capacity {
             let cap = total_verts.next_power_of_two();
-            self.vertex_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            self.vertex_buffer = Some(device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Spatial GUI vertices"),
                 size: (cap * std::mem::size_of::<Vertex>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
             self.vertex_capacity = cap;
@@ -436,9 +438,9 @@ impl SpatialGuiGpu {
     /// Draws the prepared 3D screen, drop shadow, and gizmo geometry into `target`.
     pub fn draw(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        depth: Option<&wgpu::TextureView>,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::TextureView,
+        depth: Option<&horizon_vk::TextureView>,
         batch: &Batch,
     ) {
         let shadow_count = batch.shadow_vertices.len() as u32;
@@ -461,23 +463,23 @@ impl SpatialGuiGpu {
             self.group_textured_nearest.as_ref()
         };
 
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Spatial GUI 3D"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: target,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Load,
+                    store: horizon_vk::StoreOp::Store,
                 },
                 depth_slice: None,
             })],
             depth_stencil_attachment: depth.filter(|_| batch.depth_test).map(|view| {
-                wgpu::RenderPassDepthStencilAttachment {
+                horizon_vk::RenderPassDepthStencilAttachment {
                     view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                    depth_ops: Some(horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Load,
+                        store: horizon_vk::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }

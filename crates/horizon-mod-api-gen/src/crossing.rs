@@ -156,7 +156,15 @@ const ERROR_RESULTS: &[&str] = &["horizon_client_core::Result", "horizon_client:
 
 /// Crates whose types never cross: the GPU, the window, input devices, audio. Only the
 /// [`CROSSING_FOREIGN`] types of them do.
-const OPAQUE_CRATES: &[&str] = &["wgpu", "winit", "gilrs", "cpal", "rodio", "glyphon"];
+const OPAQUE_CRATES: &[&str] = &[
+    "horizon_vk",
+    "wgpu",
+    "winit",
+    "gilrs",
+    "cpal",
+    "rodio",
+    "glyphon",
+];
 
 /// How a [`CROSSING_FOREIGN`] type's definition is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

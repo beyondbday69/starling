@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use wgpu::util::DeviceExt as _;
+use horizon_vk::util::DeviceExt as _;
 
 use super::{Opened, panorama, upload};
 use crate::Result;
@@ -24,23 +24,23 @@ use winit::window::Window;
 
 /// What the loading screen draws with, and what it hands on afterwards.
 pub struct BootRenderer {
-    instance: wgpu::Instance,
-    adapter: wgpu::Adapter,
+    instance: horizon_vk::Instance,
+    adapter: horizon_vk::Adapter,
     window: Arc<Window>,
     /// None between `suspend` and `resume`: Android destroys the window in the background, and
     /// the surface has to go with it (`Renderer::suspend` says why it is not kept as a spare).
-    surface: Option<wgpu::Surface<'static>>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    surface: Option<horizon_vk::Surface<'static>>,
+    device: horizon_vk::Device,
+    queue: horizon_vk::Queue,
     device_lost: Arc<std::sync::atomic::AtomicBool>,
-    config: wgpu::SurfaceConfiguration,
-    capabilities: wgpu::SurfaceCapabilities,
+    config: horizon_vk::SurfaceConfiguration,
+    capabilities: horizon_vk::SurfaceCapabilities,
     hud: HudRenderer,
     uploads: upload::Uploads,
     panorama: panorama::Panorama,
-    depth: wgpu::TextureView,
+    depth: horizon_vk::TextureView,
     /// Kept so the atlas and glint views stay alive for the HUD's bind group.
-    textures: [wgpu::Texture; 3],
+    textures: [horizon_vk::Texture; 3],
     /// The window is in the background, so no frame draws (`Renderer::detached`).
     pub detached: bool,
     /// `graphics::RENDERER_MARKER`, written before this opened the device: removed with the first
@@ -53,14 +53,14 @@ pub struct BootRenderer {
 struct Drawing {
     hud: HudRenderer,
     panorama: panorama::Panorama,
-    textures: [wgpu::Texture; 3],
+    textures: [horizon_vk::Texture; 3],
 }
 
 impl Drawing {
     fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        format: horizon_vk::TextureFormat,
         gl: bool,
         atlas: (&[u8], u32, u32),
         faces: Arc<panorama::Faces>,
@@ -79,12 +79,12 @@ impl Drawing {
         static NO_GLINT: [u8; 4] = [0; 4];
         let glint_texture = texture(device, queue, "Boot glint", &NO_GLINT, 1, 1);
         let glint_armor_texture = texture(device, queue, "Boot armor glint", &NO_GLINT, 1, 1);
-        let glint_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let glint_sampler = device.create_sampler(&horizon_vk::SamplerDescriptor {
             label: Some("Boot glint"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: horizon_vk::AddressMode::Repeat,
+            address_mode_v: horizon_vk::AddressMode::Repeat,
+            mag_filter: horizon_vk::FilterMode::Linear,
+            min_filter: horizon_vk::FilterMode::Linear,
             ..Default::default()
         });
         let mut hud = HudRenderer::new(
@@ -134,7 +134,7 @@ impl BootRenderer {
             _ => return Err("the boot renderer needs a window surface".into()),
         };
         let _pipelines = crate::spans::startup::step("boot.pipelines");
-        let gl = adapter.get_info().backend == wgpu::Backend::Gl;
+        let gl = adapter.get_info().backend == horizon_vk::Backend::Gl;
         let Drawing {
             hud,
             panorama,
@@ -199,7 +199,7 @@ impl BootRenderer {
     /// that is already open, which is what this costs instead.
     pub fn set_ui(&mut self, atlas: (&[u8], u32, u32), faces: Arc<panorama::Faces>) -> Result<()> {
         let _step = crate::spans::startup::step("boot.set_ui");
-        let gl = self.adapter.get_info().backend == wgpu::Backend::Gl;
+        let gl = self.adapter.get_info().backend == horizon_vk::Backend::Gl;
         let Drawing {
             hud,
             panorama,
@@ -224,7 +224,7 @@ impl BootRenderer {
     }
 
     /// The adapter this opened, for the diagnostics the loading screen reports.
-    pub fn info(&self) -> wgpu::AdapterInfo {
+    pub fn info(&self) -> horizon_vk::AdapterInfo {
         self.adapter.get_info()
     }
 
@@ -248,14 +248,14 @@ impl BootRenderer {
         let acquired = crate::spans::startup::time("boot.acquire", || {
             self.surface
                 .as_ref()
-                .map(wgpu::Surface::get_current_texture)
+                .map(horizon_vk::Surface::get_current_texture)
         });
         let frame = match acquired {
             // Suspended: there is no window to draw on until `resume`.
             None => return Ok(false),
             Some(
-                wgpu::CurrentSurfaceTexture::Success(frame)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(frame),
+                horizon_vk::CurrentSurfaceTexture::Success(frame)
+                | horizon_vk::CurrentSurfaceTexture::Suboptimal(frame),
             ) => frame,
             // The window was resized, or its swapchain went out of date: configure the surface
             // for the size the window has now and let the next frame draw it. The loading screen
@@ -271,10 +271,12 @@ impl BootRenderer {
                 return Ok(false);
             }
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(self.config.format),
-            ..Default::default()
-        });
+        let view = frame
+            .texture
+            .create_view(&horizon_vk::TextureViewDescriptor {
+                format: Some(self.config.format),
+                ..Default::default()
+            });
         if show_panorama {
             self.panorama.prepare(
                 &self.device,
@@ -285,11 +287,11 @@ impl BootRenderer {
                 10.0,
             );
         }
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Boot screen"),
-            });
+        let mut encoder =
+            self.device
+                .create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
+                    label: Some("Boot screen"),
+                });
         self.hud.prepare(
             &self.device,
             &mut self.uploads,
@@ -298,26 +300,26 @@ impl BootRenderer {
             [self.config.width, self.config.height],
         );
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: Some("Boot panorama"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color::BLACK),
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
                 // The panorama's pipeline is the world pass's and wants its depth attachment
                 // (Depth32Float), cleared as that pass clears it: 0.0, the far side of a reversed
                 // depth. Without one, wgpu refuses the draw as a validation error, which ends the
                 // process. The HUD clears its own depth after, so nothing here needs keeping.
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                     view: &self.depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Discard,
+                    depth_ops: Some(horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(0.0),
+                        store: horizon_vk::StoreOp::Discard,
                     }),
                     stencil_ops: None,
                 }),
@@ -365,7 +367,7 @@ impl BootRenderer {
     /// The window's surface for the world's renderer (`Renderer::adopt_surface`), the loading
     /// screen's last frame still on it. None while the window is in the background: the world's
     /// renderer then makes one when it comes back, as after any `suspend`.
-    pub fn give_surface(self) -> Option<wgpu::Surface<'static>> {
+    pub fn give_surface(self) -> Option<horizon_vk::Surface<'static>> {
         self.surface
     }
 }
@@ -380,8 +382,10 @@ impl Lent {
 }
 
 /// `wgpu::SurfaceCapabilities` is not `Clone`, and every one of its fields is.
-fn copy_capabilities(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::SurfaceCapabilities {
-    wgpu::SurfaceCapabilities {
+fn copy_capabilities(
+    capabilities: &horizon_vk::SurfaceCapabilities,
+) -> horizon_vk::SurfaceCapabilities {
+    horizon_vk::SurfaceCapabilities {
         formats: capabilities.formats.clone(),
         format_capabilities: capabilities.format_capabilities.clone(),
         present_modes: capabilities.present_modes.clone(),
@@ -391,30 +395,30 @@ fn copy_capabilities(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::SurfaceC
 }
 
 fn texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
     label: &str,
     pixels: &[u8],
     width: u32,
     height: u32,
-) -> wgpu::Texture {
+) -> horizon_vk::Texture {
     device.create_texture_with_data(
         queue,
-        &wgpu::TextureDescriptor {
+        &horizon_vk::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d {
+            size: horizon_vk::Extent3d {
                 width,
                 height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            dimension: horizon_vk::TextureDimension::D2,
+            format: horizon_vk::TextureFormat::Rgba8Unorm,
+            usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_DST,
             view_formats: &[],
         },
-        wgpu::util::TextureDataOrder::LayerMajor,
+        horizon_vk::util::TextureDataOrder::LayerMajor,
         pixels,
     )
 }

@@ -10,8 +10,8 @@ use super::*;
 /// pages have no room left.
 pub(super) fn move_off_page<'a>(
     arena: &mut arena::Arena,
-    encoder: &mut wgpu::CommandEncoder,
-    mut flat: Option<(&mut flat::Flat, &wgpu::Device, &mut upload::Uploads)>,
+    encoder: &mut horizon_vk::CommandEncoder,
+    mut flat: Option<(&mut flat::Flat, &horizon_vk::Device, &mut upload::Uploads)>,
     mut records: Option<&mut gpu_culling::Records>,
     meshes: impl Iterator<Item = &'a mut SectionGpu>,
     page: u32,

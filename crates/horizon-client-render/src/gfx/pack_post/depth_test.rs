@@ -1,25 +1,26 @@
 //! Original depth-buffer GPU regressions from public format documentation; no pack assets.
 use super::*;
 use crate::{gfx::Frame, hud::HudBatch};
-use wgpu::{TextureFormat as T, util::DeviceExt};
+use horizon_vk::{TextureFormat as T, util::DeviceExt};
 
 pub(super) const SIZE: [u32; 2] = [16, 16];
 
 pub(super) struct Gpu {
-    adapter: wgpu::Adapter,
-    pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
+    adapter: horizon_vk::Adapter,
+    pub(super) device: horizon_vk::Device,
+    pub(super) queue: horizon_vk::Queue,
 }
 impl Gpu {
     pub(super) fn new() -> Option<Self> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits: adapter.limits(),
-            required_features: adapter.features() & wgpu::Features::FLOAT32_FILTERABLE,
-            ..Default::default()
-        }))
-        .expect("GPU device required: setup failure is not a contract pass");
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
+                required_limits: adapter.limits(),
+                required_features: adapter.features() & horizon_vk::Features::FLOAT32_FILTERABLE,
+                ..Default::default()
+            }))
+            .expect("GPU device required: setup failure is not a contract pass");
         eprintln!("DEPTH_FIXTURE_ADAPTER {:?}", adapter.get_info());
         Some(Self {
             adapter,
@@ -27,22 +28,22 @@ impl Gpu {
             queue,
         })
     }
-    pub(super) fn texture(&self, format: T) -> wgpu::TextureView {
+    pub(super) fn texture(&self, format: T) -> horizon_vk::TextureView {
         self.device
-            .create_texture(&wgpu::TextureDescriptor {
+            .create_texture(&horizon_vk::TextureDescriptor {
                 label: Some("Original depth fixture input"),
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: SIZE[0],
                     height: SIZE[1],
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC,
+                usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT
+                    | horizon_vk::TextureUsages::TEXTURE_BINDING
+                    | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             })
             .create_view(&Default::default())
@@ -95,32 +96,32 @@ impl Gpu {
     }
     pub(super) fn clear(
         &self,
-        color: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
+        color: &horizon_vk::TextureView,
+        depth: &horizon_vk::TextureView,
         reverse_depth: f32,
     ) {
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: Some("Independent original fixture clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: color,
                 resolve_target: None,
                 depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color {
                         r: 0.0625,
                         g: 0.0625,
                         b: 0.0625,
                         a: 1.0,
                     }),
-                    store: wgpu::StoreOp::Store,
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                 view: depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(reverse_depth),
-                    store: wgpu::StoreOp::Store,
+                depth_ops: Some(horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(reverse_depth),
+                    store: horizon_vk::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -131,17 +132,17 @@ impl Gpu {
     pub(super) fn render(
         &self,
         post: &mut PackPost,
-        color: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
+        color: &horizon_vk::TextureView,
+        depth: &horizon_vk::TextureView,
         frame: &Frame<'_>,
         terrain: &mut TerrainDraw<'_>,
     ) -> Vec<[u8; 4]> {
         let screen = self.texture(T::Rgba8Unorm);
-        let stride = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let read = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let stride = horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let read = self.device.create_buffer(&horizon_vk::BufferDescriptor {
             label: Some("Original fixture readback"),
             size: u64::from(stride * SIZE[1]),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -161,9 +162,9 @@ impl Gpu {
         );
         encoder.copy_texture_to_buffer(
             screen.texture().as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(stride),
                     rows_per_image: None,
@@ -172,9 +173,9 @@ impl Gpu {
             screen.texture().size(),
         );
         self.queue.submit([encoder.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
+            .poll(horizon_vk::PollType::wait_indefinitely())
             .unwrap();
         read.slice(..)
             .get_mapped_range()
@@ -312,10 +313,10 @@ fn check(sampler: &str, stage: Stage, scene: Scene, expected: [u8; 4]) {
     let depth = gpu.texture(T::Depth32Float);
     // A seeded world depth of reverse-Z .3 is GL window depth .7.
     gpu.clear(&color, &depth, 0.3);
-    const ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0=>Float32x3];
-    let layouts = [Some(wgpu::VertexBufferLayout {
+    const ATTRS: [horizon_vk::VertexAttribute; 1] = horizon_vk::vertex_attr_array![0=>Float32x3];
+    let layouts = [Some(horizon_vk::VertexBufferLayout {
         array_stride: 12,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &ATTRS,
     })];
     let terrain = !matches!(scene, Scene::World);
@@ -395,10 +396,10 @@ fn check(sampler: &str, stage: Stage, scene: Scene, expected: [u8; 4]) {
     ];
     let vertices = gpu
         .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        .create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Original fixed depth geometry"),
             contents: bytemuck::cast_slice(&positions),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
     let quad = [[-1., -1., 0.], [1., -1., 0.], [1., 1., 0.], [-1., 1., 0.]].map(|pos| {
         crate::mesher::Vertex {
@@ -716,10 +717,10 @@ fn shadow_depth_map_reads(
     let color = gpu.texture(T::Rgba8Unorm);
     let depth = gpu.texture(T::Depth32Float);
     gpu.clear(&color, &depth, 0.0);
-    const ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0=>Float32x3];
-    let layouts = [Some(wgpu::VertexBufferLayout {
+    const ATTRS: [horizon_vk::VertexAttribute; 1] = horizon_vk::vertex_attr_array![0=>Float32x3];
+    let layouts = [Some(horizon_vk::VertexBufferLayout {
         array_stride: 12,
-        step_mode: wgpu::VertexStepMode::Vertex,
+        step_mode: horizon_vk::VertexStepMode::Vertex,
         attributes: &ATTRS,
     })];
     let inputs = horizon_shaders::GameInputs {
@@ -787,10 +788,10 @@ fn shadow_depth_map_reads(
     assert!(post.has_shadow(), "{:?}", post.notes);
     let vertices = gpu
         .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        .create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: Some("Original shadow depth ramp"),
             contents: bytemuck::cast_slice(&positions),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: horizon_vk::BufferUsages::VERTEX,
         });
     let hud = HudBatch::scratch(SIZE);
     let frame = fixture_frame(&hud);

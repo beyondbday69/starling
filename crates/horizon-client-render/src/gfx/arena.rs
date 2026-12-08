@@ -84,9 +84,9 @@ impl FreeList {
 
 /// One vertex buffer of the arena; only the newest page grows.
 struct Page {
-    buffer: wgpu::Buffer,
+    buffer: horizon_vk::Buffer,
     /// Optional shader-pack source records, indexed by the vertex index / 4.
-    sources: Option<wgpu::Buffer>,
+    sources: Option<horizon_vk::Buffer>,
     /// Capacity in vertices.
     capacity: u64,
     free: FreeList,
@@ -121,10 +121,10 @@ pub struct Arena {
     /// A video-memory buffer of `initial_capacity` vertices for the next page of
     /// that size: an emptied page kept (`trim`, `clear`) or one made ahead of the
     /// first upload (`prewarm`). Only in arenas of `PAGE_BYTES` pages.
-    spare: Option<wgpu::Buffer>,
+    spare: Option<horizon_vk::Buffer>,
     keeps_spare: bool,
     initial_capacity: u64,
-    usage: wgpu::BufferUsages,
+    usage: horizon_vk::BufferUsages,
     /// A page being emptied (`Arena::close`): nothing is placed in it.
     closing: Option<u32>,
     /// A page had to go to system memory (logged once).
@@ -138,22 +138,22 @@ pub struct Arena {
 impl Arena {
     /// Vertices; `storage` also lets shaders read them as a storage buffer (a shader pack's
     /// terrain program reads the other corners of a vertex's quad for its normal).
-    pub fn new(device: &wgpu::Device, stride: u64, capacity: u64, storage: bool) -> Self {
+    pub fn new(device: &horizon_vk::Device, stride: u64, capacity: u64, storage: bool) -> Self {
         let usage = if storage {
-            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE
+            horizon_vk::BufferUsages::VERTEX | horizon_vk::BufferUsages::STORAGE
         } else {
-            wgpu::BufferUsages::VERTEX
+            horizon_vk::BufferUsages::VERTEX
         };
         // BLAS builds read sections' vertices here (`ray_scene`).
         let usage = usage | super::surface_setup::ray_query::blas_input(device);
         Self::with_usage(device, stride, capacity, usage, PAGE_BYTES)
     }
     /// Sorted translucent indices; `storage` when compute passes read them.
-    pub fn indices(device: &wgpu::Device, capacity: u64, storage: bool) -> Self {
+    pub fn indices(device: &horizon_vk::Device, capacity: u64, storage: bool) -> Self {
         let usage = if storage {
-            wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE
+            horizon_vk::BufferUsages::INDEX | horizon_vk::BufferUsages::STORAGE
         } else {
-            wgpu::BufferUsages::INDEX
+            horizon_vk::BufferUsages::INDEX
         };
         Self::with_usage(device, 4, capacity, usage, PAGE_BYTES)
     }
@@ -162,25 +162,25 @@ impl Arena {
     /// (`sparsest`): once the view has settled, one far larger than its ranges
     /// in use moves into a new page of their size (`oversized`, `open_page`;
     /// `Renderer::shrink_translucent`).
-    pub fn translucent(device: &wgpu::Device, stride: u64, capacity: u64) -> Self {
-        let usage = wgpu::BufferUsages::VERTEX;
+    pub fn translucent(device: &horizon_vk::Device, stride: u64, capacity: u64) -> Self {
+        let usage = horizon_vk::BufferUsages::VERTEX;
         Self::with_usage(device, stride, capacity, usage, LARGE_PAGE_BYTES)
     }
     /// Sorted indices of the translucent arena's quads: pages up to
     /// `LARGE_PAGE_BYTES` as its own, so its draws keep to one index page too.
-    pub fn translucent_indices(device: &wgpu::Device, capacity: u64) -> Self {
-        let usage = wgpu::BufferUsages::INDEX;
+    pub fn translucent_indices(device: &horizon_vk::Device, capacity: u64) -> Self {
+        let usage = horizon_vk::BufferUsages::INDEX;
         Self::with_usage(device, 4, capacity, usage, LARGE_PAGE_BYTES)
     }
     /// World-space ray-tracing positions (`BLAS_INPUT`): the triangle soup `rt`
     /// builds one BLAS per section over. Never compacted: a range stays valid
     /// until its section is released, unlike the render arenas' ranges.
-    pub fn ray_tracing(device: &wgpu::Device) -> Self {
+    pub fn ray_tracing(device: &horizon_vk::Device) -> Self {
         Self::with_usage(
             device,
             12,
             1 << 16,
-            wgpu::BufferUsages::BLAS_INPUT,
+            horizon_vk::BufferUsages::BLAS_INPUT,
             PAGE_BYTES,
         )
     }
@@ -189,7 +189,7 @@ impl Arena {
     /// otherwise translucent quads stay in the section arena. The indices go in
     /// large pages too, unless flat draws (`flat`) bind their pages as storage.
     pub fn translucent_arenas(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         stride: u64,
         flat: bool,
         split: bool,
@@ -205,17 +205,17 @@ impl Arena {
         )
     }
     fn with_usage(
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         stride: u64,
         capacity: u64,
-        usage: wgpu::BufferUsages,
+        usage: horizon_vk::BufferUsages,
         page_bytes: u64,
     ) -> Self {
         // Pages of `page_bytes`, or less where the device's buffers (or the
         // storage bindings that read them whole) are smaller.
         let limits = device.limits();
         let mut bytes = limits.max_buffer_size.min(page_bytes);
-        if usage.contains(wgpu::BufferUsages::STORAGE) {
+        if usage.contains(horizon_vk::BufferUsages::STORAGE) {
             bytes = bytes.min(limits.max_storage_buffer_binding_size);
         }
         let page_limit = (bytes / stride) / GRAIN * GRAIN;
@@ -247,14 +247,15 @@ impl Arena {
     /// wgpu's default error handler panics. `None` when neither has room.
     fn create(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         capacity: u64,
         spill: bool,
-    ) -> Option<(wgpu::Buffer, bool)> {
+    ) -> Option<(horizon_vk::Buffer, bool)> {
         if let Some(buffer) = self.take_spare(capacity) {
             return Some((buffer, false));
         }
-        let usage = self.usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
+        let usage =
+            self.usage | horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::COPY_SRC;
         let (label, bytes) = ("Section buffer arena", capacity * self.stride);
         #[cfg(test)]
         let local = (!self.video_memory_full)
@@ -269,11 +270,16 @@ impl Arena {
             if !spill
                 || !device
                     .features()
-                    .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS)
+                    .contains(horizon_vk::Features::MAPPABLE_PRIMARY_BUFFERS)
             {
                 return None;
             }
-            let buffer = create_page(device, label, bytes, usage | wgpu::BufferUsages::MAP_WRITE)?;
+            let buffer = create_page(
+                device,
+                label,
+                bytes,
+                usage | horizon_vk::BufferUsages::MAP_WRITE,
+            )?;
             if !std::mem::replace(&mut self.spilled, true) {
                 log::warn!(
                     "Horizon: video memory is full; more terrain is kept in system memory \
@@ -292,7 +298,9 @@ impl Arena {
         self.pages
             .iter()
             .flatten()
-            .map(|p| p.capacity * self.stride + p.sources.as_ref().map_or(0, wgpu::Buffer::size))
+            .map(|p| {
+                p.capacity * self.stride + p.sources.as_ref().map_or(0, horizon_vk::Buffer::size)
+            })
             .sum()
     }
     /// The most vertices a page holds.
@@ -302,7 +310,7 @@ impl Arena {
     /// `page`'s buffer up to the end of its last range in use, as draws bind it:
     /// wgpu clears what a binding covers and nothing wrote yet when the frame is
     /// submitted, most of a page just made or grown.
-    pub fn binding(&self, page: u32) -> wgpu::BufferSlice<'_> {
+    pub fn binding(&self, page: u32) -> horizon_vk::BufferSlice<'_> {
         let p = self.pages[page as usize].as_ref().expect("live arena page");
         let end = match p.free.0.last_key_value() {
             Some((&start, &len)) if start + len == p.capacity => start,
@@ -315,22 +323,22 @@ impl Arena {
         self.pages.get(page as usize).is_some_and(Option::is_some)
     }
     /// Each live page's buffer, by page.
-    pub fn page_buffers(&self) -> impl Iterator<Item = (u32, &wgpu::Buffer)> {
+    pub fn page_buffers(&self) -> impl Iterator<Item = (u32, &horizon_vk::Buffer)> {
         let pages = self.pages.iter().enumerate();
         pages.filter_map(|(i, p)| Some((i as u32, &p.as_ref()?.buffer)))
     }
-    pub fn buffer(&self, page: u32) -> &wgpu::Buffer {
+    pub fn buffer(&self, page: u32) -> &horizon_vk::Buffer {
         &self.pages[page as usize]
             .as_ref()
             .expect("live arena page")
             .buffer
     }
 
-    pub fn sources(&self, page: u32) -> Option<&wgpu::Buffer> {
+    pub fn sources(&self, page: u32) -> Option<&horizon_vk::Buffer> {
         self.pages[page as usize].as_ref()?.sources.as_ref()
     }
 
-    fn source_buffer(device: &wgpu::Device, capacity: u64) -> Option<wgpu::Buffer> {
+    fn source_buffer(device: &horizon_vk::Device, capacity: u64) -> Option<horizon_vk::Buffer> {
         if capacity / 4 * 8 > device.limits().max_storage_buffer_binding_size {
             return None;
         }
@@ -338,9 +346,9 @@ impl Arena {
             device,
             "Terrain quad sources",
             capacity / 4 * 8,
-            wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
+            horizon_vk::BufferUsages::STORAGE
+                | horizon_vk::BufferUsages::COPY_DST
+                | horizon_vk::BufferUsages::COPY_SRC,
         )
     }
 
@@ -349,8 +357,8 @@ impl Arena {
     /// unknown; a later source upload may retry its page.
     pub fn write_sources(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut super::upload::Uploads,
         page: u32,
         start: u64,
@@ -400,8 +408,8 @@ impl Arena {
     /// recorded before a grow reach the grown page.
     pub fn alloc(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         vertices: u64,
     ) -> Option<(u32, u64)> {
         let len = Self::span(vertices).min(self.page_limit);
@@ -552,7 +560,7 @@ impl Arena {
     /// `oversized` page (`alloc_moved`) and for new ranges meanwhile. False, and
     /// nothing changes, when video memory has no room for it: in system memory it
     /// would slow every frame that draws it.
-    pub fn open_page(&mut self, device: &wgpu::Device, capacity: u64) -> bool {
+    pub fn open_page(&mut self, device: &horizon_vk::Device, capacity: u64) -> bool {
         let Some((buffer, host)) = self.create(device, capacity, false) else {
             return false;
         };
@@ -582,7 +590,7 @@ impl Arena {
     /// Records the copy of `vertices` from one range to another of other pages.
     pub fn copy(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         from: (u32, u64),
         to: (u32, u64),
         vertices: u64,
@@ -664,8 +672,8 @@ impl Arena {
     /// that draws it, so a new page takes the range instead (and may spill).
     fn grow(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         page: usize,
         capacity: u64,
     ) -> bool {
@@ -694,7 +702,7 @@ impl Arena {
     }
     /// Reclaim after an upload batch, so replacing a section can reuse its range. Gives back
     /// the buffers of the pages it emptied, for a [`Graveyard`].
-    pub fn trim(&mut self) -> Vec<wgpu::Buffer> {
+    pub fn trim(&mut self) -> Vec<horizon_vk::Buffer> {
         let mut emptied = Vec::new();
         for page in &mut self.pages {
             if page
@@ -719,7 +727,7 @@ impl Arena {
         released
     }
     /// Drops every page; gives back their buffers, for a [`Graveyard`].
-    pub fn clear(&mut self) -> Vec<wgpu::Buffer> {
+    pub fn clear(&mut self) -> Vec<horizon_vk::Buffer> {
         self.closing = None;
         let pages: Vec<Page> = self.pages.drain(..).flatten().collect();
         pages
@@ -730,7 +738,7 @@ impl Arena {
     /// Makes the first page's buffer ahead of the first upload (on the level
     /// loading screen), where the arena has no page and no spare: the first
     /// sections then do not wait for the driver to allocate it.
-    pub fn prewarm(&mut self, device: &wgpu::Device) {
+    pub fn prewarm(&mut self, device: &horizon_vk::Device) {
         if !self.keeps_spare || self.spare.is_some() || self.pages.iter().any(Option::is_some) {
             return;
         }
@@ -744,7 +752,7 @@ impl Arena {
             .map_or(self.page_limit, |limit| limit.min(self.page_limit))
     }
     /// The spare buffer (`spare`) for a page of `capacity` vertices.
-    fn take_spare(&mut self, capacity: u64) -> Option<wgpu::Buffer> {
+    fn take_spare(&mut self, capacity: u64) -> Option<horizon_vk::Buffer> {
         if capacity == self.initial_capacity {
             self.spare.take()
         } else {
@@ -753,7 +761,7 @@ impl Arena {
     }
     /// An emptied page's buffer, unless it becomes the spare (`spare`): one in
     /// video memory of the first page's size, where none is kept yet.
-    fn keep_spare(&mut self, page: Page) -> Option<wgpu::Buffer> {
+    fn keep_spare(&mut self, page: Page) -> Option<horizon_vk::Buffer> {
         if self.keeps_spare
             && self.spare.is_none()
             && !page.host
@@ -845,13 +853,13 @@ pub fn free_later<T: Send + 'static>(items: Vec<T>) {
 /// `create_buffer` with an out-of-memory failure returned instead of raised
 /// (raised errors are fatal).
 pub(super) fn try_create(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     label: &str,
     size: u64,
-    usage: wgpu::BufferUsages,
-) -> Option<wgpu::Buffer> {
-    let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+    usage: horizon_vk::BufferUsages,
+) -> Option<horizon_vk::Buffer> {
+    let scope = device.push_error_scope(horizon_vk::ErrorFilter::OutOfMemory);
+    let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some(label),
         size,
         usage,
@@ -864,11 +872,11 @@ pub(super) fn try_create(
 /// `try_create` for a page's buffer, in a span of its own: a phone's driver can take hundreds of
 /// milliseconds here. Adapted from Vasysik/horizon-android (`arena_buffer_create`), MIT.
 fn create_page(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     label: &str,
     size: u64,
-    usage: wgpu::BufferUsages,
-) -> Option<wgpu::Buffer> {
+    usage: horizon_vk::BufferUsages,
+) -> Option<horizon_vk::Buffer> {
     crate::spans::time("arena_buffer_create", || {
         try_create(device, label, size, usage)
     })
@@ -896,17 +904,19 @@ mod tests {
         assert_eq!(freed, expected);
     }
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-        device_with(wgpu::Features::empty())
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
+        device_with(horizon_vk::Features::empty())
     }
 
     /// A device with those of `features` the adapter has.
-    fn device_with(features: wgpu::Features) -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device_with(
+        features: horizon_vk::Features,
+    ) -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         eprintln!("arena GPU regression: {}", adapter.get_info().name);
         let required_features = adapter.features() & features;
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
             required_features,
             ..Default::default()
         }))
@@ -915,10 +925,10 @@ mod tests {
 
     /// A device with the adapter's own limits, as the renderer opens it: page
     /// caps past the default 256 MiB buffer limit show there.
-    fn device_at_limits() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device_at_limits() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        pollster::block_on(adapter.request_device(&horizon_vk::DeviceDescriptor {
             required_limits: adapter.limits(),
             ..Default::default()
         }))
@@ -928,7 +938,7 @@ mod tests {
     /// `device` and `device_at_limits`: the default limits bind 128 MiB of a storage
     /// buffer, half their 256 MiB buffers, so storage pages shrink to the binding there;
     /// the adapter's own let large pages past 256 MiB.
-    fn devices() -> Vec<(wgpu::Device, wgpu::Queue)> {
+    fn devices() -> Vec<(horizon_vk::Device, horizon_vk::Queue)> {
         let devices = [device(), device_at_limits()];
         devices.into_iter().flatten().collect()
     }
@@ -936,8 +946,8 @@ mod tests {
     /// `Arena::alloc`, with the copies of a grow submitted at once.
     fn alloc(
         arena: &mut Arena,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
         vertices: u64,
     ) -> Option<(u32, u64)> {
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -1235,43 +1245,45 @@ mod tests {
             eprintln!("no GPU adapter: skipped");
             return;
         };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(
+            source: horizon_vk::ShaderSource::Wgsl(
                 "@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }
                  @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(0.0); }"
                     .into(),
             ),
         });
-        let terrain_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[],
-        });
-        let pipeline = |layout: &wgpu::PipelineLayout, label: &str, _: &str, _: &str, _, _, _| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let terrain_layout =
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
+                label: None,
+                entries: &[],
+            });
+        let pipeline =
+            |layout: &horizon_vk::PipelineLayout, label: &str, _: &str, _: &str, _, _, _| {
+                device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(layout),
+                    vertex: horizon_vk::VertexState {
+                        module: &module,
+                        entry_point: Some("vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(horizon_vk::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(horizon_vk::TextureFormat::Rgba8Unorm.into())],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
         let pipeline = &pipeline;
-        let solid = |layout: &wgpu::PipelineLayout, label: &str, _: &str, _: &str, _| {
+        let solid = |layout: &horizon_vk::PipelineLayout, label: &str, _: &str, _: &str, _| {
             super::super::SolidPipeline {
                 plain: pipeline(layout, label, "", "", None, None, true),
                 hdr: None,
@@ -1415,13 +1427,15 @@ mod tests {
         assert_eq!(reused, first);
 
         let (tx, rx) = std::sync::mpsc::channel();
-        wgpu::util::DownloadBuffer::read_buffer(
+        horizon_vk::util::DownloadBuffer::read_buffer(
             &device,
             &queue,
             &arena.buffer(live).slice(c * 4..c * 4 + 4),
             move |result| tx.send(result.unwrap().to_vec()).unwrap(),
         );
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         assert_eq!(rx.recv().unwrap(), data);
         arena.release(reused, d, GRAIN);
         arena.release(live, c, 2 * GRAIN);
@@ -1458,7 +1472,7 @@ mod tests {
                 Arena::translucent_indices(device, GRAIN),
             ] {
                 assert!(bytes(&large) <= LARGE_PAGE_BYTES.min(limits.max_buffer_size));
-                assert!(!large.usage.contains(wgpu::BufferUsages::STORAGE));
+                assert!(!large.usage.contains(horizon_vk::BufferUsages::STORAGE));
             }
         }
     }
@@ -1486,7 +1500,7 @@ mod tests {
                     let (indices, translucent) = Arena::translucent_arenas(device, 24, flat, split);
                     assert_eq!(translucent.is_some(), split, "{case}");
                     let bytes = indices.page_vertices() * 4;
-                    let storage = indices.usage.contains(wgpu::BufferUsages::STORAGE);
+                    let storage = indices.usage.contains(horizon_vk::BufferUsages::STORAGE);
                     assert_eq!(storage, flat, "{case}");
                     assert!(!storage || bytes <= limits.max_storage_buffer_binding_size);
                     assert_eq!(bytes > PAGE_BYTES, split && !flat && large, "{case}");
@@ -1538,7 +1552,8 @@ mod tests {
         let _gpu = crate::gfx::test_gpu::lock();
         use super::super::{Part, SectionGpu, begin_shrink, move_off_page};
         // Where system memory could take the new page, it must not.
-        let Some((device, queue)) = device_with(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS) else {
+        let Some((device, queue)) = device_with(horizon_vk::Features::MAPPABLE_PRIMARY_BUFFERS)
+        else {
             eprintln!("no GPU adapter: skipped");
             return;
         };
@@ -1574,7 +1589,7 @@ mod tests {
             let mut uploads = super::super::upload::Uploads::new(&device);
             let mut encoder = device.create_command_encoder(&Default::default());
             // As the renderer writes: through a belt, in the encoder's order.
-            let mut write = |encoder: &mut _, buffer: &wgpu::Buffer, at: u64, value: u32| {
+            let mut write = |encoder: &mut _, buffer: &horizon_vk::Buffer, at: u64, value: u32| {
                 uploads.buffer(encoder, buffer, at * stride, &value.to_le_bytes())
             };
             // Sixteen meshes with their number at both ends of their range, and one
@@ -1682,7 +1697,13 @@ mod tests {
         arena.page_limit = LARGE_PAGE_BYTES / 24 / GRAIN * GRAIN;
         let (limit, step) = (arena.page_limit, PAGE_BYTES / 24);
         // `oversized` looks at the counts only: a small buffer stands in.
-        let buffer = try_create(&device, "Stand-in page", 4, wgpu::BufferUsages::VERTEX).unwrap();
+        let buffer = try_create(
+            &device,
+            "Stand-in page",
+            4,
+            horizon_vk::BufferUsages::VERTEX,
+        )
+        .unwrap();
         let mut shrinks = |capacity: u64, used: u64, host: bool| {
             let free = FreeList(BTreeMap::from([(used, capacity - used)]));
             let buffer = buffer.clone();
@@ -1800,27 +1821,35 @@ mod tests {
         assert_eq!(free.take(GRAIN), Some(a));
     }
 
-    fn read(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, offset: u64) -> u32 {
+    fn read(
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        buffer: &horizon_vk::Buffer,
+        offset: u64,
+    ) -> u32 {
         let (tx, rx) = std::sync::mpsc::channel();
-        wgpu::util::DownloadBuffer::read_buffer(
+        horizon_vk::util::DownloadBuffer::read_buffer(
             device,
             queue,
             &buffer.slice(offset..offset + 4),
             move |result| tx.send(result.unwrap().to_vec()).unwrap(),
         );
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         u32::from_le_bytes(rx.recv().unwrap()[..4].try_into().unwrap())
     }
 
     #[test]
     fn full_video_memory_spills_to_system_memory() {
         let _gpu = crate::gfx::test_gpu::lock();
-        let Some((device, queue)) = device_with(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS) else {
+        let Some((device, queue)) = device_with(horizon_vk::Features::MAPPABLE_PRIMARY_BUFFERS)
+        else {
             return;
         };
         if !device
             .features()
-            .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS)
+            .contains(horizon_vk::Features::MAPPABLE_PRIMARY_BUFFERS)
         {
             return;
         }
@@ -1837,7 +1866,7 @@ mod tests {
             arena
                 .buffer(page)
                 .usage()
-                .contains(wgpu::BufferUsages::MAP_WRITE)
+                .contains(horizon_vk::BufferUsages::MAP_WRITE)
         );
         queue.write_buffer(arena.buffer(grown), next * 4, &9u32.to_le_bytes());
         assert_eq!(read(&device, &queue, arena.buffer(page), start * 4), 7);

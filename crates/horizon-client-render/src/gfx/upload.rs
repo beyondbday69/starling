@@ -9,19 +9,19 @@ use std::num::NonZeroU64;
 const CHUNK: u64 = 1 << 20;
 
 pub struct Uploads {
-    belt: wgpu::util::StagingBelt,
+    belt: horizon_vk::util::StagingBelt,
     chunk: u64,
 }
 
 impl Uploads {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &horizon_vk::Device) -> Self {
         Self::with_chunk(device, CHUNK)
     }
     /// A belt whose staging buffers hold `chunk` bytes (a larger write gets
     /// a buffer of its own, rounded up to a power of two).
-    pub fn with_chunk(device: &wgpu::Device, chunk: u64) -> Self {
+    pub fn with_chunk(device: &horizon_vk::Device, chunk: u64) -> Self {
         Self {
-            belt: wgpu::util::StagingBelt::new(device.clone(), chunk),
+            belt: horizon_vk::util::StagingBelt::new(device.clone(), chunk),
             chunk,
         }
     }
@@ -32,7 +32,7 @@ impl Uploads {
     /// buffer each frame until the game ran out of memory (#2826). Rounded up
     /// to a power of two, the large buffers it keeps are reused, one per
     /// doubling.
-    fn allocate(&mut self, size: NonZeroU64, alignment: NonZeroU64) -> wgpu::BufferSlice<'_> {
+    fn allocate(&mut self, size: NonZeroU64, alignment: NonZeroU64) -> horizon_vk::BufferSlice<'_> {
         let size = if size.get() > self.chunk {
             size.checked_next_power_of_two().unwrap_or(size)
         } else {
@@ -44,19 +44,19 @@ impl Uploads {
     /// level of one array layer, padding rows to the copy alignment.
     pub fn texture(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        destination: wgpu::TexelCopyTextureInfo<'_>,
+        encoder: &mut horizon_vk::CommandEncoder,
+        destination: horizon_vk::TexelCopyTextureInfo<'_>,
         width: u32,
         height: u32,
         pixels: &[u8],
     ) {
         let row = width as usize * 4;
         debug_assert_eq!(pixels.len(), row * height as usize);
-        let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
+        let padded = row.next_multiple_of(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
         let Some(size) = NonZeroU64::new((padded * height as usize) as u64) else {
             return;
         };
-        let alignment = NonZeroU64::new(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT))
+        let alignment = NonZeroU64::new(u64::from(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT))
             .expect("non-zero alignment");
         let slice = self.allocate(size, alignment);
         {
@@ -69,16 +69,16 @@ impl Uploads {
             }
         }
         encoder.copy_buffer_to_texture(
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: slice.buffer(),
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: slice.offset(),
                     bytes_per_row: Some(padded as u32),
                     rows_per_image: Some(height),
                 },
             },
             destination,
-            wgpu::Extent3d {
+            horizon_vk::Extent3d {
                 width,
                 height,
                 depth_or_array_layers: 1,
@@ -89,8 +89,8 @@ impl Uploads {
     /// would, in the encoder's order.
     pub fn buffer(
         &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::Buffer,
+        encoder: &mut horizon_vk::CommandEncoder,
+        target: &horizon_vk::Buffer,
         offset: u64,
         bytes: &[u8],
     ) {
@@ -100,11 +100,12 @@ impl Uploads {
         // The belt's own `write_buffer` checks, kept now that a large write's
         // slice is rounded up past them.
         assert!(
-            offset.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT)
-                && size.get().is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
+            offset.is_multiple_of(horizon_vk::COPY_BUFFER_ALIGNMENT)
+                && size.get().is_multiple_of(horizon_vk::COPY_BUFFER_ALIGNMENT),
             "buffer upload at {offset} of {size} bytes must be 4-byte aligned"
         );
-        let alignment = NonZeroU64::new(wgpu::COPY_BUFFER_ALIGNMENT).expect("non-zero alignment");
+        let alignment =
+            NonZeroU64::new(horizon_vk::COPY_BUFFER_ALIGNMENT).expect("non-zero alignment");
         let slice = self.allocate(size, alignment).slice(..size.get());
         encoder.copy_buffer_to_buffer(slice.buffer(), slice.offset(), target, offset, size.get());
         slice
@@ -115,7 +116,7 @@ impl Uploads {
     }
     /// Close this frame's staging buffers: they come back for reuse once the
     /// encoder's submission finishes on the GPU.
-    pub fn finish(&mut self, encoder: &wgpu::CommandEncoder) {
+    pub fn finish(&mut self, encoder: &horizon_vk::CommandEncoder) {
         self.belt.finish_and_recall_on_submit(encoder);
     }
 }
@@ -124,41 +125,45 @@ impl Uploads {
 mod tests {
     use super::*;
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
     }
 
     /// Every mip level of one layer, read back as tightly packed RGBA8.
-    fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+    fn read_back(
+        device: &horizon_vk::Device,
+        queue: &horizon_vk::Queue,
+        texture: &horizon_vk::Texture,
+    ) -> Vec<u8> {
         let mut out = Vec::new();
         for level in 0..texture.mip_level_count() {
             let edge = texture.width() >> level;
-            let padded = (edge * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            let padded = (edge * 4).next_multiple_of(horizon_vk::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let buffer = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: u64::from(padded * edge),
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let mut encoder = device.create_command_encoder(&Default::default());
             encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
+                horizon_vk::TexelCopyTextureInfo {
                     texture,
                     mip_level: level,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: 1 },
-                    aspect: wgpu::TextureAspect::All,
+                    origin: horizon_vk::Origin3d { x: 0, y: 0, z: 1 },
+                    aspect: horizon_vk::TextureAspect::All,
                 },
-                wgpu::TexelCopyBufferInfo {
+                horizon_vk::TexelCopyBufferInfo {
                     buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
+                    layout: horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(padded),
                         rows_per_image: Some(edge),
                     },
                 },
-                wgpu::Extent3d {
+                horizon_vk::Extent3d {
                     width: edge,
                     height: edge,
                     depth_or_array_layers: 1,
@@ -167,8 +172,10 @@ mod tests {
             queue.submit([encoder.finish()]);
             buffer
                 .slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             let data = buffer.slice(..).get_mapped_range().unwrap();
             for row in data.chunks(padded as usize) {
                 out.extend_from_slice(&row[..edge as usize * 4]);
@@ -185,18 +192,18 @@ mod tests {
             return;
         };
         let texture = || {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: 16,
                     height: 16,
                     depth_or_array_layers: 3,
                 },
                 mip_level_count: 5,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+                dimension: horizon_vk::TextureDimension::D2,
+                format: horizon_vk::TextureFormat::Rgba8Unorm,
+                usage: horizon_vk::TextureUsages::COPY_DST | horizon_vk::TextureUsages::COPY_SRC,
                 view_formats: &[],
             })
         };
@@ -214,21 +221,21 @@ mod tests {
                             .wrapping_add(level as u8 * 7 + frame)
                     })
                     .collect();
-                let at = |texture| wgpu::TexelCopyTextureInfo {
+                let at = |texture| horizon_vk::TexelCopyTextureInfo {
                     texture,
                     mip_level: level,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: 1 },
-                    aspect: wgpu::TextureAspect::All,
+                    origin: horizon_vk::Origin3d { x: 0, y: 0, z: 1 },
+                    aspect: horizon_vk::TextureAspect::All,
                 };
                 queue.write_texture(
                     at(&expected),
                     &pixels,
-                    wgpu::TexelCopyBufferLayout {
+                    horizon_vk::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(edge * 4),
                         rows_per_image: Some(edge),
                     },
-                    wgpu::Extent3d {
+                    horizon_vk::Extent3d {
                         width: edge,
                         height: edge,
                         depth_or_array_layers: 1,
@@ -238,7 +245,9 @@ mod tests {
             }
             uploads.finish(&encoder);
             queue.submit([encoder.finish()]);
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             assert_eq!(
                 read_back(&device, &queue, &actual),
                 read_back(&device, &queue, &expected),
@@ -249,8 +258,10 @@ mod tests {
 
     /// Staging buffers the belt holds, once every submitted frame is done
     /// with them. The belt only reports its buffers through `Debug`.
-    fn kept_buffers(device: &wgpu::Device, uploads: &mut Uploads) -> usize {
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    fn kept_buffers(device: &horizon_vk::Device, uploads: &mut Uploads) -> usize {
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         // Finishing an empty frame takes back every recalled buffer.
         uploads.finish(&device.create_command_encoder(&Default::default()));
         let belt = format!("{:?}", uploads.belt);
@@ -274,16 +285,16 @@ mod tests {
         };
         const CHUNK: u64 = 1 << 16;
         const TARGET: usize = 4 * CHUNK as usize;
-        let target = device.create_buffer(&wgpu::BufferDescriptor {
+        let target = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: TARGET as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: TARGET as u64,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let mut uploads = Uploads::with_chunk(&device, CHUNK);
@@ -303,8 +314,10 @@ mod tests {
             queue.submit([encoder.finish()]);
             readback
                 .slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             // Only the written bytes land: the rest of the target is untouched.
             assert!(
                 *readback.slice(..).get_mapped_range().unwrap() == expected[..],
@@ -329,16 +342,16 @@ mod tests {
             eprintln!("no GPU adapter: skipped");
             return;
         };
-        let target = device.create_buffer(&wgpu::BufferDescriptor {
+        let target = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: 64,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let mut uploads = Uploads::new(&device);
@@ -357,8 +370,10 @@ mod tests {
             queue.submit([encoder.finish()]);
             readback
                 .slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                .map_async(horizon_vk::MapMode::Read, |r| r.unwrap());
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             assert_eq!(
                 *readback.slice(..).get_mapped_range().unwrap(),
                 expected[..]

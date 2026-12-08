@@ -2,7 +2,7 @@
 
 use super::PackAtlas;
 use crate::mesher::{TerrainVertex, UV_STEPS};
-use wgpu::util::DeviceExt;
+use horizon_vk::util::DeviceExt;
 
 #[test]
 fn mid_tex_coord_follows_each_quads_mapped_corners() {
@@ -13,18 +13,18 @@ fn mid_tex_coord_follows_each_quads_mapped_corners() {
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
     eprintln!("midpoint probe adapter: {:?}", adapter.get_info());
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 16,
             height: 16,
             depth_or_array_layers: 5,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -186,18 +186,18 @@ fn terrain_vertices_go_down_to_the_32768th_below_them() {
         return;
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 16,
             height: 16,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -260,18 +260,18 @@ fn compact_records_feed_a_pack_the_vertices_they_hold() {
         return;
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: 16,
             height: 16,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba8Unorm,
+        usage: horizon_vk::TextureUsages::TEXTURE_BINDING | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -379,8 +379,8 @@ fn compact_records_feed_a_pack_the_vertices_they_hold() {
 }
 
 fn sample(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
     atlas: &PackAtlas,
     vertices: &[TerrainVertex],
     scale: f32,
@@ -399,8 +399,8 @@ fn sample(
 
 /// What the pack's vertex stage sets `probe` to (`expression`), for each of `vertices`.
 fn sample_probe(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
     atlas: &PackAtlas,
     vertices: &[TerrainVertex],
     scale: f32,
@@ -415,8 +415,8 @@ fn sample_probe(
 /// `sample_probe` of the vertex indices `drawn` of an arena page holding `page`.
 #[allow(clippy::too_many_arguments)]
 fn sample_page(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    device: &horizon_vk::Device,
+    queue: &horizon_vk::Queue,
     atlas: &PackAtlas,
     page: &[u8],
     drawn: std::ops::Range<u32>,
@@ -456,22 +456,22 @@ fn sample_page(
         )
     }
     .unwrap();
-    let storage = |binding| wgpu::BindGroupLayoutEntry {
+    let storage = |binding| horizon_vk::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::VERTEX,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only: true },
+        visibility: horizon_vk::ShaderStages::VERTEX,
+        ty: horizon_vk::BindingType::Buffer {
+            ty: horizon_vk::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
             min_binding_size: None,
         },
         count: None,
     };
     let entries = [
-        vec![wgpu::BindGroupLayoutEntry {
+        vec![horizon_vk::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            visibility: horizon_vk::ShaderStages::VERTEX_FRAGMENT,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
@@ -484,68 +484,68 @@ fn sample_page(
     let layouts: Vec<_> = entries
         .iter()
         .map(|entries| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
                 label: None,
                 entries,
             })
         })
         .collect();
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
         label: None,
         bind_group_layouts: &layouts.iter().map(Some).collect::<Vec<_>>(),
         ..Default::default()
     });
     let module = |module| {
-        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+            source: horizon_vk::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
         })
     };
     let vs = module(program.vertex);
     let fs = module(program.fragment);
     let vertex_layouts = [
-        Some(wgpu::VertexBufferLayout {
+        Some(horizon_vk::VertexBufferLayout {
             array_stride: std::mem::size_of::<TerrainVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
+            step_mode: horizon_vk::VertexStepMode::Vertex,
             attributes: &crate::gfx::TERRAIN_ATTRIBUTES,
         }),
-        Some(wgpu::VertexBufferLayout {
+        Some(horizon_vk::VertexBufferLayout {
             array_stride: 16,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![5 => Float32x4],
+            step_mode: horizon_vk::VertexStepMode::Instance,
+            attributes: &horizon_vk::vertex_attr_array![5 => Float32x4],
         }),
     ];
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
         label: None,
         layout: Some(&layout),
-        vertex: wgpu::VertexState {
+        vertex: horizon_vk::VertexState {
             module: &vs,
             entry_point: Some("main"),
             compilation_options: Default::default(),
             // Flat draws pull their vertices from the page (`PULL_FLAT`), as in the game.
             buffers: if flat { &[] } else { &vertex_layouts[..] },
         },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::PointList,
+        primitive: horizon_vk::PrimitiveState {
+            topology: horizon_vk::PrimitiveTopology::PointList,
             ..Default::default()
         },
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(horizon_vk::FragmentState {
             module: &fs,
             entry_point: Some("main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba32Uint,
+            targets: &[Some(horizon_vk::ColorTargetState {
+                format: horizon_vk::TextureFormat::Rgba32Uint,
                 blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: horizon_vk::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
         cache: None,
     });
     let buffer = |contents: &[u8], usage| {
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
             label: None,
             contents,
             usage,
@@ -553,24 +553,27 @@ fn sample_page(
     };
     let uniform = buffer(
         &vec![0; program.interface.uniform_size.max(16) as usize],
-        wgpu::BufferUsages::UNIFORM,
+        horizon_vk::BufferUsages::UNIFORM,
     );
-    let slots = buffer(bytemuck::bytes_of(&0u32), wgpu::BufferUsages::STORAGE);
+    let slots = buffer(bytemuck::bytes_of(&0u32), horizon_vk::BufferUsages::STORAGE);
     let origin = buffer(
         bytemuck::bytes_of(&[0., 0., 0., scale]),
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
+        horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::VERTEX,
     );
-    let ids = buffer(bytemuck::bytes_of(&[0u32; 2]), wgpu::BufferUsages::STORAGE);
+    let ids = buffer(
+        bytemuck::bytes_of(&[0u32; 2]),
+        horizon_vk::BufferUsages::STORAGE,
+    );
     let data = buffer(
         page,
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
+        horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::VERTEX,
     );
     let rects = buffer(
         bytemuck::cast_slice(&super::super::pack_post::terrain_tables(
             &[],
             &atlas.rects_table(),
         )),
-        wgpu::BufferUsages::STORAGE,
+        horizon_vk::BufferUsages::STORAGE,
     );
     let bindings = [
         vec![(0, &uniform)],
@@ -582,12 +585,12 @@ fn sample_page(
         .iter()
         .zip(&layouts)
         .map(|(buffers, layout)| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+            device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: None,
                 layout,
                 entries: &buffers
                     .iter()
-                    .map(|&(binding, buffer)| wgpu::BindGroupEntry {
+                    .map(|&(binding, buffer)| horizon_vk::BindGroupEntry {
                         binding,
                         resource: buffer.as_entire_binding(),
                     })
@@ -595,38 +598,38 @@ fn sample_page(
             })
         })
         .collect();
-    let output = device.create_texture(&wgpu::TextureDescriptor {
+    let output = device.create_texture(&horizon_vk::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d {
+        size: horizon_vk::Extent3d {
             width: count,
             height: 1,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Uint,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        dimension: horizon_vk::TextureDimension::D2,
+        format: horizon_vk::TextureFormat::Rgba32Uint,
+        usage: horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let read = device.create_buffer(&wgpu::BufferDescriptor {
+    let read = device.create_buffer(&horizon_vk::BufferDescriptor {
         label: None,
         size: u64::from(count) * 16,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let view = output.create_view(&Default::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
             label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
+                ops: horizon_vk::Operations {
+                    load: horizon_vk::LoadOp::Clear(horizon_vk::Color::TRANSPARENT),
+                    store: horizon_vk::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -643,15 +646,17 @@ fn sample_page(
     }
     encoder.copy_texture_to_buffer(
         output.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
+        horizon_vk::TexelCopyBufferInfo {
             buffer: &read,
-            layout: wgpu::TexelCopyBufferLayout::default(),
+            layout: horizon_vk::TexelCopyBufferLayout::default(),
         },
         output.size(),
     );
     queue.submit([encoder.finish()]);
-    read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+    device
+        .poll(horizon_vk::PollType::wait_indefinitely())
+        .unwrap();
     let mapped = read.slice(..).get_mapped_range().unwrap();
     bytemuck::cast_slice::<u8, [f32; 4]>(&mapped).to_vec()
 }

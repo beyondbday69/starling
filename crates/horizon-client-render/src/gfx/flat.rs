@@ -68,20 +68,20 @@ pub const ARENA_BINDING: u32 = 19;
 
 struct PageTable {
     /// Section id of every block of the page.
-    blocks: wgpu::Buffer,
-    group: Option<wgpu::BindGroup>,
+    blocks: horizon_vk::Buffer,
+    group: Option<horizon_vk::BindGroup>,
     /// The section arena's page `group` binds at `ARENA_BINDING` (`bind_pages`).
-    arena: Option<wgpu::Buffer>,
+    arena: Option<horizon_vk::Buffer>,
 }
 
 /// Writes the fragment's alpha over the frame's and leaves its colour.
-pub(super) const ALPHA_ONLY: wgpu::BlendState = wgpu::BlendState {
-    color: wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::Zero,
-        dst_factor: wgpu::BlendFactor::One,
-        operation: wgpu::BlendOperation::Add,
+pub(super) const ALPHA_ONLY: horizon_vk::BlendState = horizon_vk::BlendState {
+    color: horizon_vk::BlendComponent {
+        src_factor: horizon_vk::BlendFactor::Zero,
+        dst_factor: horizon_vk::BlendFactor::One,
+        operation: horizon_vk::BlendOperation::Add,
     },
-    alpha: wgpu::BlendComponent::REPLACE,
+    alpha: horizon_vk::BlendComponent::REPLACE,
 };
 /// A run of the frame's index list drawn from one arena page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,8 +93,8 @@ pub struct Call {
 }
 
 struct CachedGroup<const N: usize> {
-    key: BindingKey<wgpu::Buffer, N>,
-    group: wgpu::BindGroup,
+    key: BindingKey<horizon_vk::Buffer, N>,
+    group: horizon_vk::BindGroup,
 }
 
 pub struct Flat {
@@ -107,18 +107,18 @@ pub struct Flat {
     pub solid_opaque: SolidPipeline,
     pub solid_cutout: SolidPipeline,
     /// The solid draws as the water mirror's camera draws them (`fs_solid_mirror`).
-    pub solid_mirror: wgpu::RenderPipeline,
-    pub translucent: wgpu::RenderPipeline,
-    pub translucent_mark: wgpu::RenderPipeline,
+    pub solid_mirror: horizon_vk::RenderPipeline,
+    pub translucent: horizon_vk::RenderPipeline,
+    pub translucent_mark: horizon_vk::RenderPipeline,
     /// `solid` and `translucent` as a mirrored world view draws them, culling the front.
     pub flipped: super::world_views::Flipped,
-    flatten: wgpu::ComputePipeline,
-    compute_layout: wgpu::BindGroupLayout,
-    flatten_seen: wgpu::ComputePipeline,
-    seen_layout: wgpu::BindGroupLayout,
+    flatten: horizon_vk::ComputePipeline,
+    compute_layout: horizon_vk::BindGroupLayout,
+    flatten_seen: horizon_vk::ComputePipeline,
+    seen_layout: horizon_vk::BindGroupLayout,
     /// Phase 2's draw calls (`DrawIndexedIndirectArgs`), whose index counts
     /// `flatten_seen` makes.
-    phase2_calls: wgpu::Buffer,
+    phase2_calls: horizon_vk::Buffer,
     phase2_call_capacity: u64,
     phase2_call_data: Vec<[u32; 5]>,
     /// GPU culling's phase 2 uses indirect draws; flat draws without culling do not.
@@ -127,7 +127,7 @@ pub struct Flat {
     phase2_group: Option<CachedGroup<4>>,
     groups: Vec<CachedGroup<3>>,
     /// The layout of a page's bind group 1 (shader packs' terrain pipelines share it).
-    pub(super) draw_layout: wgpu::BindGroupLayout,
+    pub(super) draw_layout: horizon_vk::BindGroupLayout,
     blocks_per_page: u64,
     /// Blocks of a translucent arena page (`TRANSLUCENT_KEYS`), whose pages are larger.
     translucent_blocks_per_page: u64,
@@ -135,13 +135,13 @@ pub struct Flat {
     pages: Vec<Option<PageTable>>,
     free_ids: Vec<u32>,
     next_id: u32,
-    origins: wgpu::Buffer,
+    origins: horizon_vk::Buffer,
     origin_capacity: u64,
     origin_data: Vec<[f32; 4]>,
     /// The frame's index list.
-    pub indices: wgpu::Buffer,
+    pub indices: horizon_vk::Buffer,
     index_capacity: u64,
-    ranges: wgpu::Buffer,
+    ranges: horizon_vk::Buffer,
     range_capacity: u64,
     range_data: Vec<Range>,
     /// Solid index ranges from the last submitted flat frame.
@@ -150,7 +150,7 @@ pub struct Flat {
     /// Segments of `range_data` by index source: (source, first range,
     /// ranges).
     segments: Vec<(Source, u64, u64)>,
-    empty: wgpu::Buffer,
+    empty: horizon_vk::Buffer,
     /// This frame's draw calls: solid ones (phase 1's, then phase 2's when
     /// culling), then translucent ones.
     pub calls: Vec<Call>,
@@ -190,7 +190,7 @@ pub const MIN_SECTIONS: usize = 1600;
 const ADRENO_MIN_SECTIONS: usize = 512;
 
 /// Where `for_vanilla` holds: sections in view from which a frame is drawn flat.
-pub fn vanilla_min_sections(info: &wgpu::AdapterInfo) -> usize {
+pub fn vanilla_min_sections(info: &horizon_vk::AdapterInfo) -> usize {
     if super::adreno::adreno_vulkan(info) {
         ADRENO_MIN_SECTIONS
     } else {
@@ -203,7 +203,7 @@ pub fn vanilla_min_sections(info: &wgpu::AdapterInfo) -> usize {
 /// wherever they do, since only there does it read each quad's face normal and
 /// `mc_Entity`; frames without one draw flat only where `for_vanilla` says.
 /// `HORIZON_FLAT_DRAWS=1` draws every frame flat, `0` none.
-pub fn wanted(adapter: &wgpu::Adapter, device: &wgpu::Device) -> bool {
+pub fn wanted(adapter: &horizon_vk::Adapter, device: &horizon_vk::Device) -> bool {
     std::env::var("HORIZON_FLAT_DRAWS").as_deref() != Ok("0") && supported(adapter, device)
 }
 
@@ -211,9 +211,9 @@ pub fn wanted(adapter: &wgpu::Adapter, device: &wgpu::Device) -> bool {
 /// emulates multi-draw (Metal, past `MIN_SECTIONS`), on Intel Gen11/Gen12's Vulkan
 /// driver, on Qualcomm's Adreno under DirectX 12 or on Adreno's Vulkan, on PowerVR's Vulkan, or
 /// with `HORIZON_FLAT_DRAWS=1`. Elsewhere per-section draws stay.
-pub fn for_vanilla(info: &wgpu::AdapterInfo) -> bool {
+pub fn for_vanilla(info: &horizon_vk::AdapterInfo) -> bool {
     std::env::var("HORIZON_FLAT_DRAWS").as_deref() == Ok("1")
-        || info.backend == wgpu::Backend::Metal
+        || info.backend == horizon_vk::Backend::Metal
         || is_broken_intel_vulkan(info)
         || is_adreno_dx12(info)
         || is_powervr_vulkan(info)
@@ -225,14 +225,14 @@ pub fn for_vanilla(info: &wgpu::AdapterInfo) -> bool {
 /// less GPU time a frame at render distance 12 and 3-13% less at 32 (perf_bench's four
 /// scenes, held still), from 389 sections in view up, the same picture. DXGI names
 /// Qualcomm `QCOM` (0x4D4F4351); Vulkan, 0x5143.
-pub fn is_adreno_dx12(info: &wgpu::AdapterInfo) -> bool {
-    info.backend == wgpu::Backend::Dx12 && matches!(info.vendor, 0x4d4f_4351 | 0x5143)
+pub fn is_adreno_dx12(info: &horizon_vk::AdapterInfo) -> bool {
+    info.backend == horizon_vk::Backend::Dx12 && matches!(info.vendor, 0x4d4f_4351 | 0x5143)
 }
 
 /// PowerVR Rogue's Vulkan driver (the GE8320's 1.13) draws terrain in pieces with per-section
 /// draws, without an error: flat frames need neither `first_instance` nor a vertex offset.
-pub fn is_powervr_vulkan(info: &wgpu::AdapterInfo) -> bool {
-    info.backend == wgpu::Backend::Vulkan
+pub fn is_powervr_vulkan(info: &horizon_vk::AdapterInfo) -> bool {
+    info.backend == horizon_vk::Backend::Vulkan
         && (info.vendor == 0x1010 || info.name.contains("PowerVR"))
 }
 
@@ -264,8 +264,8 @@ fn parse_mesa_version(driver_info: &str) -> Option<(u32, u32, u32)> {
 /// PR #15007 tested Raptor Lake (RPL-U, 0xa7a1) on Mesa 26.0.8 without terrain
 /// flicker. Allow indirect multi-draw and GPU culling for Raptor Lake from that
 /// release; earlier or unidentified drivers keep the workaround.
-pub fn is_broken_intel_vulkan(info: &wgpu::AdapterInfo) -> bool {
-    if info.backend != wgpu::Backend::Vulkan || info.vendor != 0x8086 {
+pub fn is_broken_intel_vulkan(info: &horizon_vk::AdapterInfo) -> bool {
+    if info.backend != horizon_vk::Backend::Vulkan || info.vendor != 0x8086 {
         return false;
     }
 
@@ -302,19 +302,24 @@ pub fn is_broken_intel_vulkan(info: &wgpu::AdapterInfo) -> bool {
     .any(|tag| info.name.contains(tag))
 }
 
-fn supported(adapter: &wgpu::Adapter, device: &wgpu::Device) -> bool {
+fn supported(adapter: &horizon_vk::Adapter, device: &horizon_vk::Device) -> bool {
     let flags = adapter.get_downlevel_capabilities().flags;
     let limits = device.limits();
-    flags.contains(wgpu::DownlevelFlags::VERTEX_STORAGE | wgpu::DownlevelFlags::COMPUTE_SHADERS)
-        && limits.max_storage_buffers_per_shader_stage >= 3
+    flags.contains(
+        horizon_vk::DownlevelFlags::VERTEX_STORAGE | horizon_vk::DownlevelFlags::COMPUTE_SHADERS,
+    ) && limits.max_storage_buffers_per_shader_stage >= 3
 }
 
-fn storage(binding: u32, stage: wgpu::ShaderStages, read_only: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
+fn storage(
+    binding: u32,
+    stage: horizon_vk::ShaderStages,
+    read_only: bool,
+) -> horizon_vk::BindGroupLayoutEntry {
+    horizon_vk::BindGroupLayoutEntry {
         binding,
         visibility: stage,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
+        ty: horizon_vk::BindingType::Buffer {
+            ty: horizon_vk::BufferBindingType::Storage { read_only },
             has_dynamic_offset: false,
             min_binding_size: None,
         },
@@ -323,21 +328,21 @@ fn storage(binding: u32, stage: wgpu::ShaderStages, read_only: bool) -> wgpu::Bi
 }
 
 fn buffer(
-    device: &wgpu::Device,
+    device: &horizon_vk::Device,
     label: &str,
     size: u64,
-    usage: wgpu::BufferUsages,
-) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+    usage: horizon_vk::BufferUsages,
+) -> horizon_vk::Buffer {
+    device.create_buffer(&horizon_vk::BufferDescriptor {
         label: Some(label),
         size: size.max(16),
         // Tests read the tables back.
         usage: usage
-            | wgpu::BufferUsages::COPY_DST
+            | horizon_vk::BufferUsages::COPY_DST
             | if cfg!(test) {
-                wgpu::BufferUsages::COPY_SRC
+                horizon_vk::BufferUsages::COPY_SRC
             } else {
-                wgpu::BufferUsages::empty()
+                horizon_vk::BufferUsages::empty()
             },
         mapped_at_creation: false,
     })
@@ -453,25 +458,25 @@ impl Flat {
     /// vertex buffers when `pulled` (its vertex shader reads the page, `ARENA_BINDING`);
     /// `solid(layout, label, vertex entry, fragment entry)` a pulled solid one.
     pub fn new(
-        device: &wgpu::Device,
-        terrain_layout: &wgpu::BindGroupLayout,
+        device: &horizon_vk::Device,
+        terrain_layout: &horizon_vk::BindGroupLayout,
         page_vertices: u64,
         min_sections: usize,
         indirect_execution: bool,
         pipeline: impl Fn(
-            &wgpu::PipelineLayout,
+            &horizon_vk::PipelineLayout,
             &str,
             &str,
             &str,
-            Option<wgpu::BlendState>,
-            Option<wgpu::Face>,
+            Option<horizon_vk::BlendState>,
+            Option<horizon_vk::Face>,
             bool,
-        ) -> wgpu::RenderPipeline,
-        solid: impl Fn(&wgpu::PipelineLayout, &str, &str, &str, wgpu::Face) -> SolidPipeline,
+        ) -> horizon_vk::RenderPipeline,
+        solid: impl Fn(&horizon_vk::PipelineLayout, &str, &str, &str, horizon_vk::Face) -> SolidPipeline,
     ) -> Self {
-        let vertex = wgpu::ShaderStages::VERTEX;
-        let compute = wgpu::ShaderStages::COMPUTE;
-        let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let vertex = horizon_vk::ShaderStages::VERTEX;
+        let compute = horizon_vk::ShaderStages::COMPUTE;
+        let draw_layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Flat section draws"),
             entries: &[
                 storage(0, vertex, true),
@@ -479,20 +484,21 @@ impl Flat {
                 storage(ARENA_BINDING, vertex, true),
             ],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("Flat terrain layout"),
             bind_group_layouts: &[Some(terrain_layout), Some(&draw_layout)],
             ..Default::default()
         });
-        let compute_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Flatten section draws"),
-            entries: &[
-                storage(0, compute, true),
-                storage(1, compute, true),
-                storage(2, compute, false),
-            ],
-        });
-        let seen_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let compute_layout =
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
+                label: Some("Flatten section draws"),
+                entries: &[
+                    storage(0, compute, true),
+                    storage(1, compute, true),
+                    storage(2, compute, false),
+                ],
+            });
+        let seen_layout = device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
             label: Some("Flatten phase 2 section draws"),
             entries: &[
                 storage(0, compute, true),
@@ -501,20 +507,20 @@ impl Flat {
                 storage(4, compute, false),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Flatten section draws"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("flatten.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("flatten.wgsl").into()),
         });
-        let compute_pipeline = |layout: &wgpu::BindGroupLayout, entry| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let compute_pipeline = |layout: &horizon_vk::BindGroupLayout, entry| {
+            device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                 label: Some("Flatten section draws"),
-                layout: Some(
-                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                layout: Some(&device.create_pipeline_layout(
+                    &horizon_vk::PipelineLayoutDescriptor {
                         label: Some("Flatten section draws"),
                         bind_group_layouts: &[Some(layout)],
                         ..Default::default()
-                    }),
-                ),
+                    },
+                )),
                 module: &module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
@@ -523,8 +529,8 @@ impl Flat {
         };
         let flatten = compute_pipeline(&compute_layout, "flatten");
         let flatten_seen = compute_pipeline(&seen_layout, "flatten_seen");
-        let storage_usage = wgpu::BufferUsages::STORAGE;
-        let back = Some(wgpu::Face::Back);
+        let storage_usage = horizon_vk::BufferUsages::STORAGE;
+        let back = Some(horizon_vk::Face::Back);
         Self {
             // The solid draws read either layout of the solid quads (`mesher::packed`) from
             // the page; translucent ones keep their vertex buffer.
@@ -533,21 +539,21 @@ impl Flat {
                 "Terrain solid (flat)",
                 "vs_section_flat",
                 "fs_solid",
-                wgpu::Face::Back,
+                horizon_vk::Face::Back,
             ),
             solid_opaque: solid(
                 &layout,
                 "Terrain solid opaque (flat)",
                 "vs_section_flat_opaque",
                 "fs_opaque",
-                wgpu::Face::Back,
+                horizon_vk::Face::Back,
             ),
             solid_cutout: solid(
                 &layout,
                 "Terrain solid cutout (flat)",
                 "vs_section_flat_cutout",
                 "fs_solid",
-                wgpu::Face::Back,
+                horizon_vk::Face::Back,
             ),
             // The mirror flips the winding: its solid terrain culls the front.
             solid_mirror: pipeline(
@@ -556,7 +562,7 @@ impl Flat {
                 "vs_section_flat",
                 "fs_solid_mirror",
                 None,
-                Some(wgpu::Face::Front),
+                Some(horizon_vk::Face::Front),
                 true,
             ),
             translucent: pipeline(
@@ -564,7 +570,7 @@ impl Flat {
                 "Terrain translucent (flat)",
                 "vs_terrain_flat",
                 "fs_translucent",
-                Some(wgpu::BlendState::ALPHA_BLENDING),
+                Some(horizon_vk::BlendState::ALPHA_BLENDING),
                 back,
                 false,
             ),
@@ -583,15 +589,15 @@ impl Flat {
                     "Terrain solid flipped (flat)",
                     "vs_section_flat",
                     "fs_solid",
-                    wgpu::Face::Front,
+                    horizon_vk::Face::Front,
                 ),
                 translucent: pipeline(
                     &layout,
                     "Terrain translucent flipped (flat)",
                     "vs_terrain_flat",
                     "fs_translucent",
-                    Some(wgpu::BlendState::ALPHA_BLENDING),
-                    Some(wgpu::Face::Front),
+                    Some(horizon_vk::BlendState::ALPHA_BLENDING),
+                    Some(horizon_vk::Face::Front),
                     false,
                 ),
             },
@@ -605,9 +611,9 @@ impl Flat {
                 20,
                 storage_usage
                     | if indirect_execution {
-                        wgpu::BufferUsages::INDIRECT
+                        horizon_vk::BufferUsages::INDIRECT
                     } else {
-                        wgpu::BufferUsages::empty()
+                        horizon_vk::BufferUsages::empty()
                     },
             ),
             phase2_call_capacity: 1,
@@ -628,7 +634,7 @@ impl Flat {
                 device,
                 "Flat section indices",
                 16,
-                wgpu::BufferUsages::INDEX | storage_usage,
+                horizon_vk::BufferUsages::INDEX | storage_usage,
             ),
             index_capacity: 4,
             ranges: buffer(device, "Flat section ranges", 16, storage_usage),
@@ -654,8 +660,8 @@ impl Flat {
     /// its id, which its blocks now name (written through `uploads` in `encoder`).
     pub fn add(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut super::upload::Uploads,
         page: u32,
         start: u64,
@@ -674,8 +680,8 @@ impl Flat {
     #[allow(clippy::too_many_arguments)]
     pub fn place(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut super::upload::Uploads,
         id: u32,
         page: u32,
@@ -697,7 +703,7 @@ impl Flat {
                 device,
                 "Section ids by block",
                 blocks * 4,
-                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                horizon_vk::BufferUsages::STORAGE | horizon_vk::BufferUsages::COPY_SRC,
             ),
             group: None,
             arena: None,
@@ -713,7 +719,7 @@ impl Flat {
     }
     /// The block table of the page keyed `page`, for tests that read it back.
     #[cfg(test)]
-    pub(super) fn blocks(&self, page: u32) -> &wgpu::Buffer {
+    pub(super) fn blocks(&self, page: u32) -> &horizon_vk::Buffer {
         &self.pages[page as usize]
             .as_ref()
             .expect("a page table")
@@ -759,8 +765,8 @@ impl Flat {
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &horizon_vk::Device,
+        encoder: &mut horizon_vk::CommandEncoder,
         uploads: &mut super::upload::Uploads,
         draws: &[[u32; 5]],
         pages: &[(u32, Option<u32>)],
@@ -768,10 +774,10 @@ impl Flat {
         solid_draws: usize,
         marks: [usize; MARKS],
         passes: [usize; 3],
-        phase2: Option<&wgpu::Buffer>,
+        phase2: Option<&horizon_vk::Buffer>,
         translucent_arena: bool,
         origins: impl Iterator<Item = (u32, [f32; 4])>,
-        sorted_page: impl Fn(u32) -> wgpu::Buffer,
+        sorted_page: impl Fn(u32) -> horizon_vk::Buffer,
         cache_quads: bool,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) -> bool {
@@ -796,7 +802,7 @@ impl Flat {
                 device,
                 "Section origins by id",
                 self.origin_capacity * 16,
-                wgpu::BufferUsages::STORAGE,
+                horizon_vk::BufferUsages::STORAGE,
             );
             for page in self.pages.iter_mut().flatten() {
                 page.group = None;
@@ -857,7 +863,7 @@ impl Flat {
                 device,
                 "Flat section ranges",
                 self.range_capacity * 16,
-                wgpu::BufferUsages::STORAGE,
+                horizon_vk::BufferUsages::STORAGE,
             );
         }
         if total > self.index_capacity {
@@ -866,7 +872,7 @@ impl Flat {
                 device,
                 "Flat section indices",
                 self.index_capacity * 4,
-                wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE,
+                horizon_vk::BufferUsages::INDEX | horizon_vk::BufferUsages::STORAGE,
             );
             self.quad_ranges_submitted = false;
         }
@@ -908,11 +914,11 @@ impl Flat {
                 device,
                 "Flat section draw calls, phase 2",
                 self.phase2_call_capacity * 20,
-                wgpu::BufferUsages::STORAGE
+                horizon_vk::BufferUsages::STORAGE
                     | if self.indirect_execution {
-                        wgpu::BufferUsages::INDIRECT
+                        horizon_vk::BufferUsages::INDIRECT
                     } else {
-                        wgpu::BufferUsages::empty()
+                        horizon_vk::BufferUsages::empty()
                     },
             );
         }
@@ -925,10 +931,10 @@ impl Flat {
             );
         }
         let ranges_at = |first: u64, count: u64| {
-            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                 buffer: &self.ranges,
                 offset: first * 16,
-                size: wgpu::BufferSize::new(count * 16),
+                size: horizon_vk::BufferSize::new(count * 16),
             })
         };
         if let (Some(phase2), Some(&(_, first, count))) = (
@@ -941,23 +947,23 @@ impl Flat {
                 .as_ref()
                 .is_some_and(|cached| cached.key.matches(first, count, buffers))
             {
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("Flatten phase 2 section draws"),
                     layout: &self.seen_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: ranges_at(first, count),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
                             resource: self.indices.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 3,
                             resource: phase2.as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 4,
                             resource: self.phase2_calls.as_entire_binding(),
                         },
@@ -994,19 +1000,19 @@ impl Flat {
                 .get(groups)
                 .is_none_or(|cached| !cached.key.matches(first, count, buffers))
             {
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                     label: Some("Flatten section draws"),
                     layout: &self.compute_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 0,
                             resource: ranges_at(first, count),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 1,
                             resource: buffers[1].as_entire_binding(),
                         },
-                        wgpu::BindGroupEntry {
+                        horizon_vk::BindGroupEntry {
                             binding: 2,
                             resource: self.indices.as_entire_binding(),
                         },
@@ -1029,7 +1035,7 @@ impl Flat {
             groups += 1;
         }
         self.groups.truncate(groups);
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Flatten section draws"),
             timestamp_writes: timing.and_then(|t| t.compute_writes("Flatten")),
         });
@@ -1048,8 +1054,8 @@ impl Flat {
     /// (`page_group`), and a page that grew is another buffer.
     pub fn bind_pages<'a>(
         &mut self,
-        device: &wgpu::Device,
-        arena: impl Fn(u32) -> Option<&'a wgpu::Buffer>,
+        device: &horizon_vk::Device,
+        arena: impl Fn(u32) -> Option<&'a horizon_vk::Buffer>,
     ) {
         for (key, slot) in self.pages.iter_mut().enumerate() {
             let Some(table) = slot else {
@@ -1062,19 +1068,19 @@ impl Flat {
                 continue;
             }
             table.arena = page.cloned();
-            table.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            table.group = Some(device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                 label: Some("Flat section draws"),
                 layout: &self.draw_layout,
                 entries: &[
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 0,
                         resource: table.blocks.as_entire_binding(),
                     },
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: 1,
                         resource: self.origins.as_entire_binding(),
                     },
-                    wgpu::BindGroupEntry {
+                    horizon_vk::BindGroupEntry {
                         binding: ARENA_BINDING,
                         resource: page.unwrap_or(&self.empty).as_entire_binding(),
                     },
@@ -1084,20 +1090,20 @@ impl Flat {
     }
     /// The bind group of the section arena's page `page` (`bind_pages`), which the solid
     /// draws read their vertices through.
-    pub fn page_group(&self, page: u32) -> Option<&wgpu::BindGroup> {
+    pub fn page_group(&self, page: u32) -> Option<&horizon_vk::BindGroup> {
         self.pages.get(page as usize)?.as_ref()?.group.as_ref()
     }
     /// After occlusion culling's test: copies the phase 2 draws it saw.
     pub fn flatten_phase2(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut horizon_vk::CommandEncoder,
         timing: Option<&mut super::pack_timing::PassTiming>,
     ) {
         let Some(cached) = &self.phase2_group else {
             return;
         };
         let count = cached.key.count as u32;
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&horizon_vk::ComputePassDescriptor {
             label: Some("Flatten phase 2 section draws"),
             timestamp_writes: timing.and_then(|t| t.compute_writes("Flatten phase 2")),
         });
@@ -1128,9 +1134,9 @@ impl Flat {
     /// page's vertex buffer.
     pub fn draw<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         calls: &[Call],
-        vertices: impl Fn(u32) -> wgpu::BufferSlice<'a>,
+        vertices: impl Fn(u32) -> horizon_vk::BufferSlice<'a>,
     ) {
         self.draw_with(pass, calls, vertices, |_, _| {});
     }
@@ -1138,12 +1144,12 @@ impl Flat {
     /// that page's vertices for reading).
     pub fn draw_with<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         calls: &[Call],
-        vertices: impl Fn(u32) -> wgpu::BufferSlice<'a>,
-        page: impl Fn(&mut wgpu::RenderPass<'_>, u32),
+        vertices: impl Fn(u32) -> horizon_vk::BufferSlice<'a>,
+        page: impl Fn(&mut horizon_vk::RenderPass<'_>, u32),
     ) {
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
         for call in calls {
             self.bind_page(pass, call.page, &vertices);
             page(pass, call.page);
@@ -1154,11 +1160,11 @@ impl Flat {
     /// pass (`visbuffer`) tells the pages apart by it.
     pub(super) fn draw_paged<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         calls: &[Call],
-        vertices: impl Fn(u32) -> wgpu::BufferSlice<'a>,
+        vertices: impl Fn(u32) -> horizon_vk::BufferSlice<'a>,
     ) {
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
         for call in calls {
             self.bind_page(pass, call.page, &vertices);
             pass.draw_indexed(
@@ -1179,12 +1185,12 @@ impl Flat {
     }
     /// The origins by section id, which the visibility buffer's resolve (`visbuffer`) reads
     /// in its fragment shader.
-    pub(super) fn origins(&self) -> &wgpu::Buffer {
+    pub(super) fn origins(&self) -> &horizon_vk::Buffer {
         &self.origins
     }
     /// The block table of the section arena's page `page` (`blocks_per_page` entries), which
     /// the visibility buffer copies into its table of every page.
-    pub(super) fn block_table(&self, page: u32) -> Option<&wgpu::Buffer> {
+    pub(super) fn block_table(&self, page: u32) -> Option<&horizon_vk::Buffer> {
         Some(&self.pages.get(page as usize)?.as_ref()?.blocks)
     }
     pub(super) fn blocks_per_page(&self) -> u64 {
@@ -1195,10 +1201,10 @@ impl Flat {
     /// instance.
     pub fn draw_geometry<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         calls: &[Call],
-        vertices: impl Fn(u32) -> wgpu::BufferSlice<'a>,
-        page: impl Fn(&mut wgpu::RenderPass<'_>, u32),
+        vertices: impl Fn(u32) -> horizon_vk::BufferSlice<'a>,
+        page: impl Fn(&mut horizon_vk::RenderPass<'_>, u32),
         instances: u32,
     ) {
         for call in calls {
@@ -1211,11 +1217,11 @@ impl Flat {
     /// `flatten_phase2` left them.
     pub fn draw_phase2<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         calls: std::ops::Range<usize>,
-        vertices: impl Fn(u32) -> wgpu::BufferSlice<'a>,
+        vertices: impl Fn(u32) -> horizon_vk::BufferSlice<'a>,
     ) {
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(self.indices.slice(..), horizon_vk::IndexFormat::Uint32);
         let first = self.phase1_calls + calls.start;
         for (k, call) in self.calls[first..self.phase1_calls + calls.end]
             .iter()
@@ -1227,9 +1233,9 @@ impl Flat {
     }
     fn bind_page<'a>(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut horizon_vk::RenderPass<'_>,
         page: u32,
-        vertices: &impl Fn(u32) -> wgpu::BufferSlice<'a>,
+        vertices: &impl Fn(u32) -> horizon_vk::BufferSlice<'a>,
     ) {
         let table = self.pages[page as usize]
             .as_ref()
@@ -1246,39 +1252,39 @@ mod tests {
 
     #[test]
     fn adreno_draws_flat_under_dx12_only() {
-        let mut info = wgpu::AdapterInfo {
+        let mut info = horizon_vk::AdapterInfo {
             name: "Qualcomm(R) Adreno(TM) X1-45 GPU".into(),
             vendor: 0x4d4f_4351,
             device: 0,
-            device_type: wgpu::DeviceType::IntegratedGpu,
+            device_type: horizon_vk::DeviceType::IntegratedGpu,
             device_pci_bus_id: String::new(),
             driver: "31.0.128.0".into(),
             driver_info: String::new(),
-            backend: wgpu::Backend::Dx12,
+            backend: horizon_vk::Backend::Dx12,
             subgroup_min_size: 0,
             subgroup_max_size: 0,
             transient_saves_memory: None,
             limit_bucket: None,
         };
         assert!(is_adreno_dx12(&info));
-        info.backend = wgpu::Backend::Vulkan;
+        info.backend = horizon_vk::Backend::Vulkan;
         assert!(!is_adreno_dx12(&info));
-        info.backend = wgpu::Backend::Dx12;
+        info.backend = horizon_vk::Backend::Dx12;
         info.vendor = 0x10de;
         assert!(!is_adreno_dx12(&info));
     }
 
     #[test]
     fn intel_vulkan_detection_preserves_workaround_on_older_mesa_and_allows_modern_raptor_lake() {
-        let mut info = wgpu::AdapterInfo {
+        let mut info = horizon_vk::AdapterInfo {
             name: "Intel(R) Iris(R) Xe Graphics (RPL-U)".into(),
             vendor: 0x8086,
             device: 0xa7a1,
-            device_type: wgpu::DeviceType::IntegratedGpu,
+            device_type: horizon_vk::DeviceType::IntegratedGpu,
             device_pci_bus_id: String::new(),
             driver: "Intel open-source Mesa driver".into(),
             driver_info: "Mesa 26.0.8-1ubuntu0.3".into(),
-            backend: wgpu::Backend::Vulkan,
+            backend: horizon_vk::Backend::Vulkan,
             subgroup_min_size: 0,
             subgroup_max_size: 0,
             transient_saves_memory: None,
@@ -1325,9 +1331,9 @@ mod tests {
             assert!(is_broken_intel_vulkan(&info), "{name}");
         }
         // A Mesa-looking version cannot turn on this workaround for other backends/vendors.
-        info.backend = wgpu::Backend::Dx12;
+        info.backend = horizon_vk::Backend::Dx12;
         assert!(!is_broken_intel_vulkan(&info));
-        info.backend = wgpu::Backend::Vulkan;
+        info.backend = horizon_vk::Backend::Vulkan;
         info.vendor = 0x10de;
         assert!(!is_broken_intel_vulkan(&info));
     }
@@ -1548,7 +1554,7 @@ mod tests {
             eprintln!("no GPU device: skipped");
             return;
         };
-        use wgpu::util::DeviceExt;
+        use horizon_vk::util::DeviceExt;
         let (draws, pages, solid) = sample();
         let align = (u64::from(device.limits().min_storage_buffer_offset_alignment) / 16).max(1);
         let sorted: [Vec<u32>; 2] = [
@@ -1566,24 +1572,24 @@ mod tests {
                 .collect()
         };
         let storage = |entries: &[u32], usage| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            device.create_buffer_init(&horizon_vk::util::BufferInitDescriptor {
                 label: None,
                 contents: bytemuck::cast_slice(entries),
-                usage: wgpu::BufferUsages::STORAGE | usage,
+                usage: horizon_vk::BufferUsages::STORAGE | usage,
             })
         };
-        let none = wgpu::BufferUsages::empty();
+        let none = horizon_vk::BufferUsages::empty();
         let sorted_buffers = [
             storage(&sorted[0], none),
             storage(&sorted[1], none),
             storage(&[0; 4], none),
         ];
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(include_str!("flatten.wgsl").into()),
+            source: horizon_vk::ShaderSource::Wgsl(include_str!("flatten.wgsl").into()),
         });
         let pipeline = |entry| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.create_compute_pipeline(&horizon_vk::ComputePipelineDescriptor {
                 label: None,
                 layout: None,
                 module: &module,
@@ -1593,18 +1599,20 @@ mod tests {
             })
         };
         let (flatten, flatten_seen) = (pipeline("flatten"), pipeline("flatten_seen"));
-        let read_back = |buffer: &wgpu::Buffer, words: u64| -> Vec<u32> {
-            let read = device.create_buffer(&wgpu::BufferDescriptor {
+        let read_back = |buffer: &horizon_vk::Buffer, words: u64| -> Vec<u32> {
+            let read = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: None,
                 size: words * 4,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                usage: horizon_vk::BufferUsages::MAP_READ | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let mut encoder = device.create_command_encoder(&Default::default());
             encoder.copy_buffer_to_buffer(buffer, 0, &read, 0, words * 4);
             queue.submit([encoder.finish()]);
-            read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            read.slice(..).map_async(horizon_vk::MapMode::Read, |_| {});
+            device
+                .poll(horizon_vk::PollType::wait_indefinitely())
+                .unwrap();
             bytemuck::cast_slice(&read.slice(..).get_mapped_range().unwrap()).to_vec()
         };
         // Without culling, then with the third and fourth draws in phase 2,
@@ -1644,19 +1652,23 @@ mod tests {
             );
             let calls_buffer = storage(
                 bytemuck::cast_slice(&[phase2_calls.as_slice(), &[[0; 5]]].concat()),
-                wgpu::BufferUsages::COPY_SRC,
+                horizon_vk::BufferUsages::COPY_SRC,
             );
-            let out = storage(&vec![0; plan.total as usize], wgpu::BufferUsages::COPY_SRC);
+            let out = storage(
+                &vec![0; plan.total as usize],
+                horizon_vk::BufferUsages::COPY_SRC,
+            );
             let mut encoder = device.create_command_encoder(&Default::default());
             {
                 let mut pass = encoder.begin_compute_pass(&Default::default());
                 for &(source, first, count) in &segments {
-                    let ranges = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    let ranges = horizon_vk::BindingResource::Buffer(horizon_vk::BufferBinding {
                         buffer: &range_buffer,
                         offset: first * 16,
-                        size: wgpu::BufferSize::new(count * 16),
+                        size: horizon_vk::BufferSize::new(count * 16),
                     });
-                    let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+                    let entry =
+                        |binding, resource| horizon_vk::BindGroupEntry { binding, resource };
                     let (pipeline, entries) = match source {
                         Source::Seen => (
                             &flatten_seen,
@@ -1682,7 +1694,7 @@ mod tests {
                             )
                         }
                     };
-                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
                         label: None,
                         layout: &pipeline.get_bind_group_layout(0),
                         entries: &entries,

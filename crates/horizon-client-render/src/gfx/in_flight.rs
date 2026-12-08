@@ -76,7 +76,7 @@ impl Renderer {
     pub(super) fn wait_frames(&mut self) {
         while self.in_flight.len() > 2 {
             let index = self.in_flight.pop_front();
-            let _ = self.device.poll(wgpu::PollType::Wait {
+            let _ = self.device.poll(horizon_vk::PollType::Wait {
                 submission_index: index,
                 timeout: Some(std::time::Duration::from_secs(5)),
             });
@@ -87,9 +87,9 @@ impl Renderer {
     pub(super) fn take_readback(
         &mut self,
         request: ScreenshotRequest,
-        encoder: &mut wgpu::CommandEncoder,
-        texture: &wgpu::Texture,
-    ) -> Option<(ScreenshotRequest, wgpu::Buffer)> {
+        encoder: &mut horizon_vk::CommandEncoder,
+        texture: &horizon_vk::Texture,
+    ) -> Option<(ScreenshotRequest, horizon_vk::Buffer)> {
         // The copy and PNG writer both assume 8-bit pixels; a float surface would make
         // the row stride too small for the copy and abort in validation.
         if self.config.format.block_copy_size(None) == Some(4) {

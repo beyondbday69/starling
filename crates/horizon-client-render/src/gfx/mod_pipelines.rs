@@ -59,67 +59,68 @@ struct Run {
 
 /// The pipelines and the buffer that draw a [`Batch`].
 pub struct ModPipelines {
-    color_format: wgpu::TextureFormat,
-    layout: wgpu::PipelineLayout,
-    group: wgpu::BindGroup,
-    view: wgpu::Buffer,
-    frame: wgpu::Buffer,
-    vertices: wgpu::Buffer,
+    color_format: horizon_vk::TextureFormat,
+    layout: horizon_vk::PipelineLayout,
+    group: horizon_vk::BindGroup,
+    view: horizon_vk::Buffer,
+    frame: horizon_vk::Buffer,
+    vertices: horizon_vk::Buffer,
     /// The load `pipelines` was built from; 0 before any.
     generation: u64,
     /// By slot; `None` for a pipeline the load refused.
-    pipelines: Vec<Option<wgpu::RenderPipeline>>,
+    pipelines: Vec<Option<horizon_vk::RenderPipeline>>,
     runs: Vec<Run>,
 }
 
 impl ModPipelines {
     /// Storage for pipelines drawing into `color_format` over a reversed Depth32Float depth.
-    pub fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> Self {
-        let uniform = |binding, visibility| wgpu::BindGroupLayoutEntry {
+    pub fn new(device: &horizon_vk::Device, color_format: horizon_vk::TextureFormat) -> Self {
+        let uniform = |binding, visibility| horizon_vk::BindGroupLayoutEntry {
             binding,
             visibility,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            ty: horizon_vk::BindingType::Buffer {
+                ty: horizon_vk::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Mod pipelines"),
-            entries: &[
-                uniform(0, wgpu::ShaderStages::VERTEX),
-                uniform(1, wgpu::ShaderStages::FRAGMENT),
-            ],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let group_layout =
+            device.create_bind_group_layout(&horizon_vk::BindGroupLayoutDescriptor {
+                label: Some("Mod pipelines"),
+                entries: &[
+                    uniform(0, horizon_vk::ShaderStages::VERTEX),
+                    uniform(1, horizon_vk::ShaderStages::FRAGMENT),
+                ],
+            });
+        let layout = device.create_pipeline_layout(&horizon_vk::PipelineLayoutDescriptor {
             label: Some("Mod pipelines"),
             bind_group_layouts: &[Some(&group_layout)],
             ..Default::default()
         });
         let buffer = |label, size, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: usage | wgpu::BufferUsages::COPY_DST,
+                usage: usage | horizon_vk::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         };
-        let view = buffer("Mod pipeline view", 64, wgpu::BufferUsages::UNIFORM);
+        let view = buffer("Mod pipeline view", 64, horizon_vk::BufferUsages::UNIFORM);
         let frame = buffer(
             "Mod pipeline frame",
             std::mem::size_of::<FrameUniform>() as u64,
-            wgpu::BufferUsages::UNIFORM,
+            horizon_vk::BufferUsages::UNIFORM,
         );
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&horizon_vk::BindGroupDescriptor {
             label: Some("Mod pipelines"),
             layout: &group_layout,
             entries: &[
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 0,
                     resource: view.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
+                horizon_vk::BindGroupEntry {
                     binding: 1,
                     resource: frame.as_entire_binding(),
                 },
@@ -131,7 +132,7 @@ impl ModPipelines {
             group,
             view,
             frame,
-            vertices: buffer("Mod pipeline quads", 0, wgpu::BufferUsages::VERTEX),
+            vertices: buffer("Mod pipeline quads", 0, horizon_vk::BufferUsages::VERTEX),
             generation: 0,
             pipelines: Vec::new(),
             runs: Vec::new(),
@@ -142,74 +143,74 @@ impl ModPipelines {
     /// GPU's error.
     fn pipeline(
         &self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         built: &Built,
-    ) -> Result<wgpu::RenderPipeline, String> {
+    ) -> Result<horizon_vk::RenderPipeline, String> {
         // The shader text is a mod's or a pack's: a backend failing to compile it is an
         // internal error, and neither kind may reach the device's uncaptured handler.
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+        let internal = device.push_error_scope(horizon_vk::ErrorFilter::Internal);
+        let shader = device.create_shader_module(horizon_vk::ShaderModuleDescriptor {
             label: Some("Mod pipeline"),
-            source: wgpu::ShaderSource::Wgsl(built.shader.as_str().into()),
+            source: horizon_vk::ShaderSource::Wgsl(built.shader.as_str().into()),
         });
-        let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Unorm8x4];
+        let attributes = horizon_vk::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Unorm8x4];
         // Blending happens in the frame's storage, as every vanilla draw's does. Neither mode
         // writes the frame's alpha past what covering it means.
         let blend = match built.blend {
-            PipelineBlend::Additive => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
+            PipelineBlend::Additive => horizon_vk::BlendState {
+                color: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::SrcAlpha,
+                    dst_factor: horizon_vk::BlendFactor::One,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
+                alpha: horizon_vk::BlendComponent {
+                    src_factor: horizon_vk::BlendFactor::Zero,
+                    dst_factor: horizon_vk::BlendFactor::One,
+                    operation: horizon_vk::BlendOperation::Add,
                 },
             },
-            _ => wgpu::BlendState::ALPHA_BLENDING,
+            _ => horizon_vk::BlendState::ALPHA_BLENDING,
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&horizon_vk::RenderPipelineDescriptor {
             label: Some("Mod pipeline"),
             layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
+            vertex: horizon_vk::VertexState {
                 module: &shader,
                 entry_point: Some(VERTEX_ENTRY),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+                buffers: &[Some(horizon_vk::VertexBufferLayout {
                     array_stride: std::mem::size_of::<PipelineVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
+                    step_mode: horizon_vk::VertexStepMode::Vertex,
                     attributes: &attributes,
                 })],
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
+            primitive: horizon_vk::PrimitiveState {
+                topology: horizon_vk::PrimitiveTopology::TriangleList,
                 // Two-sided, as world quads are.
                 cull_mode: None,
                 ..Default::default()
             },
             // No depth is written. Reversed depth: nearer is greater.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+            depth_stencil: Some(horizon_vk::DepthStencilState {
+                format: horizon_vk::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(false),
                 depth_compare: Some(match built.depth {
-                    WorldDepth::ThroughWalls => wgpu::CompareFunction::Always,
-                    _ => wgpu::CompareFunction::GreaterEqual,
+                    WorldDepth::ThroughWalls => horizon_vk::CompareFunction::Always,
+                    _ => horizon_vk::CompareFunction::GreaterEqual,
                 }),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(horizon_vk::FragmentState {
                 module: &shader,
                 entry_point: Some(FRAGMENT_ENTRY),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(horizon_vk::ColorTargetState {
                     format: self.color_format,
                     blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: horizon_vk::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
@@ -226,14 +227,14 @@ impl ModPipelines {
     /// Builds the pipelines of `set` unless they are built already. A required pipeline the GPU
     /// refuses is the error, by id, and leaves this renderer and `set` as they were; an optional
     /// one is logged once, draws nothing and resolves invalid.
-    fn build(&mut self, device: &wgpu::Device, set: &Pipelines) -> Result<(), String> {
+    fn build(&mut self, device: &horizon_vk::Device, set: &Pipelines) -> Result<(), String> {
         self.build_with(set, |this, built| this.pipeline(device, built))
     }
 
     fn build_with(
         &mut self,
         set: &Pipelines,
-        compile: impl Fn(&Self, &Built) -> Result<wgpu::RenderPipeline, String>,
+        compile: impl Fn(&Self, &Built) -> Result<horizon_vk::RenderPipeline, String>,
     ) -> Result<(), String> {
         if set.generation() == self.generation {
             return Ok(());
@@ -278,7 +279,7 @@ impl ModPipelines {
     /// renderer was not built with draws nothing.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
+        device: &horizon_vk::Device,
         upload: Upload<'_>,
         batch: &Batch<'_>,
         view_proj: Mat4,
@@ -314,7 +315,7 @@ impl ModPipelines {
         let quads = last.quads.end;
         let bytes: &[u8] = bytemuck::cast_slice(&batch.vertices[..quads as usize * 4]);
         if self.vertices.size() < bytes.len() as u64 {
-            self.vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            self.vertices = device.create_buffer(&horizon_vk::BufferDescriptor {
                 label: Some("Mod pipeline quads"),
                 size: (bytes.len() as u64).next_power_of_two(),
                 usage: self.vertices.usage(),
@@ -338,8 +339,8 @@ impl ModPipelines {
     /// (6 a quad, `u32`). Leaves the pass with its own pipeline, bind group 0 and buffers.
     pub fn draw(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        indices: &wgpu::Buffer,
+        pass: &mut horizon_vk::RenderPass<'_>,
+        indices: &horizon_vk::Buffer,
         first: usize,
         last: usize,
     ) {
@@ -355,7 +356,7 @@ impl ModPipelines {
                 bound = true;
                 pass.set_bind_group(0, &self.group, &[]);
                 pass.set_vertex_buffer(0, self.vertices.slice(..));
-                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(indices.slice(..), horizon_vk::IndexFormat::Uint32);
             }
             pass.set_pipeline(pipeline);
             pass.draw_indexed(run.quads.start * 6..run.quads.end * 6, 0, 0..1);
@@ -396,7 +397,7 @@ mod tests {
     return vec4<f32>(step(0.5, input.uv.x), frame.time, step(0.5, input.uv.y), 1.0);
 }";
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(horizon_vk::Device, horizon_vk::Queue)> {
         let instance = crate::gfx::test_gpu::instance();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         pollster::block_on(adapter.request_device(&Default::default())).ok()
@@ -453,23 +454,23 @@ mod tests {
     /// Draws `batch`'s stages up to `last` over the cleared frame of `format`, behind a wall
     /// 5 blocks ahead, and reads the frame back as RGBA floats.
     fn render(
-        (device, queue): &(wgpu::Device, wgpu::Queue),
+        (device, queue): &(horizon_vk::Device, horizon_vk::Queue),
         primitives: &mut WorldPrimitives,
-        format: wgpu::TextureFormat,
+        format: horizon_vk::TextureFormat,
         batch: Batch<'_>,
         last: usize,
     ) -> impl Fn(u32, u32) -> [f32; 4] + use<> {
         let texture = |size: u32, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            device.create_texture(&horizon_vk::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d {
+                size: horizon_vk::Extent3d {
                     width: size,
                     height: size,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                dimension: horizon_vk::TextureDimension::D2,
                 format,
                 usage,
                 view_formats: &[],
@@ -478,17 +479,17 @@ mod tests {
         let color = texture(
             SIZE,
             format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT | horizon_vk::TextureUsages::COPY_SRC,
         );
         let depth = texture(
             SIZE,
-            wgpu::TextureFormat::Depth32Float,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            horizon_vk::TextureFormat::Depth32Float,
+            horizon_vk::TextureUsages::RENDER_ATTACHMENT,
         );
         let atlas = texture(
             1,
-            wgpu::TextureFormat::Rgba8Unorm,
-            wgpu::TextureUsages::TEXTURE_BINDING,
+            horizon_vk::TextureFormat::Rgba8Unorm,
+            horizon_vk::TextureUsages::TEXTURE_BINDING,
         );
         let wall = view_proj().project_point3(Vec3::new(0.0, 0.0, -5.0)).z;
         if let Some(set) = batch.set {
@@ -509,27 +510,27 @@ mod tests {
         {
             let color_view = color.create_view(&Default::default());
             let depth_view = depth.create_view(&Default::default());
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&horizon_vk::RenderPassDescriptor {
                 label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(horizon_vk::RenderPassColorAttachment {
                     view: &color_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                    ops: horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(horizon_vk::Color {
                             r: CLEAR,
                             g: CLEAR,
                             b: CLEAR,
                             a: 1.0,
                         }),
-                        store: wgpu::StoreOp::Store,
+                        store: horizon_vk::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                depth_stencil_attachment: Some(horizon_vk::RenderPassDepthStencilAttachment {
                     view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wall),
-                        store: wgpu::StoreOp::Store,
+                    depth_ops: Some(horizon_vk::Operations {
+                        load: horizon_vk::LoadOp::Clear(wall),
+                        store: horizon_vk::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -539,19 +540,19 @@ mod tests {
                 primitives.draw_through(&mut pass, &mut 0, last);
             }
         }
-        let float = format == wgpu::TextureFormat::Rgba16Float;
+        let float = format == horizon_vk::TextureFormat::Rgba16Float;
         let texel = if float { 8 } else { 4 };
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        let readback = device.create_buffer(&horizon_vk::BufferDescriptor {
             label: None,
             size: u64::from(SIZE * SIZE * texel),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: horizon_vk::BufferUsages::COPY_DST | horizon_vk::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
             color.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
+            horizon_vk::TexelCopyBufferInfo {
                 buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: horizon_vk::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(SIZE * texel),
                     rows_per_image: None,
@@ -560,8 +561,12 @@ mod tests {
             color.size(),
         );
         queue.submit([encoder.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        readback
+            .slice(..)
+            .map_async(horizon_vk::MapMode::Read, |_| {});
+        device
+            .poll(horizon_vk::PollType::wait_indefinitely())
+            .unwrap();
         let bytes = readback.slice(..).get_mapped_range().unwrap().to_vec();
         move |x: u32, y: u32| {
             let i = ((y * SIZE + x) * texel) as usize;
@@ -600,7 +605,7 @@ mod tests {
         );
         let id = Identifier::parse("test:p0").unwrap();
         let handle = set.resolve(&id).unwrap();
-        let renderer = ModPipelines::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let renderer = ModPipelines::new(&device, horizon_vk::TextureFormat::Rgba8Unorm);
         let mut broken = set.built()[0].clone().unwrap();
         broken.owner = "owning_mod".into();
         assert_eq!(
@@ -626,7 +631,7 @@ mod tests {
         );
         let id = Identifier::parse("test:p0").unwrap();
         let handle = set.resolve(&id).unwrap();
-        let mut renderer = ModPipelines::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let mut renderer = ModPipelines::new(&device, horizon_vk::TextureFormat::Rgba8Unorm);
         renderer
             .build_with(&set, |_, _| Err("injected refusal".into()))
             .unwrap();
@@ -651,12 +656,12 @@ mod tests {
         );
         let id = Identifier::parse("test:p0").unwrap();
         let handle = set.resolve(&id).unwrap();
-        let mut refusing = ModPipelines::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let mut refusing = ModPipelines::new(&device, horizon_vk::TextureFormat::Rgba8Unorm);
         refusing
             .build_with(&set, |_, _| Err("injected refusal".into()))
             .unwrap();
         assert_eq!(set.slot(handle), Err(mod_api::RenderPipelineError::Invalid));
-        let mut recovered = ModPipelines::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let mut recovered = ModPipelines::new(&device, horizon_vk::TextureFormat::Rgba8Unorm);
         recovered.build(&device, &set).unwrap();
         assert!(recovered.pipelines[0].is_some());
         assert_eq!(set.slot(handle), Ok(0));
@@ -673,7 +678,7 @@ mod tests {
             41,
             &[(PASS, PipelineBlend::Translucent, WorldDepth::Tested)],
         );
-        let mut renderer = ModPipelines::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+        let mut renderer = ModPipelines::new(&device, horizon_vk::TextureFormat::Rgba8Unorm);
         renderer.build(&device, &set).unwrap();
         let shaders = [
             (PASS, PipelineBlend::Translucent, WorldDepth::Tested),
@@ -749,7 +754,7 @@ mod tests {
             runs: &runs,
             time: 1.0,
         };
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = horizon_vk::TextureFormat::Rgba8Unorm;
         let mut primitives = WorldPrimitives::new(&gpu.0, (format, false));
 
         let at = render(&gpu, &mut primitives, format, batch, STAGES - 1);
@@ -825,7 +830,7 @@ mod tests {
             stage: 4,
             quads: 1,
         }];
-        let format = wgpu::TextureFormat::Rgba16Float;
+        let format = horizon_vk::TextureFormat::Rgba16Float;
         let mut primitives = WorldPrimitives::new(&gpu.0, (format, false));
         let mut draw = |set: &Pipelines| {
             let batch = Batch {
