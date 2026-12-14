@@ -8,7 +8,8 @@ on:
     # starling and integration in starling-client/starling (android: Horizon Android's, and JuanLuci/starling's).
     # mod-loader: the mod loader's own branch, whose ABI and mixer work is checked here too.
     # sync-horizon-7, where Starling's pull requests go now, so its runs save the Rust cache they read.
-    branches: [android, starling, integration, mod-loader, sync-horizon-7]
+    # render-pipeline: the engine renderer rewrite, built on CI while its development machines keep the cache too.
+    branches: [android, starling, integration, mod-loader, sync-horizon-7, feat/render-pipeline]
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
@@ -82,7 +83,7 @@ jobs:
         if: steps.rust.outputs.required != 'false' && runner.environment == 'github-hosted'
         with:
           shared-key: lint
-          save-if: ${{ github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' || github.ref == 'refs/heads/sync-horizon-7' }}
+          save-if: ${{ github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' || github.ref == 'refs/heads/sync-horizon-7' || github.ref == 'refs/heads/feat/render-pipeline' }}
       - name: Check formatting and lint
         if: steps.rust.outputs.required != 'false'
         run: |
@@ -128,7 +129,7 @@ jobs:
         if: steps.rust.outputs.required != 'false' && runner.environment == 'github-hosted'
         with:
           shared-key: verify
-          save-if: ${{ github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' || github.ref == 'refs/heads/sync-horizon-7' }}
+          save-if: ${{ github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' || github.ref == 'refs/heads/sync-horizon-7' || github.ref == 'refs/heads/feat/render-pipeline' }}
       # Libraries, binaries and integration tests, then doc tests: not the ~275 examples, which clippy in lint already
       # type-checks and Horizon's parity jobs build and run (they were most of this step's build and link time).
       # cargo test, not nextest: nextest's process per test reloads each binary's shared tables for every test, and on
