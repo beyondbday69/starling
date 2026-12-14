@@ -37,7 +37,7 @@ jobs:
 
       - name: Setup minimal Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
+          bash tools/ci/rustup_install.sh --profile minimal
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2

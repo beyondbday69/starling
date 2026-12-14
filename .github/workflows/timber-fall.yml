@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+        run: bash tools/ci/rustup_install.sh --profile minimal --component rustfmt,clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -31,20 +31,20 @@ jobs:
           workspaces: native-mods/timber_fall
 
       - name: Formatting
-        run: cargo +stable fmt --manifest-path native-mods/timber_fall/Cargo.toml --check
+        run: cargo fmt --manifest-path native-mods/timber_fall/Cargo.toml --check
 
       - name: Clippy (pure Rust)
-        run: cargo +stable clippy --manifest-path native-mods/timber_fall/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --manifest-path native-mods/timber_fall/Cargo.toml --all-targets -- -D warnings
 
       - name: Unit tests (pure Rust)
-        run: cargo +stable test --manifest-path native-mods/timber_fall/Cargo.toml
+        run: cargo test --manifest-path native-mods/timber_fall/Cargo.toml
 
       - name: Type-check Horizon SDK adapter
-        run: cargo +stable check --manifest-path native-mods/timber_fall/Cargo.toml --features horizon-sdk
+        run: cargo check --manifest-path native-mods/timber_fall/Cargo.toml --features horizon-sdk
 
       - name: Build cargo-horizon-mod and pack .hmod
         run: |
-          cargo +stable build -p cargo-horizon-mod
+          cargo build -p cargo-horizon-mod
           (cd native-mods/timber_fall && "$GITHUB_WORKSPACE/target/debug/cargo-horizon-mod" build)
           ls -lh native-mods/timber_fall/target/horizon-mod/timber_fall.hmod
 

@@ -284,43 +284,39 @@ impl State {
         let Some(host) = host() else { return };
         let mut buf = [0; horizon_mod_abi::TEXT];
 
-        if unsafe { (host.setting)(c"blink".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0 {
-            if let Some(val) = unsafe { text(buf.as_ptr()) } {
-                self.blinking_enabled = val != "0";
-            }
+        if unsafe { (host.setting)(c"blink".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0
+            && let Some(val) = unsafe { text(buf.as_ptr()) }
+        {
+            self.blinking_enabled = val != "0";
         }
-        if unsafe { (host.setting)(c"tracking".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0 {
-            if let Some(val) = unsafe { text(buf.as_ptr()) } {
-                self.tracking_enabled = val != "0";
-            }
+        if unsafe { (host.setting)(c"tracking".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0
+            && let Some(val) = unsafe { text(buf.as_ptr()) }
+        {
+            self.tracking_enabled = val != "0";
         }
-        if unsafe { (host.setting)(c"eye_size".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0 {
-            if let Some(val) = unsafe { text(buf.as_ptr()) } {
-                if let Ok(idx) = val.parse::<usize>() {
-                    self.eye_size = EyeSize::from_index(idx);
-                }
-            }
+        if unsafe { (host.setting)(c"eye_size".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0
+            && let Some(val) = unsafe { text(buf.as_ptr()) }
+            && let Ok(idx) = val.parse::<usize>()
+        {
+            self.eye_size = EyeSize::from_index(idx);
         }
-        if unsafe { (host.setting)(c"expression".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0 {
-            if let Some(val) = unsafe { text(buf.as_ptr()) } {
-                if let Ok(idx) = val.parse::<usize>() {
-                    self.expression_mode = ExpressionMode::from_index(idx);
-                }
-            }
+        if unsafe { (host.setting)(c"expression".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0
+            && let Some(val) = unsafe { text(buf.as_ptr()) }
+            && let Ok(idx) = val.parse::<usize>()
+        {
+            self.expression_mode = ExpressionMode::from_index(idx);
         }
-        if unsafe { (host.setting)(c"blush".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0 {
-            if let Some(val) = unsafe { text(buf.as_ptr()) } {
-                if let Ok(idx) = val.parse::<usize>() {
-                    self.blush_mode = BlushMode::from_index(idx);
-                }
-            }
+        if unsafe { (host.setting)(c"blush".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0
+            && let Some(val) = unsafe { text(buf.as_ptr()) }
+            && let Ok(idx) = val.parse::<usize>()
+        {
+            self.blush_mode = BlushMode::from_index(idx);
         }
-        if unsafe { (host.setting)(c"blink_rate".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0 {
-            if let Some(val) = unsafe { text(buf.as_ptr()) } {
-                if let Ok(idx) = val.parse::<usize>() {
-                    self.blink_rate = BlinkRate::from_index(idx);
-                }
-            }
+        if unsafe { (host.setting)(c"blink_rate".as_ptr(), buf.as_mut_ptr(), buf.len()) } > 0
+            && let Some(val) = unsafe { text(buf.as_ptr()) }
+            && let Ok(idx) = val.parse::<usize>()
+        {
+            self.blink_rate = BlinkRate::from_index(idx);
         }
     }
 

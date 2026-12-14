@@ -575,17 +575,18 @@ impl TextureBlitter {
             group
         };
         drop(cache);
+        let attachments = [Some(RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Operations {
+                load: LoadOp::Clear(crate::types::Color::TRANSPARENT),
+                store: StoreOp::Store,
+            },
+        })];
         let mut rp = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("TextureBlitter"),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: Operations {
-                    load: LoadOp::Clear(crate::types::Color::TRANSPARENT),
-                    store: StoreOp::Store,
-                },
-            })],
+            color_attachments: &attachments,
             ..Default::default()
         });
         rp.set_pipeline(&self.pipeline);

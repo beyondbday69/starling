@@ -251,7 +251,7 @@ fn shape(client: &Client) {
         if !applied {
             MISSED.fetch_add(1, Ordering::Relaxed);
         }
-        let plain = shaped <= 12 || (log_every > 0 && shaped % log_every as usize == 0);
+        let plain = shaped <= 12 || (log_every > 0 && shaped.is_multiple_of(log_every as usize));
         if plain {
             log(
                 client,

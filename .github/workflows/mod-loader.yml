@@ -34,18 +34,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal
+        run: bash tools/ci/rustup_install.sh --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: mod-loader
       - name: The boundary and the loader, tested
-        run: cargo +stable test -p horizon-mod-abi -p horizon-mod-loader
+        run: cargo test -p horizon-mod-abi -p horizon-mod-loader
       # The whole chain, without a phone: build the mod as a real .so, open it, start it, run two
       # frames, ask for its rows and tap one. If this prints "two frames ran", dlopen works.
       - name: Build the hello mod and load it
         run: |
-          cargo +stable build -p horizon-mod-hello
-          cargo +stable run -p horizon-mod-loader --example load_hello -- target/debug
+          cargo build -p horizon-mod-hello
+          cargo run -p horizon-mod-loader --example load_hello -- target/debug
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -58,8 +58,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK" > /dev/null
       - name: Install Rust for Android and cargo-ndk
         run: |
-          rustup toolchain install stable --profile minimal --target aarch64-linux-android
-          rustup default stable
+          bash tools/ci/rustup_install.sh --profile minimal --target aarch64-linux-android
           cargo install cargo-ndk --version 3.5.4 --locked
       - uses: Swatinem/rust-cache@v2
         with:

@@ -33,6 +33,8 @@ use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 /// The golden ratio the ray directions' longitude spiral uses (`SoundPhysics.PHI`).
+// Sound Physics' own literal, kept exactly rather than the standard constant.
+#[allow(clippy::approx_constant)]
 const PHI: f64 = 1.618_033_988;
 
 /// How many reverb sends the model feeds.

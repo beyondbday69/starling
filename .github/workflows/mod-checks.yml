@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal
+        run: bash tools/ci/rustup_install.sh --profile minimal
       # The client links ALSA and udev, as ci.yml installs for it.
       - name: Install the ALSA and udev headers the client links against
         run: |
@@ -43,14 +43,14 @@ jobs:
           shared-key: mod-checks
       - name: Formatting
         run: |
-          cargo +stable fmt --check -p horizon-mod-abi -p horizon-mod-loader -p horizon-mod-hello \
+          cargo fmt --check -p horizon-mod-abi -p horizon-mod-loader -p horizon-mod-hello \
             -p horizon-mod-soundphysics -p horizon-mod-shouldersurfing -p horizon-mod-eyemod
       - name: Clippy, warnings denied
         run: |
-          cargo +stable clippy -p horizon-mod-abi -p horizon-mod-loader -p horizon-mod-hello \
+          cargo clippy -p horizon-mod-abi -p horizon-mod-loader -p horizon-mod-hello \
             -p horizon-mod-soundphysics -p horizon-mod-shouldersurfing -p horizon-mod-eyemod --all-targets -- -D warnings
-          cargo +stable clippy -p horizon-client-render -p horizon-client --all-targets -- -D warnings
+          cargo clippy -p horizon-client-render -p horizon-client --all-targets -- -D warnings
       - name: The boundary, the loader and the mod
-        run: cargo +stable test -p horizon-mod-abi -p horizon-mod-loader -p horizon-mod-soundphysics -p horizon-mod-shouldersurfing -p horizon-mod-eyemod
+        run: cargo test -p horizon-mod-abi -p horizon-mod-loader -p horizon-mod-soundphysics -p horizon-mod-shouldersurfing -p horizon-mod-eyemod
       - name: The mixer
-        run: cargo +stable test -p horizon-client-render --lib audio
+        run: cargo test -p horizon-client-render --lib audio

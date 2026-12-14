@@ -838,10 +838,10 @@ pub fn settings_click(host: &mut dyn Host, id: &str, button: usize) {
 pub fn camera_offset(host: &mut dyn Host, partial: f32) -> Option<CameraOffset> {
     let guard_mods = mods().lock().unwrap_or_else(|e| e.into_inner());
     for module in guard_mods.iter() {
-        if let Some(offset) = module.camera_offset(host, partial) {
-            if offset.active != 0 {
-                return Some(offset);
-            }
+        if let Some(offset) = module.camera_offset(host, partial)
+            && offset.active != 0
+        {
+            return Some(offset);
         }
     }
     None
@@ -855,10 +855,10 @@ pub fn player_eyes(
 ) -> Option<PlayerEyes> {
     let guard_mods = mods().lock().unwrap_or_else(|e| e.into_inner());
     for module in guard_mods.iter() {
-        if let Some(eyes) = module.player_eyes(host, partial, initial_face) {
-            if eyes.active != 0 {
-                return Some(eyes);
-            }
+        if let Some(eyes) = module.player_eyes(host, partial, initial_face)
+            && eyes.active != 0
+        {
+            return Some(eyes);
         }
     }
     None

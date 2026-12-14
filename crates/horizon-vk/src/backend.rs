@@ -21,7 +21,7 @@ use crate::error::{Error, ErrorFilter, ErrorScopeGuard, ErrorState};
 use crate::resources::{
     BindGroup, BindGroupInner, BindGroupLayout, BindGroupLayoutInner, Blas, BlasInner, Buffer,
     BufferInner, PipelineLayout, PipelineLayoutInner, QuerySet, QuerySetInner, Sampler,
-    SamplerInner, Texture, TextureInner, TextureView, Tlas, TlasInner, compute_set_remap,
+    SamplerInner, Texture, TextureInner, Tlas, TlasInner, compute_set_remap,
 };
 use crate::shader::{
     ComputePipeline, RenderPipeline, ShaderModule, create_compute_pipeline, create_render_pipeline,

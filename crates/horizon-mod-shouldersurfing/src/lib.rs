@@ -160,15 +160,15 @@ fn load_settings_from_host() {
             _ => ShoulderSide::Right,
         };
     }
-    if let Some(val) = read_setting("height") {
-        if let Ok(num) = val.parse::<f32>() {
-            cfg.height = num;
-        }
+    if let Some(val) = read_setting("height")
+        && let Ok(num) = val.parse::<f32>()
+    {
+        cfg.height = num;
     }
-    if let Some(val) = read_setting("distance") {
-        if let Ok(num) = val.parse::<f32>() {
-            cfg.distance = num;
-        }
+    if let Some(val) = read_setting("distance")
+        && let Ok(num) = val.parse::<f32>()
+    {
+        cfg.distance = num;
     }
     if let Some(val) = read_setting("smooth") {
         cfg.smooth = val != "false" && val != "0";
@@ -265,41 +265,42 @@ unsafe extern "C" fn camera_offset(_partial: f32, out: *mut CameraOffset) {
         let dist = state.current_distance;
 
         // Wall collision check via host raycast if enabled
-        if cfg.dynamic_raycast && right.abs() > 0.05 {
-            if let Some(host) = host() {
-                let mut eye = [0.0; 3];
-                if unsafe { (host.listener)(&mut eye) } == 1 {
-                    // Check lateral ray along yaw from eye to shoulder offset
-                    if let Some(player) = {
-                        let mut p = horizon_mod_abi::PlayerInfo::default();
-                        if unsafe { (host.player)(&mut p) } == 1 {
-                            Some(p)
-                        } else {
-                            None
-                        }
-                    } {
-                        let yaw_rad = f64::from(player.yaw).to_radians();
-                        // Local right vector in Minecraft horizontal coordinates:
-                        // forward = (-sin(yaw), 0, cos(yaw))
-                        // right = (cos(yaw), 0, sin(yaw))
-                        let cos_y = yaw_rad.cos();
-                        let sin_y = yaw_rad.sin();
-                        let shoulder_x = eye[0] + cos_y * f64::from(right);
-                        let shoulder_y = eye[1] + f64::from(up);
-                        let shoulder_z = eye[2] + sin_y * f64::from(right);
-                        let target = [shoulder_x, shoulder_y, shoulder_z];
+        if cfg.dynamic_raycast
+            && right.abs() > 0.05
+            && let Some(host) = host()
+        {
+            let mut eye = [0.0; 3];
+            if unsafe { (host.listener)(&mut eye) } == 1 {
+                // Check lateral ray along yaw from eye to shoulder offset
+                if let Some(player) = {
+                    let mut p = horizon_mod_abi::PlayerInfo::default();
+                    if unsafe { (host.player)(&mut p) } == 1 {
+                        Some(p)
+                    } else {
+                        None
+                    }
+                } {
+                    let yaw_rad = f64::from(player.yaw).to_radians();
+                    // Local right vector in Minecraft horizontal coordinates:
+                    // forward = (-sin(yaw), 0, cos(yaw))
+                    // right = (cos(yaw), 0, sin(yaw))
+                    let cos_y = yaw_rad.cos();
+                    let sin_y = yaw_rad.sin();
+                    let shoulder_x = eye[0] + cos_y * f64::from(right);
+                    let shoulder_y = eye[1] + f64::from(up);
+                    let shoulder_z = eye[2] + sin_y * f64::from(right);
+                    let target = [shoulder_x, shoulder_y, shoulder_z];
 
-                        let mut hit = horizon_mod_abi::RayHitOut::default();
-                        if unsafe { (host.raycast)(&eye, &target, &mut hit) } == 1 {
-                            // Hit a block: clamp shoulder distance
-                            let dx = hit.at[0] - eye[0];
-                            let dz = hit.at[2] - eye[2];
-                            let hit_dist = (dx * dx + dz * dz).sqrt() as f32;
-                            let max_safe = (hit_dist - 0.15).max(0.0);
-                            if max_safe < right.abs() {
-                                right = right.signum() * max_safe;
-                                COLLISIONS_CLAMPED.fetch_add(1, Ordering::Relaxed);
-                            }
+                    let mut hit = horizon_mod_abi::RayHitOut::default();
+                    if unsafe { (host.raycast)(&eye, &target, &mut hit) } == 1 {
+                        // Hit a block: clamp shoulder distance
+                        let dx = hit.at[0] - eye[0];
+                        let dz = hit.at[2] - eye[2];
+                        let hit_dist = (dx * dx + dz * dz).sqrt() as f32;
+                        let max_safe = (hit_dist - 0.15).max(0.0);
+                        if max_safe < right.abs() {
+                            right = right.signum() * max_safe;
+                            COLLISIONS_CLAMPED.fetch_add(1, Ordering::Relaxed);
                         }
                     }
                 }
