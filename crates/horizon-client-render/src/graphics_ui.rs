@@ -1128,10 +1128,9 @@ impl H {
                     ShaderUpscaleMode::Custom => "Custom".to_string(),
                 },
             ),
-            H::FsrSharpness => labelled_percent(
-                "FSR Sharpness",
-                (g.fsr_sharpness * 100.0).round() as u32,
-            ),
+            H::FsrSharpness => {
+                labelled_percent("FSR Sharpness", (g.fsr_sharpness * 100.0).round() as u32)
+            }
         }
     }
     fn set_slider(self, s: &mut Settings, v: f32) {
@@ -3288,7 +3287,10 @@ mod tests {
     fn shader_upscaling_and_fsr_sharpness_ui() {
         let mut s = Settings::default();
         let upscaling = Item::Horizon(H::ShaderUpscaling);
-        assert_eq!(upscaling.label(&s, &NONE).plain(), "Shader Upscaling: FSR 1.0");
+        assert_eq!(
+            upscaling.label(&s, &NONE).plain(),
+            "Shader Upscaling: FSR 1.0"
+        );
 
         upscaling.cycle(&mut s, false, [854, 480], &NONE);
         assert_eq!(s.horizon.shader_upscaling, ShaderUpscaling::Sgsr);

@@ -56,10 +56,20 @@ struct View { mouse: (f32, f32) }
 struct Point { x: f64, y: f64 }
 struct Batch { scale: f32 }
 enum WindowEvent { Focused(bool) }
+#[derive(PartialEq)]
+enum Screen { Playing, Jacaranda, HoldMyItems, ModMenu, SpatialGuiConfig, SpatialGuiEditor }
 struct Game { drag_button: Option<i32>, physical_buttons: HashSet<i32>, physical_keys: HashSet<i32>,
+    screen: Screen,
     cursor: (f32, f32), modifiers: ModifiersState, synthetic: bool, open: bool, cancel: bool, handled: usize, posts: usize,
     calls: RefCell<Vec<(i32, [f32; 2], (f32, f32))>> }
 impl Game {
+    // The mod screens' cursor updates are not part of the drag hook under test.
+    fn spatial_gui_refresh_cursor(&mut self) {}
+    fn jacaranda_cursor_moved(&mut self) {}
+    fn holdmyitems_cursor_moved(&mut self) {}
+    fn modmenu_cursor_moved(&mut self) {}
+    fn spatial_gui_config_cursor_moved(&mut self) {}
+    fn spatial_gui_cursor_moved(&mut self) {}
     fn pad_synthetic_input(&self) -> bool { self.synthetic }
     fn screen_view_now(&self) -> Option<View> { self.open.then_some(View { mouse: self.cursor }) }
     fn interface_origin(&self) -> [f32; 2] { [0.0; 2] }
@@ -83,7 +93,8 @@ impl Game {
 fn lifecycle_and_cancellation() {
     for cancel in [false, true] {
         let mut game = Game { drag_button: None, physical_buttons: HashSet::from([0, 1]),
-            physical_keys: HashSet::from([10]), cursor: (10.0, 10.0), modifiers: ModifiersState(5), synthetic: false,
+            physical_keys: HashSet::from([10]), screen: Screen::Playing,
+            cursor: (10.0, 10.0), modifiers: ModifiersState(5), synthetic: false,
             open: true, cancel, handled: 0, posts: 0, calls: RefCell::new(vec![]) };
         game.track_drag_button(0, true);
         game.track_drag_button(1, true);

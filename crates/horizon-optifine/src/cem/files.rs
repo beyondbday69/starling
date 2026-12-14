@@ -21,8 +21,17 @@ pub fn jem_files(root: &ResourceSource) -> BTreeMap<String, Vec<String>> {
     for path in root.list("assets/") {
         if let Some(rest) = path.strip_prefix("assets/") {
             if let Some((ns, sub)) = rest.split_once('/') {
-                if ns != "minecraft" && (sub.starts_with("emf/cem/") || sub.starts_with("optifine/cem/")) {
-                    let b = format!("assets/{ns}/{}", if sub.starts_with("emf") { "emf/cem" } else { "optifine/cem" });
+                if ns != "minecraft"
+                    && (sub.starts_with("emf/cem/") || sub.starts_with("optifine/cem/"))
+                {
+                    let b = format!(
+                        "assets/{ns}/{}",
+                        if sub.starts_with("emf") {
+                            "emf/cem"
+                        } else {
+                            "optifine/cem"
+                        }
+                    );
                     if !bases.contains(&b) {
                         bases.push(b);
                     }
@@ -30,7 +39,8 @@ pub fn jem_files(root: &ResourceSource) -> BTreeMap<String, Vec<String>> {
             }
         }
     }
-    for base in &bases {        let (mut flat, mut nested) = (Vec::new(), Vec::new());
+    for base in &bases {
+        let (mut flat, mut nested) = (Vec::new(), Vec::new());
         for path in root.list(&format!("{base}/")) {
             let relative = &path[base.len() + 1..];
             if let Some(model) = relative

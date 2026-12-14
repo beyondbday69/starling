@@ -629,10 +629,7 @@ impl TextureFormat {
                 | TextureFormatFeatureFlags::STORAGE_WRITE_ONLY
                 | TextureFormatFeatureFlags::STORAGE_READ_WRITE;
         }
-        if matches!(
-            self,
-            Self::R32Uint | Self::R32Sint | Self::R64UintPlaceholder
-        ) {
+        if matches!(self, Self::R32Uint | Self::R32Sint) {
             usages |= TextureUsages::STORAGE_ATOMIC;
             flags |= TextureFormatFeatureFlags::STORAGE_ATOMIC;
         }
@@ -725,11 +722,6 @@ impl TextureFormat {
             _ => return None,
         })
     }
-}
-
-#[allow(non_upper_case_globals)]
-impl TextureFormat {
-    const R64UintPlaceholder: Self = Self::R32Uint;
 }
 
 bitflags::bitflags! {
@@ -1365,7 +1357,7 @@ bitflags::bitflags! {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceFormatCapabilities {
     pub format: TextureFormat,
     pub color_spaces: SurfaceColorSpaces,

@@ -137,10 +137,16 @@ impl Replay { fn playing(&self) -> bool { self.driver.is_some() } }
 struct Options { offscreen: bool }
 #[derive(Default)]
 struct ServerPacks { prompt: Option<()> }
+#[derive(Default)]
+struct SpatialGuiRenderer;
+impl SpatialGuiRenderer { fn is_crosshair_mode_active(&self) -> bool { false } }
+#[derive(Default)]
+struct SpatialGui { renderer: SpatialGuiRenderer }
 struct Game {
     focused: bool, agent_pointer: bool, window: Option<Window>, mouse: Mouse,
     keyboard_mouse: bool, split_window: bool, view_at: [u32; 2],
     captured: bool, capture_mode: Option<CursorGrabMode>, regrab_on_refocus: bool, title: Option<()>, screen: Screen,
+    spatial_gui: SpatialGui,
     remote: Option<Remote>,
     studio: Studio, replay: Replay,
     mining: bool, lan_acting: Option<u32>, renderer: Option<Renderer>, cursor: (f32, f32),
@@ -152,7 +158,7 @@ impl Default for Game {
         Self { focused: true, agent_pointer: false, window: Some(Window::default()),
             keyboard_mouse: true, split_window: false, view_at: [0, 0],
             mouse: Mouse::default(), captured: false, capture_mode: None, regrab_on_refocus: false, title: None,
-            screen: Screen::Playing, remote: None, studio: Studio::default(), replay: Replay::default(),
+            screen: Screen::Playing, spatial_gui: SpatialGui::default(), remote: None, studio: Studio::default(), replay: Replay::default(),
             mining: false, lan_acting: None,
             renderer: None, cursor: (0.0, 0.0), server_packs: ServerPacks::default(),
             command_prompt: None, options: Options::default(), settings: Settings,
@@ -166,6 +172,7 @@ impl Game {
     fn reset_inventory_clicks(&mut self) {}
     fn restore_held_keys(&mut self) {}
     fn dialog_open(&self) -> bool { false }
+    fn spatial_gui_will_use_crosshair(&mut self, _: Screen) -> bool { false }
     fn scripted_run(&self) -> bool { self.scripted }
     fn handle_window_event(&mut self, _: &dyn EventLoopCtl, _: WindowId, event: WindowEvent,
                            _: input_trace::InputOrigin) {
@@ -500,7 +507,7 @@ use mouse::{MouseLook, LookOptions, Rotation};
 struct ActiveEventLoop;
 struct DeviceId;
 enum DeviceEvent { MouseMotion { delta: (f64, f64) }, Other }
-#[derive(PartialEq)] enum Screen { Playing, Paused }
+#[derive(PartialEq)] enum Screen { Playing, Paused, Chat }
 struct Options { offscreen: bool }
 mod input_trace {
     pub enum InputOrigin { User }
@@ -509,9 +516,12 @@ mod input_trace {
 struct Radial(bool);
 impl Radial { fn is_open(&self) -> bool { self.0 } }
 struct Pad { radial: Radial }
+struct SpatialGuiRenderer;
+impl SpatialGuiRenderer { fn is_crosshair_mode_active(&self) -> bool { false } }
+struct SpatialGui { renderer: SpatialGuiRenderer }
 struct Game {
     pending_save: Option<()>, captured: bool, focused: bool, keyboard_mouse: bool, split_window: bool,
-    options: Options, screen: Screen, mouse: MouseLook, last_input: Instant, pad: Pad, scripted: bool,
+    options: Options, screen: Screen, spatial_gui: SpatialGui, mouse: MouseLook, last_input: Instant, pad: Pad, scripted: bool,
 }
 impl Game {
     fn scripted_run(&self) -> bool { self.scripted }
@@ -541,6 +551,7 @@ fn main() {
             pending_save: saving.then_some(()), captured: true, focused: active,
             keyboard_mouse: owner, split_window: split, options: Options { offscreen },
             screen: if playing { Screen::Playing } else { Screen::Paused },
+            spatial_gui: SpatialGui { renderer: SpatialGuiRenderer },
             mouse: MouseLook::default(), last_input: Instant::now(), pad: Pad { radial: Radial(radial) },
             scripted,
         };

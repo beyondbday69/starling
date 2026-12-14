@@ -38,8 +38,8 @@ use crate::types::{
     RequestDeviceError, SamplerBorderColor, SamplerDescriptor, ShaderModuleDescriptor,
     SubmissionIndex, SurfaceCapabilities, SurfaceColorSpace, SurfaceColorSpaces,
     SurfaceConfiguration, SurfaceFormatCapabilities, TexelCopyBufferInfo, TexelCopyBufferLayout,
-    TextureDescriptor, TextureDimension, TextureFormat, TextureFormatFeatureFlags,
-    TextureFormatFeatures, TextureUsages,
+    TexelCopyTextureInfo, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureFormatFeatureFlags, TextureFormatFeatures, TextureUsages,
 };
 
 pub struct Ready<T>(Option<T>);
@@ -2279,7 +2279,7 @@ impl Device {
             let report = a.generate_report();
             AllocatorReport {
                 total_allocated_bytes: report.total_allocated_bytes,
-                total_reserved_bytes: report.total_reserved_bytes,
+                total_reserved_bytes: report.total_capacity_bytes,
             }
         })
     }

@@ -296,7 +296,6 @@ struct ModAudioChunk {
     rate: u32,
     /// Where they were spoken, for distance and direction; none plays them centred.
     at: Option<[f64; 3]>,
-
 }
 impl Mixer {
     /// Queues `samples` behind what `source` of `mod_id` already has waiting. False, and
@@ -1273,7 +1272,6 @@ fn mix(mixer: &mut Mixer, data: &mut [f32], channels: usize, rate: u32) {
             }
         }
         mixer.mod_audio.retain(|s| !s.chunks.is_empty());
-
     }
     // Limit the whole buffer together, preserving waveform and stereo balance
     // instead of flattening each overloaded sample; release over 200 ms

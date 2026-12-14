@@ -29,9 +29,11 @@ HORIZON_CLIENT = [
     "crates/horizon-client-render/src", "crates/horizon-world/src", "crates/horizon-items/src",
     "crates/horizon-guest-stack/src/guest_stack_constants.rs", "crates/horizon-mod-wasm/tests/fixture/src",
     "docs/api/launch-reference.md", "docs/horizon-ctl-commands.md", "docs/modding/examples/src/worldgen.rs",
-    "docs/parity/random-chance-seeded.jsonl", "native-mods/jacaranda/assets", "packaging/android/bedrock-controls.json",
-    "packaging/android/build-server.txt", "packaging/executable_link.rs", "packaging/windows/exe.rs",
-    "research-lock.json", "tests/fixture_support/item_resource_properties.rs", "tests/fixtures",
+    "docs/parity/random-chance-seeded.jsonl", "native-data", "native-mods/jacaranda/assets",
+    "native-mods/modmenu/lang", "native-mods/spatial_gui/lang", "packaging/android/bedrock-controls.json",
+    "packaging/android/build-server.txt", "packaging/executable_link.rs", "packaging/lowbudget/pack",
+    "packaging/windows/exe.rs", "research-lock.json", "tests/fixture_support/item_resource_properties.rs",
+    "tests/fixtures",
 ]
 # The generator scans these to write the mod API, the points and the host boundary: its own sources, the vocabulary, the
 # engine crates holding hook targets and their manifests.
@@ -56,7 +58,7 @@ READERS = {
     "horizon-client-core": ["crates/horizon-client/assets/horizon/lang"],
     "horizon-client-render": [
         "crates/horizon-client/assets/horizon/lang", "crates/horizon-client/assets/horizon/textures/gui",
-        "crates/horizon-client/assets/touch",
+        "crates/horizon-client/assets/touch", "native-mods/jacaranda/assets",
     ],
     # The build scripts hand the repository root to the generator.
     "horizon-engine-slots": MOD_API_GEN,

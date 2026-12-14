@@ -422,9 +422,24 @@ fn draw_quads_with(
                 let tri = [points[0], points[i], points[i + 1]];
                 for [ox, oy] in [[-0.85, 0.0], [0.85, 0.0], [0.0, -0.85], [0.0, 0.85]] {
                     let shifted = [
-                        Point { p: tri[0].p + Vec2::new(ox, oy), uv: tri[0].uv, glint_uv: tri[0].glint_uv, cit_uv: tri[0].cit_uv },
-                        Point { p: tri[1].p + Vec2::new(ox, oy), uv: tri[1].uv, glint_uv: tri[1].glint_uv, cit_uv: tri[1].cit_uv },
-                        Point { p: tri[2].p + Vec2::new(ox, oy), uv: tri[2].uv, glint_uv: tri[2].glint_uv, cit_uv: tri[2].cit_uv },
+                        Point {
+                            p: tri[0].p + Vec2::new(ox, oy),
+                            uv: tri[0].uv,
+                            glint_uv: tri[0].glint_uv,
+                            cit_uv: tri[0].cit_uv,
+                        },
+                        Point {
+                            p: tri[1].p + Vec2::new(ox, oy),
+                            uv: tri[1].uv,
+                            glint_uv: tri[1].glint_uv,
+                            cit_uv: tri[1].cit_uv,
+                        },
+                        Point {
+                            p: tri[2].p + Vec2::new(ox, oy),
+                            uv: tri[2].uv,
+                            glint_uv: tri[2].glint_uv,
+                            cit_uv: tri[2].cit_uv,
+                        },
                     ];
                     let fan = clip_triangle(shifted, rect);
                     if fan.len() >= 3 {

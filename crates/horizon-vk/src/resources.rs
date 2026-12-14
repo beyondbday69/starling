@@ -614,6 +614,14 @@ pub struct BindGroupLayout {
     pub(crate) inner: Arc<BindGroupLayoutInner>,
 }
 
+impl fmt::Debug for BindGroupLayout {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BindGroupLayout")
+            .field("entries", &self.inner.entries)
+            .finish()
+    }
+}
+
 pub(crate) struct BindGroupInner {
     pub device: Arc<DeviceInner>,
     pub raw: vk::DescriptorSet,

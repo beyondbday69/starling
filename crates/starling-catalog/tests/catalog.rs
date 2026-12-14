@@ -235,10 +235,9 @@ fn version_metadata_and_filtering() {
     assert_eq!(p.kind, Kind::Shader);
     assert_eq!(v2.number, "2.0.0");
     assert_eq!(v1.file().unwrap().name, "test1.zip");
-    assert!(
-        v2.game_versions
-            .contains(&starling_catalog::browser::GAME.to_string())
-    );
+    assert!(v2
+        .game_versions
+        .contains(&starling_catalog::browser::GAME.to_string()));
 }
 
 #[test]

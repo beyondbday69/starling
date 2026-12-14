@@ -125,14 +125,24 @@ impl Held {
     /// What a hand that is being used holds: a drink or (anything not used
     /// some other way) food.
     fn used(item: Option<&str>) -> Self {
-        let id = item.map(|i| i.strip_prefix("minecraft:").unwrap_or(i)).unwrap_or("");
+        let id = item
+            .map(|i| i.strip_prefix("minecraft:").unwrap_or(i))
+            .unwrap_or("");
         match Self::of(item) {
             Self::Drink => Self::Drink,
             _ if id.is_empty()
                 || matches!(
                     id,
-                    "bow" | "crossbow" | "trident" | "shield" | "spyglass" | "goat_horn" | "brush"
-                        | "bundle" | "ender_eye" | "fishing_rod"
+                    "bow"
+                        | "crossbow"
+                        | "trident"
+                        | "shield"
+                        | "spyglass"
+                        | "goat_horn"
+                        | "brush"
+                        | "bundle"
+                        | "ender_eye"
+                        | "fishing_rod"
                 )
                 || id.ends_with("spear")
                 || id.ends_with("bundle") =>
@@ -303,7 +313,11 @@ impl Input {
         let wrap = |a: f32| (a + 180.0).rem_euclid(360.0) - 180.0;
         Self {
             id: m.id,
-            delta: [m.position.x - m.previous.x, m.position.y - m.previous.y, m.position.z - m.previous.z],
+            delta: [
+                m.position.x - m.previous.x,
+                m.position.y - m.previous.y,
+                m.position.z - m.previous.z,
+            ],
             turn: wrap(m.body_yaw - m.previous_body_yaw),
             body_yaw: m.body_yaw,
             on_ground: m.on_ground,
@@ -322,7 +336,11 @@ impl Input {
             main: Held::of(m.extra.main_hand_id()),
             off: Held::of(m.extra.off_hand_id()),
             using: (m.extra.using_item > 0).then(|| {
-                Held::used(if m.extra.using_off_hand { m.extra.off_hand_id() } else { m.extra.main_hand_id() })
+                Held::used(if m.extra.using_off_hand {
+                    m.extra.off_hand_id()
+                } else {
+                    m.extra.main_hand_id()
+                })
             }),
             using_left: m.extra.using_off_hand != m.main_arm_left(),
             main_left: m.main_arm_left(),
@@ -339,7 +357,10 @@ pub fn update(players: &[Input], dt: f32) {
     let set = settings();
     let dt = dt.clamp(0.0, 0.1);
     let mut guard = RIGS.lock().unwrap_or_else(|e| e.into_inner());
-    let rigs = guard.get_or_insert_with(|| Rigs { rigs: FxHashMap::default(), frame: 0 });
+    let rigs = guard.get_or_insert_with(|| Rigs {
+        rigs: FxHashMap::default(),
+        frame: 0,
+    });
     rigs.frame = rigs.frame.wrapping_add(1);
     let frame = rigs.frame;
     let mut out = OUT.write().unwrap_or_else(|e| e.into_inner());
@@ -349,7 +370,10 @@ pub fn update(players: &[Input], dt: f32) {
             out.remove(&p.id);
             continue;
         }
-        let r = rigs.rigs.entry(p.id).or_insert_with(|| Rig { inspect_t: -1.0, ..Rig::default() });
+        let r = rigs.rigs.entry(p.id).or_insert_with(|| Rig {
+            inspect_t: -1.0,
+            ..Rig::default()
+        });
         r.seen = frame;
         let o = step(r, p, &set, dt);
         out.insert(p.id, o);
@@ -369,7 +393,8 @@ fn step(r: &mut Rig, p: &Input, set: &Settings, dt: f32) -> Out {
     let horizontal = (fwd * fwd + side * side).sqrt();
     let vy = dy as f32;
 
-    r.weight.step(if p.busy { 0.0 } else { 1.0 }, 200.0, 28.0, dt);
+    r.weight
+        .step(if p.busy { 0.0 } else { 1.0 }, 200.0, 28.0, dt);
     if p.busy && r.weight.x < 0.02 {
         // Gone: exactly vanilla, not a hair off.
         r.weight = Spring::default();
@@ -380,7 +405,8 @@ fn step(r: &mut Rig, p: &Input, set: &Settings, dt: f32) -> Out {
     let surge = (fwd - r.fwd_slow).clamp(-0.3, 0.3);
     let sprint = if p.sprinting { 1.0 } else { 0.0 };
     let crouch = if p.crouching { 0.4 } else { 1.0 };
-    let lean = ((fwd * 0.55 + surge * 1.6 + sprint * fwd * 0.35) * set.lean * crouch).clamp(-0.3, 0.42);
+    let lean =
+        ((fwd * 0.55 + surge * 1.6 + sprint * fwd * 0.35) * set.lean * crouch).clamp(-0.3, 0.42);
     r.lean.step(lean, 90.0, 13.0, dt);
     // Bank into turns, more the faster you go; and toward a strafe.
     let moving = (horizontal / 0.2).min(1.0);
@@ -390,8 +416,14 @@ fn step(r: &mut Rig, p: &Input, set: &Settings, dt: f32) -> Out {
     // Gliding and swimming: the body lies along the way it goes (vanilla turns
     // it); roll it into turns, and with the strokes when swimming.
     let speed = ((dx * dx + dy * dy + dz * dz) as f32).sqrt();
-    r.glide.step(if p.gliding { 1.0 } else { 0.0 }, 120.0, 22.0, dt);
-    r.swim.step(if p.swimming && !p.gliding { 1.0 } else { 0.0 }, 120.0, 22.0, dt);
+    r.glide
+        .step(if p.gliding { 1.0 } else { 0.0 }, 120.0, 22.0, dt);
+    r.swim.step(
+        if p.swimming && !p.gliding { 1.0 } else { 0.0 },
+        120.0,
+        22.0,
+        dt,
+    );
     if p.gliding || p.swimming {
         r.clock += dt;
     } else {
@@ -409,21 +441,34 @@ fn step(r: &mut Rig, p: &Input, set: &Settings, dt: f32) -> Out {
     };
     // Softer than the ground springs: a glider's roll lags and settles.
     r.roll.step(roll, 30.0, 7.0, dt);
-    let dive = if speed > 0.05 { (-vy / speed).clamp(0.0, 1.0) } else { 0.0 };
-    r.dive.step(if p.gliding { dive } else { 0.0 }, 40.0, 11.0, dt);
+    let dive = if speed > 0.05 {
+        (-vy / speed).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    r.dive
+        .step(if p.gliding { dive } else { 0.0 }, 40.0, 11.0, dt);
 
     // Hands. Eating or drinking: the used hand to the mouth.
     let eating = matches!(p.using, Some(Held::Food | Held::Drink));
     r.eat.step(if eating { 1.0 } else { 0.0 }, 140.0, 22.0, dt);
     // A map with the other hand free, not in use: held in both hands.
-    let map_two = !eating && p.using.is_none() && ((p.main == Held::Map && p.off == Held::Other) || (p.off == Held::Map && p.main == Held::Other));
+    let map_two = !eating
+        && p.using.is_none()
+        && ((p.main == Held::Map && p.off == Held::Other)
+            || (p.off == Held::Map && p.main == Held::Other));
     r.map.step(if map_two { 1.0 } else { 0.0 }, 110.0, 20.0, dt);
     let dial = !eating && !map_two && (p.main == Held::Dial || p.off == Held::Dial);
     r.dial.step(if dial { 1.0 } else { 0.0 }, 110.0, 20.0, dt);
     let light = !eating && (p.main == Held::Light || p.off == Held::Light);
     r.light.step(if light { 1.0 } else { 0.0 }, 90.0, 18.0, dt);
     // Climbing: hand over hand, in time with the height climbed.
-    r.climb.step(if p.climbing && !p.busy { 1.0 } else { 0.0 }, 120.0, 22.0, dt);
+    r.climb.step(
+        if p.climbing && !p.busy { 1.0 } else { 0.0 },
+        120.0,
+        22.0,
+        dt,
+    );
     if p.climbing {
         r.climbed += vy.abs() * dt * 20.0;
     }
@@ -446,7 +491,8 @@ fn step(r: &mut Rig, p: &Input, set: &Settings, dt: f32) -> Out {
 
     // Mining: the swing keeps a rhythm; an inspect runs its course unless
     // something else starts.
-    r.mining.step(if p.mining { 1.0 } else { 0.0 }, 120.0, 22.0, dt);
+    r.mining
+        .step(if p.mining { 1.0 } else { 0.0 }, 120.0, 22.0, dt);
     if p.inspect && r.inspect_t < 0.0 {
         r.inspect_t = 0.0;
     } else if p.inspect {
@@ -462,8 +508,14 @@ fn step(r: &mut Rig, p: &Input, set: &Settings, dt: f32) -> Out {
 
     // In the air: a pose to blend to, and the fall to land from.
     let airborne = !p.on_ground && !p.in_water && !p.busy && !p.gliding;
-    r.air.step(if airborne { 1.0 } else { 0.0 }, 160.0, 24.0, dt);
-    r.rise.step(if airborne && vy > 0.02 { 1.0 } else { 0.0 }, 160.0, 24.0, dt);
+    r.air
+        .step(if airborne { 1.0 } else { 0.0 }, 160.0, 24.0, dt);
+    r.rise.step(
+        if airborne && vy > 0.02 { 1.0 } else { 0.0 },
+        160.0,
+        24.0,
+        dt,
+    );
     if airborne {
         r.fall = r.fall.max(-vy);
         if !r.was_airborne && vy > 0.2 {
@@ -507,9 +559,17 @@ fn step(r: &mut Rig, p: &Input, set: &Settings, dt: f32) -> Out {
         eat_left: p.using_left,
         map: r.map.x.clamp(0.0, 1.0) * set.items,
         dial: r.dial.x.clamp(0.0, 1.0) * set.items,
-        dial_left: if p.main == Held::Dial { p.main_left } else { !p.main_left },
+        dial_left: if p.main == Held::Dial {
+            p.main_left
+        } else {
+            !p.main_left
+        },
         light: r.light.x.clamp(0.0, 1.0) * set.items,
-        light_left: if p.main == Held::Light { p.main_left } else { !p.main_left },
+        light_left: if p.main == Held::Light {
+            p.main_left
+        } else {
+            !p.main_left
+        },
         climb: r.climb.x.clamp(0.0, 1.0) * set.climb,
         climbed: r.climbed,
         twirl,
@@ -535,7 +595,9 @@ pub fn inspect_blend(t: f32) -> f32 {
     if t < 0.0 {
         return 0.0;
     }
-    let k = (t / 0.35).min(1.0).min(((INSPECT_SECONDS - t) / 0.35).max(0.0));
+    let k = (t / 0.35)
+        .min(1.0)
+        .min(((INSPECT_SECONDS - t) / 0.35).max(0.0));
     k * k * (3.0 - 2.0 * k)
 }
 
@@ -582,7 +644,9 @@ pub fn pose_start(m: &Mob, s: &State) {
 /// After vanilla posed a player (`PlayerModel.setupAnim`): the arms, legs and
 /// head on top.
 pub fn pose(p: &mut Poses) {
-    let Some((id, s)) = POSING.with(|c| c.take()) else { return };
+    let Some((id, s)) = POSING.with(|c| c.take()) else {
+        return;
+    };
     let Some(o) = out_of(id) else { return };
     apply(p, &s, &o);
 }
@@ -617,8 +681,20 @@ pub fn apply(p: &mut Poses, s: &State, o: &Out) {
     // Swimming: a flutter kick that follows the speed.
     let kick = (o.clock * 10.0).sin() * 0.3 * (o.speed / 0.2).min(1.0) * sw;
     if !busy_arms {
-        add(p, "right_arm", -swing + trail + lift + sweep, 0.0, spread + breath + wings - reach);
-        add(p, "left_arm", swing + trail + lift * 0.6 + sweep, 0.0, -spread - breath - wings - reach);
+        add(
+            p,
+            "right_arm",
+            -swing + trail + lift + sweep,
+            0.0,
+            spread + breath + wings - reach,
+        );
+        add(
+            p,
+            "left_arm",
+            swing + trail + lift * 0.6 + sweep,
+            0.0,
+            -spread - breath - wings - reach,
+        );
     } else {
         add(p, "right_arm", 0.0, 0.0, spread * 0.5);
         add(p, "left_arm", swing + trail + sweep, 0.0, -spread - wings);
@@ -626,7 +702,13 @@ pub fn apply(p: &mut Poses, s: &State, o: &Out) {
     // Legs: vanilla's stride is already wide at a sprint; in the air, one knee up.
     let tuck = 0.45 * o.air * w;
     let apart = 0.04 * o.air * w + 0.1 * gw;
-    add(p, "right_leg", -tuck * (0.4 + 0.6 * o.rise) + flutter + kick, 0.0, apart);
+    add(
+        p,
+        "right_leg",
+        -tuck * (0.4 + 0.6 * o.rise) + flutter + kick,
+        0.0,
+        apart,
+    );
     add(p, "left_leg", tuck * 0.35 - flutter - kick, 0.0, -apart);
     // The head: stays level against the body's lean, bank and roll.
     if o.steady_head {
@@ -700,7 +782,14 @@ fn hands(p: &mut Poses, s: &State, o: &Out) {
     if ib > 0.001 && !swinging {
         let turn = (o.inspect * 2.2).sin();
         let inward = if o.main_left { 0.45 } else { -0.45 };
-        blend(p, arm(o.main_left), -1.15 + turn * 0.12, inward + turn * 0.35, 0.1 * turn, ib);
+        blend(
+            p,
+            arm(o.main_left),
+            -1.15 + turn * 0.12,
+            inward + turn * 0.35,
+            0.1 * turn,
+            ib,
+        );
         add(p, "head", 0.35 * ib, -0.15 * ib, 0.0);
     }
     if o.climb > 0.001 {
@@ -745,10 +834,11 @@ pub fn body(m: &Mob, alpha: f32, value: glam::Mat4) -> glam::Mat4 {
         return value;
     }
     let Some(o) = out_of(m.id) else { return value };
-    value * matrix(&o, super::anim::walk_position(m, alpha), {
-        let speed = m.previous_limb_speed + (m.limb_speed - m.previous_limb_speed) * alpha;
-        speed.clamp(0.0, 1.0)
-    })
+    value
+        * matrix(&o, super::anim::walk_position(m, alpha), {
+            let speed = m.previous_limb_speed + (m.limb_speed - m.previous_limb_speed) * alpha;
+            speed.clamp(0.0, 1.0)
+        })
 }
 
 /// The whole-model transform for `o` at walk position `pos` and limb speed `speed`.

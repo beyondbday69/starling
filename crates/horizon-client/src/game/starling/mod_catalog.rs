@@ -1221,7 +1221,9 @@ impl Game<'_> {
                         std::thread::Builder::new()
                             .name("catalog icon".into())
                             .spawn(move || {
-                                let bytes_opt = if let Some(local_path) = url.strip_prefix("file://") {
+                                let bytes_opt = if let Some(local_path) =
+                                    url.strip_prefix("file://")
+                                {
                                     std::fs::read(local_path).ok()
                                 } else if let Ok(path) = starling_catalog::browser::images::fetch(
                                     &home,

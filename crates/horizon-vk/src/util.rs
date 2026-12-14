@@ -9,14 +9,14 @@ use parking_lot::Mutex;
 
 use crate::backend::{Device, Queue};
 use crate::commands::CommandEncoder;
-use crate::resources::{Buffer, BufferAsyncError, Texture, TextureView};
+use crate::resources::{BindGroupLayout, Buffer, BufferAsyncError, Sampler, Texture, TextureView};
 use crate::shader::RenderPipeline;
 use crate::types::{
-    AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingResource, BindingType, BufferDescriptor, BufferUsages,
     ColorTargetState, ColorWrites, CommandEncoderDescriptor, Extent3d, FilterMode, FragmentState,
     LoadOp, Operations, Origin3d, PipelineLayoutDescriptor, RenderPassColorAttachment,
-    RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
+    RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType, SamplerDescriptor,
     ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, TexelCopyBufferInfo,
     TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect, TextureDescriptor, TextureFormat,
     TextureSampleType, TextureUsages, TextureViewDimension, VertexState,
@@ -473,7 +473,7 @@ struct VsOut {
 
 impl TextureBlitter {
     pub fn new(device: &Device, format: TextureFormat) -> Self {
-        let shader = device.create_shader_module(ShaderModuleDescriptor {
+        let shader = device.create_shader_module(&ShaderModuleDescriptor {
             label: Some("horizon-vk TextureBlitter"),
             source: ShaderSource::Wgsl(Cow::Borrowed(BLITTER_WGSL)),
         });

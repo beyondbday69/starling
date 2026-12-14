@@ -154,42 +154,10 @@ fn compile_to_vk_shader_module(
                     entry_point, shader.inner.label
                 )
             })?;
-            let mut owned_module: Option<Cow<'_, naga::Module>> = None;
-            if !constants.is_empty() {
-                let mut map = naga::back::PipelineConstants::default();
-                for &(k, v) in constants {
-                    map.insert(k.to_owned(), v);
-                }
-                let processed =
-                    naga::back::pipeline_constants::process_overrides(base_module, None, &map)
-                        .map_err(|e| format!("pipeline constants error: {e}"))?;
-                owned_module = Some(processed);
+            let mut constants_map = naga::back::PipelineConstants::default();
+            for &(k, v) in constants {
+                constants_map.insert(k.to_owned(), v);
             }
-            let module_ref = owned_module
-                .as_deref()
-                .unwrap_or_else(|| base_module.as_ref());
-
-            // Map sparse bind group indices onto compact Vulkan descriptor set indices when needed.
-            let mut binding_map = BTreeMap::new();
-            for (_, var) in module_ref.global_variables.iter() {
-                if let Some(rb) = var.binding
-                    && let Some(Some(mapped_group)) = set_remap.get(rb.group as usize)
-                    && *mapped_group != rb.group
-                {
-                    binding_map.insert(
-                        naga::back::spv::ResourceBinding {
-                            group: rb.group,
-                            binding: rb.binding,
-                        },
-                        naga::back::spv::BindingInfo {
-                            descriptor_set: *mapped_group,
-                            binding: rb.binding,
-                            binding_array_size: None,
-                        },
-                    );
-                }
-            }
-
             let spv_words = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut validator = naga::valid::Validator::new(
                     naga::valid::ValidationFlags::all(),
@@ -198,16 +166,60 @@ fn compile_to_vk_shader_module(
                 validator
                     .subgroup_operations(naga::valid::SubgroupOperationSet::all())
                     .subgroup_stages(naga::valid::ShaderStages::all());
-                let info = validator
-                    .validate(module_ref)
+                let base_info = validator
+                    .validate(base_module)
                     .map_err(|e| format!("shader validation error: {e}"))?;
+
+                // `process_overrides` needs the base module's validation info to
+                // analyse its expressions, and hands back a compacted module whose
+                // own info we re-derive with the subgroup-aware validator above.
+                let (module_cow, info): (Cow<'_, naga::Module>, naga::valid::ModuleInfo) =
+                    if constants_map.is_empty() {
+                        (Cow::Borrowed(base_module.as_ref()), base_info)
+                    } else {
+                        let (processed, _) = naga::back::pipeline_constants::process_overrides(
+                            base_module,
+                            &base_info,
+                            Some((stage, ep_name.as_str())),
+                            &constants_map,
+                        )
+                        .map_err(|e| format!("pipeline constants error: {e}"))?;
+                        let info = validator
+                            .validate(processed.as_ref())
+                            .map_err(|e| format!("shader validation error: {e}"))?;
+                        (processed, info)
+                    };
+                let module_ref = module_cow.as_ref();
+                let info_ref = &info;
+
+                // Map sparse bind group indices onto compact Vulkan descriptor set indices when needed.
+                let mut binding_map = BTreeMap::new();
+                for (_, var) in module_ref.global_variables.iter() {
+                    if let Some(rb) = var.binding
+                        && let Some(Some(mapped_group)) = set_remap.get(rb.group as usize)
+                        && *mapped_group != rb.group
+                    {
+                        binding_map.insert(
+                            naga::ResourceBinding {
+                                group: rb.group,
+                                binding: rb.binding,
+                            },
+                            naga::back::spv::BindingInfo {
+                                descriptor_set: *mapped_group,
+                                binding: rb.binding,
+                                binding_array_size: None,
+                            },
+                        );
+                    }
+                }
+
                 let mut opts = device.spv_options.clone();
                 opts.binding_map = binding_map;
                 let pipe = naga::back::spv::PipelineOptions {
                     shader_stage: stage,
                     entry_point: ep_name.clone(),
                 };
-                naga::back::spv::write_vec(module_ref, &info, &opts, Some(&pipe))
+                naga::back::spv::write_vec(module_ref, info_ref, &opts, Some(&pipe))
                     .map_err(|e| format!("SPIR-V codegen error: {e}"))
             }))
             .map_err(|panic| {

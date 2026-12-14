@@ -15,7 +15,7 @@ use crate::resources::{
 use crate::shader::{ComputePipeline, RenderPipeline};
 use crate::types::{
     AccelerationStructureGeometryFlags, BlasBuildEntry, CommandEncoderDescriptor,
-    ComputePassDescriptor, Extent3d, ImageSubresourceRange, IndexFormat, LoadOp,
+    ComputePassDescriptor, Extent3d, ImageSubresourceRange, IndexFormat, LoadOp, QueryType,
     RenderPassDescriptor, StoreOp, TexelCopyBufferInfo, TexelCopyTextureInfo,
 };
 
@@ -825,10 +825,15 @@ impl CommandEncoder {
             if let Some(ptr) = inst_buf.inner.mapped_ptr
                 && !instances.is_empty()
             {
-                let bytes = bytemuck::cast_slice(&instances);
-                let len = bytes.len().min(inst_buf.size() as usize);
-                // SAFETY: `instances_buffer` is persistently mapped host-visible for `max_instances`.
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len) };
+                // `AccelerationStructureInstanceKHR` is a repr(C) Vulkan struct that does not
+                // implement bytemuck's `NoUninit`, so copy its bytes directly.
+                let total = std::mem::size_of_val(instances.as_slice());
+                let len = total.min(inst_buf.size() as usize);
+                // SAFETY: `instances` is a live slice of plain-data Vulkan structs, and
+                // `instances_buffer` is persistently mapped host-visible for `max_instances`.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(instances.as_ptr().cast::<u8>(), ptr, len);
+                }
             }
             let inst_data = vk::AccelerationStructureGeometryInstancesDataKHR::default()
                 .array_of_pointers(false)

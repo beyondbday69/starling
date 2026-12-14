@@ -9269,6 +9269,42 @@ fn autosave_interval(rate: f32) -> i64 {
 /// winit's events for a window's game, with any loop: a headless client (#4951) has no
 /// winit loop and calls these from its own.
 impl Game<'_> {
+    #[cfg(target_os = "android")]
+    fn android_catalog_event(&mut self, event: &WindowEvent) -> bool {
+        if self.catalog.shown {
+            match event {
+                WindowEvent::MouseInput { state, button, .. } => {
+                    if *button == MouseButton::Left {
+                        self.catalog_mouse_click(*state == ElementState::Pressed, self.cursor);
+                        return true;
+                    }
+                }
+                WindowEvent::MouseWheel { delta, .. } => {
+                    let dy = match delta {
+                        winit::event::MouseScrollDelta::LineDelta(_, y) => *y * 40.0,
+                        winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                    };
+                    self.catalog_mouse_wheel(dy);
+                    return true;
+                }
+                WindowEvent::KeyboardInput {
+                    event: key_event, ..
+                } => {
+                    if self.catalog_key_event(key_event) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn android_catalog_event(&mut self, _event: &WindowEvent) -> bool {
+        false
+    }
+
     /// One window event, in the order vanilla's `KeyboardHandler` and `MouseHandler` see it.
     ///
     /// A controller doesn't come through here in play: `pad_action` goes straight to the mappings
@@ -9304,32 +9340,8 @@ impl Game<'_> {
             self.update_modifiers(winit::keyboard::ModifiersState::empty());
             self.debug_keys.reset();
         }
-        #[cfg(target_os = "android")]
-        if self.catalog.shown {
-            match &event {
-                WindowEvent::MouseInput { state, button, .. } => {
-                    if *button == MouseButton::Left {
-                        self.catalog_mouse_click(*state == ElementState::Pressed, self.cursor);
-                        return;
-                    }
-                }
-                WindowEvent::MouseWheel { delta, .. } => {
-                    let dy = match delta {
-                        winit::event::MouseScrollDelta::LineDelta(_, y) => *y * 40.0,
-                        winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
-                    };
-                    self.catalog_mouse_wheel(dy);
-                    return;
-                }
-                WindowEvent::KeyboardInput {
-                    event: key_event, ..
-                } => {
-                    if self.catalog_key_event(key_event) {
-                        return;
-                    }
-                }
-                _ => {}
-            }
+        if self.android_catalog_event(&event) {
+            return;
         }
         // Pack drops on the resource-pack and Create New World screens.
         if let WindowEvent::DroppedFile(path) = &event {
