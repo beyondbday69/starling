@@ -452,7 +452,10 @@ impl Cull {
             if let Ok(data) = mapped.get_mapped_range() {
                 // The mapping isn't guaranteed to be 4-byte aligned (a Vega 11
                 // on Windows panicked in cast_slice), so copy the words out.
-                let results: Vec<u32> = bytemuck::pod_collect_to_vec(&data);
+                let results: Vec<u32> = data
+                    .chunks_exact(4)
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
                 let (mut hidden, mut indices) = (0, 0u64);
                 for (&result, &n) in results.iter().zip(&r.indices) {
                     if result != r.stamp {

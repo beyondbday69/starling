@@ -261,6 +261,16 @@ pub struct StagingBelt {
     pending_recall: Vec<Chunk>,
 }
 
+impl std::fmt::Debug for StagingBelt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StagingBelt")
+            .field("active_chunks", &self.active.len())
+            .field("closed_chunks", &self.pending_recall.len())
+            .field("free_chunks", &self.free.lock().len())
+            .finish()
+    }
+}
+
 impl StagingBelt {
     pub fn new(device: Device, chunk_size: u64) -> Self {
         Self {
@@ -435,7 +445,6 @@ impl std::ops::Deref for DownloadBuffer {
         // DownloadBuffer owns `self.buffer` which has persistent `mapped_ptr`!
         let len = view.len();
         let ptr = view.as_ptr();
-        drop(view);
         // SAFETY: `self.buffer` keeps `Allocation` mapped until `DownloadBuffer` drops.
         unsafe { std::slice::from_raw_parts(ptr, len) }
     }

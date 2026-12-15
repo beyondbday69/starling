@@ -1143,7 +1143,7 @@ fn mix(mixer: &mut Mixer, data: &mut [f32], channels: usize, rate: u32) {
         let send = c.send;
         let cutoff = c.cutoff.clamp(0.0, 1.0);
         // One pole, its corner where a wall's high-frequency gain says it is.
-        let coefficient = if cutoff >= 0.999 {
+        let _coefficient = if cutoff >= 0.999 {
             1.0
         } else {
             let hz = 120.0 + cutoff * cutoff * 11_000.0;
@@ -1167,7 +1167,7 @@ fn mix(mixer: &mut Mixer, data: &mut [f32], channels: usize, rate: u32) {
                 }
             }
             let t = (c.position - i as f64) as f32;
-            let mut s = if source_channels > 1 {
+            let s = if source_channels > 1 {
                 let l = samples[i * 2] + (samples[(i + 1) * 2] - samples[i * 2]) * t;
                 let r = samples[i * 2 + 1] + (samples[(i + 1) * 2 + 1] - samples[i * 2 + 1]) * t;
                 if channels >= 2 {

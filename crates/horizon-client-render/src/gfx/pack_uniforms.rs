@@ -2765,6 +2765,7 @@ pub(super) mod initial_history_tests {
             debug_lines_on_top: &[],
             debug_crosshair: &[],
             hud,
+            jacaranda: Default::default(),
             glint_alpha: 0.75,
             glint_ticks: 0.0,
             nether_lighting: false,

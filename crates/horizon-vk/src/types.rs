@@ -19,6 +19,7 @@ pub const MAP_ALIGNMENT: u64 = 8;
 pub struct BufferSize;
 
 impl BufferSize {
+    #[allow(clippy::new_ret_no_self)]
     pub const fn new(v: u64) -> Option<NonZeroU64> {
         NonZeroU64::new(v)
     }
@@ -284,7 +285,7 @@ pub struct Limits {
     pub max_storage_textures_per_shader_stage: u32,
     pub max_uniform_buffers_per_shader_stage: u32,
     pub max_uniform_buffer_binding_size: u32,
-    pub max_storage_buffer_binding_size: u32,
+    pub max_storage_buffer_binding_size: u64,
     pub max_buffer_size: u64,
     pub min_uniform_buffer_offset_alignment: u32,
     pub min_storage_buffer_offset_alignment: u32,
@@ -299,6 +300,7 @@ pub struct Limits {
     pub max_compute_workgroup_size_y: u32,
     pub max_compute_workgroup_size_z: u32,
     pub max_compute_workgroups_per_dimension: u32,
+    pub max_inter_stage_shader_variables: u32,
 }
 
 impl Limits {
@@ -339,6 +341,7 @@ impl Default for Limits {
             max_compute_workgroup_size_y: 256,
             max_compute_workgroup_size_z: 64,
             max_compute_workgroups_per_dimension: 65535,
+            max_inter_stage_shader_variables: 16,
         }
     }
 }
@@ -426,6 +429,11 @@ bitflags::bitflags! {
         const STORAGE_WRITE_ONLY = 1 << 3;
         const STORAGE_READ_WRITE = 1 << 4;
         const STORAGE_ATOMIC = 1 << 5;
+        const MULTISAMPLE_X2 = 1 << 6;
+        const MULTISAMPLE_X4 = 1 << 7;
+        const MULTISAMPLE_X8 = 1 << 8;
+        const MULTISAMPLE_X16 = 1 << 9;
+        const MULTISAMPLE_RESOLVE = 1 << 10;
     }
 }
 
@@ -1372,31 +1380,42 @@ pub struct SurfaceCapabilities {
     pub format_capabilities: Vec<SurfaceFormatCapabilities>,
 }
 
-#[derive(Clone, Debug, Default)]
+impl SurfaceCapabilities {
+    pub fn color_spaces(&self, format: TextureFormat) -> SurfaceColorSpaces {
+        self.format_capabilities
+            .iter()
+            .find(|c| c.format == format)
+            .map_or(SurfaceColorSpaces::empty(), |c| c.color_spaces)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DisplayCoarseRange {
+    pub high_dynamic_range: Option<bool>,
     pub min_luminance: f32,
     pub max_luminance: f32,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DisplayLuminance {
-    pub min: Option<f32>,
-    pub max: Option<f32>,
+    pub max_nits: Option<f32>,
+    pub sdr_white_nits: Option<f32>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DisplayHeadroom {
-    pub ratio: Option<f32>,
+    pub current: Option<f32>,
+    pub potential: Option<f32>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DisplayHdrInfo {
     pub coarse: Option<DisplayCoarseRange>,
     pub luminance: Option<DisplayLuminance>,
     pub headroom: Option<DisplayHeadroom>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SurfaceConfiguration {
     pub usage: TextureUsages,
     pub format: TextureFormat,
@@ -1407,7 +1426,6 @@ pub struct SurfaceConfiguration {
     pub alpha_mode: CompositeAlphaMode,
     pub view_formats: Vec<TextureFormat>,
     pub color_space: SurfaceColorSpace,
-    pub hdr_info: Option<DisplayHdrInfo>,
 }
 
 #[derive(Debug)]
@@ -1660,14 +1678,14 @@ pub struct PipelineLayoutDescriptor<'a> {
     pub immediate_size: u32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum ShaderSource<'a> {
     Wgsl(Cow<'a, str>),
     Naga(Cow<'a, naga::Module>),
     SpirV(Cow<'a, [u32]>),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ShaderModuleDescriptor<'a> {
     pub label: Option<&'a str>,
     pub source: ShaderSource<'a>,
@@ -1679,7 +1697,7 @@ pub struct PipelineCompilationOptions<'a> {
     pub zero_initialize_workgroup_memory: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct VertexState<'a> {
     pub module: &'a ShaderModule,
     pub entry_point: Option<&'a str>,
@@ -1694,7 +1712,17 @@ pub struct ColorTargetState {
     pub write_mask: ColorWrites,
 }
 
-#[derive(Clone)]
+impl From<TextureFormat> for ColorTargetState {
+    fn from(format: TextureFormat) -> Self {
+        Self {
+            format,
+            blend: None,
+            write_mask: ColorWrites::ALL,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct FragmentState<'a> {
     pub module: &'a ShaderModule,
     pub entry_point: Option<&'a str>,
@@ -1837,7 +1865,7 @@ impl Default for MultisampleState {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RenderPipelineDescriptor<'a> {
     pub label: Option<&'a str>,
     pub layout: Option<&'a PipelineLayout>,
@@ -1850,7 +1878,7 @@ pub struct RenderPipelineDescriptor<'a> {
     pub cache: Option<&'a PipelineCache>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ComputePipelineDescriptor<'a> {
     pub label: Option<&'a str>,
     pub layout: Option<&'a PipelineLayout>,
@@ -1860,6 +1888,7 @@ pub struct ComputePipelineDescriptor<'a> {
     pub cache: Option<&'a PipelineCache>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
 pub struct PipelineCache;
 
 #[derive(Clone, Debug, Default)]

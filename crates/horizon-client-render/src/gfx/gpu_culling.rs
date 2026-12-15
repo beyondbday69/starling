@@ -2778,7 +2778,11 @@ mod tests {
         device
             .poll(horizon_vk::PollType::wait_indefinitely())
             .unwrap();
-        bytemuck::pod_collect_to_vec(&rx.recv().unwrap())
+        let bytes = rx.recv().unwrap();
+        bytes
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect()
     }
 
     /// The pass draws exactly what its CPU reference (`keeps`, and cave

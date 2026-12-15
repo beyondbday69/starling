@@ -2,7 +2,9 @@
 //! automatic Vulkan layout barriers and GPU resource lifetime tracking.
 
 use std::any::Any;
+use std::marker::PhantomData;
 use std::ops::Range;
+use std::ptr::NonNull;
 use std::sync::Arc;
 
 use ash::vk;
@@ -138,7 +140,7 @@ pub struct CommandBuffer {
     pub(crate) pool: vk::CommandPool,
     pub(crate) raw: vk::CommandBuffer,
     pub(crate) keep_alive: Vec<KeepAlive>,
-    pub(crate) present_textures: Vec<Arc<TextureInner>>,
+    pub(crate) _present_textures: Vec<Arc<TextureInner>>,
 }
 
 // SAFETY: CommandBuffer is single-owner and submitted exclusively via Queue::submit.
@@ -220,11 +222,11 @@ impl CommandEncoder {
             pool,
             raw,
             keep_alive,
-            present_textures,
+            _present_textures: present_textures,
         }
     }
 
-    pub fn begin_render_pass<'a>(&'a mut self, desc: &RenderPassDescriptor<'a>) -> RenderPass<'a> {
+    pub fn begin_render_pass<'a>(&'a mut self, desc: &RenderPassDescriptor<'_>) -> RenderPass<'a> {
         let mut color_views = Vec::with_capacity(desc.color_attachments.len());
         let mut width = 0u32;
         let mut height = 0u32;
@@ -264,7 +266,8 @@ impl CommandEncoder {
             .and_then(|t| t.end_of_pass_write_index.map(|i| (t.query_set.clone(), i)));
 
         RenderPass {
-            encoder: self,
+            encoder: NonNull::from(self),
+            _marker: PhantomData,
             width: width.max(1),
             height: height.max(1),
             color_attachments: color_views,
@@ -277,7 +280,7 @@ impl CommandEncoder {
 
     pub fn begin_compute_pass<'a>(
         &'a mut self,
-        desc: &ComputePassDescriptor<'a>,
+        desc: &ComputePassDescriptor<'_>,
     ) -> ComputePass<'a> {
         let timestamp_begin = desc.timestamp_writes.as_ref().and_then(|t| {
             t.beginning_of_pass_write_index
@@ -953,10 +956,15 @@ enum RenderOp {
         query_index: u32,
     },
     EndStats(QuerySet, u32),
+    WriteTimestamp {
+        query_set: QuerySet,
+        query_index: u32,
+    },
 }
 
 pub struct RenderPass<'a> {
-    encoder: &'a mut CommandEncoder,
+    encoder: NonNull<CommandEncoder>,
+    _marker: PhantomData<&'a mut CommandEncoder>,
     width: u32,
     height: u32,
     color_attachments: Vec<Option<OwnedColorAttachment>>,
@@ -966,12 +974,27 @@ pub struct RenderPass<'a> {
     ops: Vec<RenderOp>,
 }
 
+// SAFETY: `CommandEncoder` is `Send`, and `RenderPass` holds exclusive logical access to it.
+unsafe impl Send for RenderPass<'_> {}
+
 impl RenderPass<'_> {
+    pub fn forget_lifetime(self) -> RenderPass<'static> {
+        // SAFETY: `RenderPass<'a>` and `RenderPass<'static>` have identical layout; caller ensures
+        // `CommandEncoder` outlives and is not concurrently accessed before the pass drops.
+        unsafe { std::mem::transmute::<RenderPass<'_>, RenderPass<'static>>(self) }
+    }
+
     pub fn set_pipeline(&mut self, pipeline: &RenderPipeline) {
         self.ops.push(RenderOp::SetPipeline(pipeline.clone()));
     }
 
-    pub fn set_bind_group(&mut self, index: u32, bind_group: Option<&BindGroup>, _offsets: &[u32]) {
+    pub fn set_bind_group<'b>(
+        &mut self,
+        index: u32,
+        bind_group: impl Into<Option<&'b BindGroup>>,
+        _offsets: &[u32],
+    ) {
+        let bind_group = bind_group.into();
         self.ops.push(RenderOp::SetBindGroup {
             index,
             group: bind_group.cloned(),
@@ -1095,15 +1118,24 @@ impl RenderPass<'_> {
             self.ops.push(RenderOp::EndStats(qs, idx));
         }
     }
+
+    pub fn write_timestamp(&mut self, query_set: &QuerySet, query_index: u32) {
+        self.ops.push(RenderOp::WriteTimestamp {
+            query_set: query_set.clone(),
+            query_index,
+        });
+    }
 }
 
 impl Drop for RenderPass<'_> {
     fn drop(&mut self) {
-        let cmd = self.encoder.raw;
+        // SAFETY: `CommandEncoder` outlives `RenderPass` and is not aliased during pass replay.
+        let encoder = unsafe { self.encoder.as_mut() };
+        let cmd = encoder.raw;
         if cmd == vk::CommandBuffer::null() {
             return;
         }
-        let dev = &self.encoder.device;
+        let dev = &encoder.device;
 
         // 1. Emit resource image layout barriers BEFORE starting the Vulkan render pass.
         for op in &self.ops {
@@ -1132,13 +1164,17 @@ impl Drop for RenderPass<'_> {
             } else if let RenderOp::BeginStats {
                 query_set,
                 query_index,
+            }
+            | RenderOp::WriteTimestamp {
+                query_set,
+                query_index,
             } = op
             {
                 unsafe {
                     dev.raw
                         .cmd_reset_query_pool(cmd, query_set.inner.raw, *query_index, 1);
                 }
-                self.encoder.keep_alive.push(Box::new(query_set.clone()));
+                encoder.keep_alive.push(Box::new(query_set.clone()));
             }
         }
 
@@ -1182,7 +1218,7 @@ impl Drop for RenderPass<'_> {
                 clear_values.push(vk::ClearValue {
                     color: vk::ClearColorValue { float32: c },
                 });
-                self.encoder.keep_alive.push(Box::new(att.view.clone()));
+                encoder.keep_alive.push(Box::new(att.view.clone()));
             } else {
                 color_formats.push(None);
                 color_initial.push(vk::ImageLayout::UNDEFINED);
@@ -1230,7 +1266,7 @@ impl Drop for RenderPass<'_> {
                     stencil: 0,
                 },
             });
-            self.encoder.keep_alive.push(Box::new(ds.view.clone()));
+            encoder.keep_alive.push(Box::new(ds.view.clone()));
         }
 
         let rp = match dev.get_render_pass(&color_formats, &color_initial, &color_ops, depth_spec) {
@@ -1258,13 +1294,13 @@ impl Drop for RenderPass<'_> {
                     *idx,
                 );
             }
-            self.encoder.keep_alive.push(Box::new(qs.clone()));
+            encoder.keep_alive.push(Box::new(qs.clone()));
         }
         if let Some((qs, idx)) = &self.timestamp_end {
             unsafe {
                 dev.raw.cmd_reset_query_pool(cmd, qs.inner.raw, *idx, 1);
             }
-            self.encoder.keep_alive.push(Box::new(qs.clone()));
+            encoder.keep_alive.push(Box::new(qs.clone()));
         }
 
         let rp_begin = vk::RenderPassBeginInfo::default()
@@ -1324,7 +1360,7 @@ impl Drop for RenderPass<'_> {
                                 p.inner.raw,
                             );
                         }
-                        self.encoder.keep_alive.push(Box::new(p));
+                        encoder.keep_alive.push(Box::new(p));
                         for (idx, maybe_bg) in bound_groups.iter().enumerate() {
                             if let Some(bg) = maybe_bg
                                 && bg.inner.raw != vk::DescriptorSet::null()
@@ -1352,7 +1388,7 @@ impl Drop for RenderPass<'_> {
                     if let Some(bg) = group
                         && bg.inner.raw != vk::DescriptorSet::null()
                     {
-                        self.encoder.keep_alive.push(Box::new(bg.clone()));
+                        encoder.keep_alive.push(Box::new(bg.clone()));
                         if current_layout != vk::PipelineLayout::null()
                             && let Some(mapped) = current_remap
                                 .get(index as usize)
@@ -1381,7 +1417,7 @@ impl Drop for RenderPass<'_> {
                         dev.raw
                             .cmd_bind_vertex_buffers(cmd, slot, &[buffer.inner.raw], &[offset]);
                     }
-                    self.encoder.keep_alive.push(Box::new(buffer));
+                    encoder.keep_alive.push(Box::new(buffer));
                 }
                 RenderOp::SetIndexBuffer {
                     buffer,
@@ -1396,7 +1432,7 @@ impl Drop for RenderPass<'_> {
                             format.to_vk(),
                         );
                     }
-                    self.encoder.keep_alive.push(Box::new(buffer));
+                    encoder.keep_alive.push(Box::new(buffer));
                 }
                 RenderOp::SetViewport {
                     x,
@@ -1469,14 +1505,14 @@ impl Drop for RenderPass<'_> {
                         dev.raw
                             .cmd_draw_indirect(cmd, buffer.inner.raw, offset, 1, 16);
                     }
-                    self.encoder.keep_alive.push(Box::new(buffer));
+                    encoder.keep_alive.push(Box::new(buffer));
                 }
                 RenderOp::DrawIndexedIndirect { buffer, offset } => {
                     unsafe {
                         dev.raw
                             .cmd_draw_indexed_indirect(cmd, buffer.inner.raw, offset, 1, 20);
                     }
-                    self.encoder.keep_alive.push(Box::new(buffer));
+                    encoder.keep_alive.push(Box::new(buffer));
                 }
                 RenderOp::MultiDrawIndexedIndirect {
                     buffer,
@@ -1493,7 +1529,7 @@ impl Drop for RenderPass<'_> {
                                 20,
                             );
                         }
-                        self.encoder.keep_alive.push(Box::new(buffer));
+                        encoder.keep_alive.push(Box::new(buffer));
                     }
                 }
                 RenderOp::MultiDrawIndexedIndirectCount {
@@ -1516,8 +1552,8 @@ impl Drop for RenderPass<'_> {
                             );
                         }
                     }
-                    self.encoder.keep_alive.push(Box::new(buffer));
-                    self.encoder.keep_alive.push(Box::new(count_buffer));
+                    encoder.keep_alive.push(Box::new(buffer));
+                    encoder.keep_alive.push(Box::new(count_buffer));
                 }
                 RenderOp::BeginStats {
                     query_set,
@@ -1533,16 +1569,24 @@ impl Drop for RenderPass<'_> {
                 RenderOp::EndStats(qs, idx) => {
                     unsafe { dev.raw.cmd_end_query(cmd, qs.inner.raw, idx) };
                 }
+                RenderOp::WriteTimestamp {
+                    query_set,
+                    query_index,
+                } => unsafe {
+                    dev.raw.cmd_write_timestamp(
+                        cmd,
+                        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+                        query_set.inner.raw,
+                        query_index,
+                    );
+                },
             }
         }
 
         unsafe { dev.raw.cmd_end_render_pass(cmd) };
 
-        for maybe in &self.color_attachments {
-            if let Some(att) = maybe {
-                *att.view.inner.texture.inner.layout.lock() =
-                    vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
-            }
+        for att in self.color_attachments.iter().flatten() {
+            *att.view.inner.texture.inner.layout.lock() = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
         }
         if let Some(ds) = &self.depth_attachment {
             *ds.view.inner.texture.inner.layout.lock() =
@@ -1609,7 +1653,13 @@ impl ComputePass<'_> {
         }
     }
 
-    pub fn set_bind_group(&mut self, index: u32, bind_group: Option<&BindGroup>, _offsets: &[u32]) {
+    pub fn set_bind_group<'b>(
+        &mut self,
+        index: u32,
+        bind_group: impl Into<Option<&'b BindGroup>>,
+        _offsets: &[u32],
+    ) {
+        let bind_group = bind_group.into();
         if let Some(slot) = self.bound_groups.get_mut(index as usize) {
             *slot = bind_group.cloned();
         }
@@ -1657,6 +1707,10 @@ impl ComputePass<'_> {
                 }
             }
         }
+    }
+
+    pub fn write_timestamp(&mut self, query_set: &QuerySet, query_index: u32) {
+        self.encoder.write_timestamp(query_set, query_index);
     }
 
     pub fn dispatch_workgroups(&mut self, x: u32, y: u32, z: u32) {

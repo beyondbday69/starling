@@ -15,7 +15,9 @@ pub mod util;
 
 pub use raw_window_handle as rwh;
 
-pub use backend::{Adapter, AllocatorReport, Device, Instance, Queue, Surface, SurfaceTexture};
+pub use backend::{
+    Adapter, AllocationReport, AllocatorReport, Device, Instance, Queue, Surface, SurfaceTexture,
+};
 pub use commands::{CommandBuffer, CommandEncoder, ComputePass, RenderPass};
 pub use error::{Error, ErrorFilter, ErrorScopeGuard};
 pub use resources::{

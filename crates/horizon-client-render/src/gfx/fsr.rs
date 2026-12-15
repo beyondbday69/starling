@@ -666,7 +666,7 @@ mod tests {
         let _ = device.poll(horizon_vk::PollType::wait_indefinitely());
         rx.recv().unwrap().unwrap();
 
-        let data = slice.get_mapped_range();
+        let data = slice.get_mapped_range().unwrap();
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         for row in 0..height {
             let start = (row * bytes_per_row) as usize;
@@ -746,7 +746,7 @@ mod tests {
         let mut fsr = FsrPipeline::new(&device, format);
 
         for mode in ["fsr", "sgsr", "integer", "rcas"] {
-            device.push_error_scope(horizon_vk::ErrorFilter::Validation);
+            let validation = device.push_error_scope(horizon_vk::ErrorFilter::Validation);
             let mut encoder =
                 device.create_command_encoder(&horizon_vk::CommandEncoderDescriptor {
                     label: Some(mode),
@@ -793,7 +793,7 @@ mod tests {
                 _ => unreachable!(),
             }
             queue.submit(Some(encoder.finish()));
-            let err = pollster::block_on(device.pop_error_scope());
+            let err = pollster::block_on(validation.pop());
             assert!(err.is_none(), "{mode} validation error: {err:?}");
 
             let pixels = readback_rgba8(&device, &queue, &dst_tex, dst_size[0], dst_size[1]);

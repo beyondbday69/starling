@@ -1388,15 +1388,27 @@ mod tests {
             .collect();
         // The third grain grew the page to four.
         assert_eq!(arena.buffer(0).size(), 4 * GRAIN * 24);
-        assert_eq!(arena.binding(0).size(), 3 * GRAIN * 24);
+        assert_eq!(
+            arena.binding(0).size(),
+            std::num::NonZeroU64::new(3 * GRAIN * 24)
+        );
         // A free range before the last in use stays bound, none after it; an empty
         // page binds a grain (wgpu refuses an empty slice).
         arena.release(0, ranges[1].1, GRAIN);
-        assert_eq!(arena.binding(0).size(), 3 * GRAIN * 24);
+        assert_eq!(
+            arena.binding(0).size(),
+            std::num::NonZeroU64::new(3 * GRAIN * 24)
+        );
         arena.release(0, ranges[2].1, GRAIN);
-        assert_eq!(arena.binding(0).size(), GRAIN * 24);
+        assert_eq!(
+            arena.binding(0).size(),
+            std::num::NonZeroU64::new(GRAIN * 24)
+        );
         arena.release(0, ranges[0].1, GRAIN);
-        assert_eq!(arena.binding(0).size(), GRAIN * 24);
+        assert_eq!(
+            arena.binding(0).size(),
+            std::num::NonZeroU64::new(GRAIN * 24)
+        );
     }
 
     #[test]

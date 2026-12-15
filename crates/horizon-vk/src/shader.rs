@@ -2,15 +2,19 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use ash::vk;
 
-use crate::backend::DeviceInner;
+use crate::backend::{Device, DeviceInner};
 use crate::error::{Error, ErrorState};
+use crate::resources::{BindGroupLayout, PipelineLayout};
 use crate::types::{
-    ColorTargetState, ComputePipelineDescriptor, PolygonMode, RenderPipelineDescriptor,
-    ShaderSource, TextureFormat, VertexStepMode,
+    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BufferBindingType,
+    ColorTargetState, ComputePipelineDescriptor, PipelineLayoutDescriptor, PolygonMode,
+    RenderPipelineDescriptor, SamplerBindingType, ShaderSource, ShaderStages, StorageTextureAccess,
+    TextureFormat, TextureSampleType, TextureViewDimension, VertexStepMode,
 };
 
 #[derive(Clone)]
@@ -31,8 +35,17 @@ pub struct ShaderModule {
     pub(crate) inner: Arc<ShaderModuleInner>,
 }
 
+impl std::fmt::Debug for ShaderModule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShaderModule")
+            .field("ptr", &Arc::as_ptr(&self.inner))
+            .field("label", &self.inner.label)
+            .finish()
+    }
+}
+
 impl ShaderModule {
-    pub fn from_descriptor(
+    pub(crate) fn from_descriptor(
         device: &Arc<DeviceInner>,
         desc: &crate::types::ShaderModuleDescriptor<'_>,
     ) -> Self {
@@ -89,6 +102,12 @@ pub struct RenderPipeline {
     pub(crate) inner: Arc<RenderPipelineInner>,
 }
 
+impl RenderPipeline {
+    pub fn get_bind_group_layout(&self, index: u32) -> BindGroupLayout {
+        layout_bind_group(&self.inner.device, &self.inner._layout, index)
+    }
+}
+
 pub(crate) struct ComputePipelineInner {
     pub device: Arc<DeviceInner>,
     pub raw: vk::Pipeline,
@@ -108,6 +127,250 @@ impl Drop for ComputePipelineInner {
 #[derive(Clone)]
 pub struct ComputePipeline {
     pub(crate) inner: Arc<ComputePipelineInner>,
+}
+
+impl ComputePipeline {
+    pub fn get_bind_group_layout(&self, index: u32) -> BindGroupLayout {
+        layout_bind_group(&self.inner.device, &self.inner._layout, index)
+    }
+}
+
+fn layout_bind_group(
+    device: &Arc<DeviceInner>,
+    layout: &PipelineLayout,
+    index: u32,
+) -> BindGroupLayout {
+    layout
+        .inner
+        .bind_group_layouts
+        .get(index as usize)
+        .and_then(|l| l.clone())
+        .unwrap_or_else(|| {
+            Device {
+                inner: device.clone(),
+            }
+            .create_bind_group_layout(&BindGroupLayoutDescriptor {
+                label: Some("empty"),
+                entries: &[],
+            })
+        })
+}
+
+fn naga_storage_format(fmt: naga::StorageFormat) -> TextureFormat {
+    match fmt {
+        naga::StorageFormat::R8Unorm => TextureFormat::R8Unorm,
+        naga::StorageFormat::R8Snorm => TextureFormat::R8Snorm,
+        naga::StorageFormat::R8Uint => TextureFormat::R8Uint,
+        naga::StorageFormat::R8Sint => TextureFormat::R8Sint,
+        naga::StorageFormat::R16Uint => TextureFormat::R16Uint,
+        naga::StorageFormat::R16Sint => TextureFormat::R16Sint,
+        naga::StorageFormat::R16Float => TextureFormat::R16Float,
+        naga::StorageFormat::Rg8Unorm => TextureFormat::Rg8Unorm,
+        naga::StorageFormat::Rg8Snorm => TextureFormat::Rg8Snorm,
+        naga::StorageFormat::Rg8Uint => TextureFormat::Rg8Uint,
+        naga::StorageFormat::Rg8Sint => TextureFormat::Rg8Sint,
+        naga::StorageFormat::R32Uint | naga::StorageFormat::R64Uint => TextureFormat::R32Uint,
+        naga::StorageFormat::R32Sint => TextureFormat::R32Sint,
+        naga::StorageFormat::R32Float => TextureFormat::R32Float,
+        naga::StorageFormat::Rg16Uint => TextureFormat::Rg16Uint,
+        naga::StorageFormat::Rg16Sint => TextureFormat::Rg16Sint,
+        naga::StorageFormat::Rg16Float => TextureFormat::Rg16Float,
+        naga::StorageFormat::Rgba8Unorm => TextureFormat::Rgba8Unorm,
+        naga::StorageFormat::Rgba8Snorm => TextureFormat::Rgba8Snorm,
+        naga::StorageFormat::Rgba8Uint => TextureFormat::Rgba8Uint,
+        naga::StorageFormat::Rgba8Sint => TextureFormat::Rgba8Sint,
+        naga::StorageFormat::Bgra8Unorm => TextureFormat::Bgra8Unorm,
+        naga::StorageFormat::Rgb10a2Uint => TextureFormat::Rgb10a2Uint,
+        naga::StorageFormat::Rgb10a2Unorm => TextureFormat::Rgb10a2Unorm,
+        naga::StorageFormat::Rg11b10Ufloat => TextureFormat::Rg11b10Ufloat,
+        naga::StorageFormat::Rg32Uint => TextureFormat::Rg32Uint,
+        naga::StorageFormat::Rg32Sint => TextureFormat::Rg32Sint,
+        naga::StorageFormat::Rg32Float => TextureFormat::Rg32Float,
+        naga::StorageFormat::Rgba16Uint => TextureFormat::Rgba16Uint,
+        naga::StorageFormat::Rgba16Sint => TextureFormat::Rgba16Sint,
+        naga::StorageFormat::Rgba16Float => TextureFormat::Rgba16Float,
+        naga::StorageFormat::Rgba32Uint => TextureFormat::Rgba32Uint,
+        naga::StorageFormat::Rgba32Sint => TextureFormat::Rgba32Sint,
+        naga::StorageFormat::Rgba32Float => TextureFormat::Rgba32Float,
+        naga::StorageFormat::R16Unorm => TextureFormat::R16Unorm,
+        naga::StorageFormat::R16Snorm => TextureFormat::R16Snorm,
+        naga::StorageFormat::Rg16Unorm => TextureFormat::Rg16Unorm,
+        naga::StorageFormat::Rg16Snorm => TextureFormat::Rg16Snorm,
+        naga::StorageFormat::Rgba16Unorm => TextureFormat::Rgba16Unorm,
+        naga::StorageFormat::Rgba16Snorm => TextureFormat::Rgba16Snorm,
+    }
+}
+
+fn naga_binding_type(
+    module: &naga::Module,
+    space: naga::AddressSpace,
+    ty: naga::Handle<naga::Type>,
+) -> Option<(BindingType, Option<NonZeroU32>)> {
+    let mut count = None;
+    let mut inner = &module.types[ty].inner;
+    if let naga::TypeInner::BindingArray { base, size } = inner {
+        if let naga::ArraySize::Constant(n) = size {
+            count = Some(*n);
+        }
+        inner = &module.types[*base].inner;
+    }
+    let binding_ty = match space {
+        naga::AddressSpace::Uniform => BindingType::Buffer {
+            ty: BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        naga::AddressSpace::Storage { access } => BindingType::Buffer {
+            ty: BufferBindingType::Storage {
+                read_only: !access.contains(naga::StorageAccess::STORE),
+            },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        naga::AddressSpace::Handle => match inner {
+            naga::TypeInner::Sampler { comparison } => BindingType::Sampler(if *comparison {
+                SamplerBindingType::Comparison
+            } else {
+                SamplerBindingType::Filtering
+            }),
+            naga::TypeInner::AccelerationStructure { vertex_return } => {
+                BindingType::AccelerationStructure {
+                    vertex_return: *vertex_return,
+                }
+            }
+            naga::TypeInner::Image {
+                dim,
+                arrayed,
+                class,
+            } => {
+                let view_dimension = match (*dim, *arrayed) {
+                    (naga::ImageDimension::D1, false) => TextureViewDimension::D1,
+                    (naga::ImageDimension::D2, false) => TextureViewDimension::D2,
+                    (naga::ImageDimension::D2, true) => TextureViewDimension::D2Array,
+                    (naga::ImageDimension::D3, false) => TextureViewDimension::D3,
+                    (naga::ImageDimension::Cube, false) => TextureViewDimension::Cube,
+                    (naga::ImageDimension::Cube, true) => TextureViewDimension::CubeArray,
+                    _ => TextureViewDimension::D2,
+                };
+                match class {
+                    naga::ImageClass::Sampled { kind, multi } => BindingType::Texture {
+                        sample_type: match kind {
+                            naga::ScalarKind::Sint => TextureSampleType::Sint,
+                            naga::ScalarKind::Uint => TextureSampleType::Uint,
+                            _ => TextureSampleType::Float { filterable: true },
+                        },
+                        view_dimension,
+                        multisampled: *multi,
+                    },
+                    naga::ImageClass::Depth { multi } => BindingType::Texture {
+                        sample_type: TextureSampleType::Depth,
+                        view_dimension,
+                        multisampled: *multi,
+                    },
+                    naga::ImageClass::Storage { format, access } => {
+                        let st_access = if access.contains(naga::StorageAccess::ATOMIC) {
+                            StorageTextureAccess::Atomic
+                        } else if access
+                            .contains(naga::StorageAccess::LOAD | naga::StorageAccess::STORE)
+                        {
+                            StorageTextureAccess::ReadWrite
+                        } else if access.contains(naga::StorageAccess::LOAD) {
+                            StorageTextureAccess::ReadOnly
+                        } else {
+                            StorageTextureAccess::WriteOnly
+                        };
+                        BindingType::StorageTexture {
+                            access: st_access,
+                            format: naga_storage_format(*format),
+                            view_dimension,
+                        }
+                    }
+                    naga::ImageClass::External => return None,
+                }
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some((binding_ty, count))
+}
+
+fn derive_pipeline_layout(
+    device: &Arc<DeviceInner>,
+    stages: &[(ShaderStages, &ShaderModule, naga::ShaderStage, Option<&str>)],
+) -> PipelineLayout {
+    let mut groups: BTreeMap<u32, BTreeMap<u32, BindGroupLayoutEntry>> = BTreeMap::new();
+    for &(vis, shader, naga_stage, requested_ep) in stages {
+        let CompiledSource::Naga(module) = &shader.inner.source else {
+            continue;
+        };
+        let Some(ep_name) = find_entry_name(module, naga_stage, requested_ep) else {
+            continue;
+        };
+        let Some(ep_idx) = module
+            .entry_points
+            .iter()
+            .position(|ep| ep.stage == naga_stage && ep.name == ep_name)
+        else {
+            continue;
+        };
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        validator
+            .subgroup_operations(naga::valid::SubgroupOperationSet::all())
+            .subgroup_stages(naga::valid::ShaderStages::all());
+        let Ok(info) = validator.validate(module) else {
+            continue;
+        };
+        let ep_info = info.get_entry_point(ep_idx);
+        for (handle, var) in module.global_variables.iter() {
+            if ep_info[handle].is_empty() {
+                continue;
+            }
+            let Some(rb) = var.binding else {
+                continue;
+            };
+            let Some((ty, count)) = naga_binding_type(module, var.space, var.ty) else {
+                continue;
+            };
+            let group = groups.entry(rb.group).or_default();
+            group
+                .entry(rb.binding)
+                .and_modify(|existing| existing.visibility |= vis)
+                .or_insert(BindGroupLayoutEntry {
+                    binding: rb.binding,
+                    visibility: vis,
+                    ty,
+                    count,
+                });
+        }
+    }
+    if groups.is_empty() {
+        return device.empty_pipeline_layout();
+    }
+    let dev = Device {
+        inner: device.clone(),
+    };
+    let max_group = *groups.keys().last().unwrap_or(&0);
+    let bgls: Vec<Option<BindGroupLayout>> = (0..=max_group)
+        .map(|g| {
+            groups.get(&g).map(|bindings| {
+                let entries: Vec<BindGroupLayoutEntry> = bindings.values().copied().collect();
+                dev.create_bind_group_layout(&BindGroupLayoutDescriptor {
+                    label: Some("derived"),
+                    entries: &entries,
+                })
+            })
+        })
+        .collect();
+    let refs: Vec<Option<&BindGroupLayout>> = bgls.iter().map(|b| b.as_ref()).collect();
+    dev.create_pipeline_layout(&PipelineLayoutDescriptor {
+        label: Some("derived"),
+        bind_group_layouts: &refs,
+        immediate_size: 0,
+    })
 }
 
 fn find_entry_name(
@@ -249,7 +512,23 @@ pub(crate) fn create_render_pipeline(
     let label = desc.label.unwrap_or("render_pipeline");
     let layout = match desc.layout {
         Some(l) => l.clone(),
-        None => device.empty_pipeline_layout(),
+        None => {
+            let mut stages = vec![(
+                ShaderStages::VERTEX,
+                desc.vertex.module,
+                naga::ShaderStage::Vertex,
+                desc.vertex.entry_point,
+            )];
+            if let Some(frag) = &desc.fragment {
+                stages.push((
+                    ShaderStages::FRAGMENT,
+                    frag.module,
+                    naga::ShaderStage::Fragment,
+                    frag.entry_point,
+                ));
+            }
+            derive_pipeline_layout(device, &stages)
+        }
     };
     let set_remap = layout.inner.set_remap.clone();
 
@@ -488,7 +767,15 @@ pub(crate) fn create_compute_pipeline(
     let label = desc.label.unwrap_or("compute_pipeline");
     let layout = match desc.layout {
         Some(l) => l.clone(),
-        None => device.empty_pipeline_layout(),
+        None => derive_pipeline_layout(
+            device,
+            &[(
+                ShaderStages::COMPUTE,
+                desc.module,
+                naga::ShaderStage::Compute,
+                desc.entry_point,
+            )],
+        ),
     };
     let set_remap = layout.inner.set_remap.clone();
 

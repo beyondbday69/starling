@@ -646,10 +646,27 @@ pub struct BindGroup {
     pub(crate) inner: Arc<BindGroupInner>,
 }
 
+impl PartialEq for BindGroup {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+}
+
+impl Eq for BindGroup {}
+
+impl fmt::Debug for BindGroup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("BindGroup")
+            .field(&Arc::as_ptr(&self.inner))
+            .finish()
+    }
+}
+
 pub(crate) struct PipelineLayoutInner {
     pub device: Arc<DeviceInner>,
     pub raw: vk::PipelineLayout,
     pub set_remap: Vec<Option<u32>>,
+    pub bind_group_layouts: Vec<Option<BindGroupLayout>>,
 }
 
 impl Drop for PipelineLayoutInner {
@@ -663,6 +680,14 @@ impl Drop for PipelineLayoutInner {
 #[derive(Clone)]
 pub struct PipelineLayout {
     pub(crate) inner: Arc<PipelineLayoutInner>,
+}
+
+impl fmt::Debug for PipelineLayout {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("PipelineLayout")
+            .field(&Arc::as_ptr(&self.inner))
+            .finish()
+    }
 }
 
 pub(crate) fn compute_set_remap(
@@ -732,12 +757,20 @@ pub struct Blas {
     pub(crate) inner: Arc<BlasInner>,
 }
 
+impl PartialEq for Blas {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+}
+
+impl Eq for Blas {}
+
 impl Blas {
     pub fn device_address(&self) -> u64 {
         self.inner.device_address
     }
 
-    pub fn prepare_compact_async(&self, cb: impl FnOnce(Result<usize, ()>) + Send + 'static) {
+    pub fn prepare_compaction_async(&self, cb: impl FnOnce(Result<usize, ()>) + Send + 'static) {
         cb(Ok(0));
     }
 
@@ -778,19 +811,26 @@ impl Tlas {
         }
     }
 
-    pub fn get_mut_slice(&mut self, range: impl RangeBounds<usize>) -> &mut [Option<TlasInstance>] {
+    pub fn get(&self) -> &[Option<TlasInstance>] {
+        &self.cached_slots
+    }
+
+    pub fn get_mut_slice(
+        &mut self,
+        range: impl RangeBounds<usize>,
+    ) -> Option<&mut [Option<TlasInstance>]> {
         let len = self.cached_slots.len();
         let start = match range.start_bound() {
             Bound::Included(&s) => s,
-            Bound::Excluded(&s) => s + 1,
+            Bound::Excluded(&s) => s.checked_add(1)?,
             Bound::Unbounded => 0,
         };
         let end = match range.end_bound() {
-            Bound::Included(&e) => e + 1,
+            Bound::Included(&e) => e.checked_add(1)?,
             Bound::Excluded(&e) => e,
             Bound::Unbounded => len,
         };
-        &mut self.cached_slots[start..end]
+        self.cached_slots.get_mut(start..end)
     }
 
     pub(crate) fn sync_to_inner(&self) {

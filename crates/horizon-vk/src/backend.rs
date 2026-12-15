@@ -62,7 +62,7 @@ pub(crate) struct InstanceInner {
     pub entry: Option<ash::Entry>,
     pub raw: Option<ash::Instance>,
     pub surface_ext: Option<ash::khr::surface::Instance>,
-    pub extensions: Vec<CString>,
+    pub _extensions: Vec<CString>,
 }
 
 // SAFETY: `ash::Instance` and function loaders are thread-safe after creation.
@@ -83,7 +83,8 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn new(desc: &InstanceDescriptor) -> Self {
+    pub fn new(desc: impl std::borrow::Borrow<InstanceDescriptor>) -> Self {
+        let desc = desc.borrow();
         let entry = if let Some(addr) = crate::hal::vulkan::custom_get_instance_proc_addr() {
             // SAFETY: address provided by `set_custom_get_instance_proc_addr` is `vkGetInstanceProcAddr`.
             Some(unsafe {
@@ -104,7 +105,7 @@ impl Instance {
                     entry: None,
                     raw: None,
                     surface_ext: None,
-                    extensions: Vec::new(),
+                    _extensions: Vec::new(),
                 }),
             };
         };
@@ -176,7 +177,7 @@ impl Instance {
                 entry: Some(entry),
                 raw,
                 surface_ext,
-                extensions: ext_names,
+                _extensions: ext_names,
             }),
         }
     }
@@ -314,7 +315,7 @@ impl Instance {
         };
 
         Ok(Surface {
-            instance: self.inner.clone(),
+            _instance: self.inner.clone(),
             surface_ext: surf_ext.clone(),
             raw: khr_surface,
             swapchain: Mutex::new(None),
@@ -335,7 +336,7 @@ pub struct Adapter {
     pub(crate) downlevel: DownlevelCapabilities,
     pub(crate) device_extensions: Vec<CString>,
     pub(crate) has_depth_clip: bool,
-    pub(crate) has_independent_blend: bool,
+    pub(crate) _has_independent_blend: bool,
 }
 
 unsafe impl Send for Adapter {}
@@ -487,7 +488,9 @@ impl Adapter {
                 .limits
                 .max_per_stage_descriptor_uniform_buffers,
             max_uniform_buffer_binding_size: props.limits.max_uniform_buffer_range,
-            max_storage_buffer_binding_size: props.limits.max_storage_buffer_range.min(1 << 30),
+            max_storage_buffer_binding_size: u64::from(
+                props.limits.max_storage_buffer_range.min(1 << 30),
+            ),
             max_buffer_size: 2 << 30,
             min_uniform_buffer_offset_alignment: props.limits.min_uniform_buffer_offset_alignment
                 as u32,
@@ -504,6 +507,12 @@ impl Adapter {
             max_compute_workgroup_size_y: props.limits.max_compute_work_group_size[1],
             max_compute_workgroup_size_z: props.limits.max_compute_work_group_size[2],
             max_compute_workgroups_per_dimension: props.limits.max_compute_work_group_count[0],
+            max_inter_stage_shader_variables: (props
+                .limits
+                .max_vertex_output_components
+                .min(props.limits.max_fragment_input_components)
+                / 4)
+            .max(15),
         };
 
         let mut downlevel = DownlevelFlags::COMPUTE_SHADERS | DownlevelFlags::INDIRECT_EXECUTION;
@@ -543,7 +552,7 @@ impl Adapter {
             downlevel: DownlevelCapabilities { flags: downlevel },
             device_extensions,
             has_depth_clip: depth_clip_feats.depth_clip_enable != 0,
-            has_independent_blend: vk_feats.independent_blend != 0,
+            _has_independent_blend: vk_feats.independent_blend != 0,
         })
     }
 
@@ -1056,6 +1065,7 @@ impl DeviceInner {
                 device: self.self_arc(),
                 raw,
                 set_remap: Vec::new(),
+                bind_group_layouts: Vec::new(),
             }),
         }
     }
@@ -1394,8 +1404,11 @@ impl Device {
         CommandEncoder::new(self.inner.clone(), desc)
     }
 
-    pub fn create_shader_module(&self, desc: &ShaderModuleDescriptor<'_>) -> ShaderModule {
-        ShaderModule::from_descriptor(&self.inner, desc)
+    pub fn create_shader_module<'a>(
+        &self,
+        desc: impl std::borrow::Borrow<ShaderModuleDescriptor<'a>>,
+    ) -> ShaderModule {
+        ShaderModule::from_descriptor(&self.inner, desc.borrow())
     }
 
     pub fn create_bind_group_layout(
@@ -1694,6 +1707,7 @@ impl Device {
                 device: self.inner.clone(),
                 raw,
                 set_remap,
+                bind_group_layouts: desc.bind_group_layouts.iter().map(|l| l.cloned()).collect(),
             }),
         }
     }
@@ -2278,6 +2292,14 @@ impl Device {
         self.inner.allocator.lock().as_ref().map(|a| {
             let report = a.generate_report();
             AllocatorReport {
+                allocations: report
+                    .allocations
+                    .into_iter()
+                    .map(|alloc| AllocationReport {
+                        name: alloc.name,
+                        size: alloc.size,
+                    })
+                    .collect(),
                 total_allocated_bytes: report.total_allocated_bytes,
                 total_reserved_bytes: report.total_capacity_bytes,
             }
@@ -2285,7 +2307,13 @@ impl Device {
     }
 }
 
+pub struct AllocationReport {
+    pub name: String,
+    pub size: u64,
+}
+
 pub struct AllocatorReport {
+    pub allocations: Vec<AllocationReport>,
     pub total_allocated_bytes: u64,
     pub total_reserved_bytes: u64,
 }
@@ -2436,11 +2464,8 @@ impl Queue {
         }
     }
 
-    pub fn compact_blas<'a>(
-        &self,
-        _entries: impl IntoIterator<Item = &'a Blas>,
-    ) -> SubmissionIndex {
-        self.inner.next_submission.load(Ordering::Relaxed)
+    pub fn compact_blas(&self, blas: &Blas) -> Blas {
+        blas.clone()
     }
 }
 
@@ -2450,7 +2475,7 @@ pub(crate) struct SwapchainState {
 }
 
 pub struct Surface<'window> {
-    pub(crate) instance: Arc<InstanceInner>,
+    pub(crate) _instance: Arc<InstanceInner>,
     pub(crate) surface_ext: ash::khr::surface::Instance,
     pub(crate) raw: vk::SurfaceKHR,
     pub(crate) swapchain: Mutex<Option<SwapchainState>>,
@@ -2462,16 +2487,15 @@ unsafe impl Sync for Surface<'_> {}
 
 impl Drop for Surface<'_> {
     fn drop(&mut self) {
-        if let Some(state) = self.swapchain.get_mut().take() {
-            for image in &state.images {
-                let dev = &image.inner.device;
-                unsafe {
-                    let _ = dev.raw.device_wait_idle();
-                    if let Some(ext) = dev.swapchain_ext.as_ref() {
-                        ext.destroy_swapchain(state.raw, None);
-                    }
+        if let Some(state) = self.swapchain.get_mut().take()
+            && let Some(image) = state.images.first()
+        {
+            let dev = &image.inner.device;
+            unsafe {
+                let _ = dev.raw.device_wait_idle();
+                if let Some(ext) = dev.swapchain_ext.as_ref() {
+                    ext.destroy_swapchain(state.raw, None);
                 }
-                break;
             }
         }
         unsafe { self.surface_ext.destroy_surface(self.raw, None) };
@@ -2589,8 +2613,11 @@ impl Surface<'_> {
             alpha_mode: CompositeAlphaMode::Opaque,
             view_formats: Vec::new(),
             color_space: SurfaceColorSpace::Srgb,
-            hdr_info: None,
         })
+    }
+
+    pub fn display_hdr_info(&self, _adapter: &Adapter) -> crate::types::DisplayHdrInfo {
+        crate::types::DisplayHdrInfo::default()
     }
 
     pub fn configure(&self, device: &Device, config: &SurfaceConfiguration) {

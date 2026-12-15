@@ -6081,7 +6081,9 @@ texture=wide",
                 glint_colour: 0,
                 game_time: 0.0,
                 blur_at: 0,
+                jacaranda: Default::default(),
                 inline_profiles: Vec::new(),
+                spatial_gui: None,
             };
             for (image_width, image_height) in [(195, 136), (176, 166), (176, 222)] {
                 assert_eq!(
