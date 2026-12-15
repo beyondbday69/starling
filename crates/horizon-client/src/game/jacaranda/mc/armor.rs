@@ -548,7 +548,7 @@ impl Game<'_> {
 mod tests {
     use super::*;
 
-    fn texture(width: u32, height: u32, alpha: &[u8]) -> Vec<u8> {
+    fn texture(_width: u32, _height: u32, alpha: &[u8]) -> Vec<u8> {
         alpha.iter().flat_map(|&a| [255, 255, 255, a]).collect()
     }
 
@@ -593,8 +593,8 @@ mod tests {
         assert!(skin(&mut silhouettes, PictureId(1), &zero).is_none());
     }
 
-    fn face(cells: [[f32; 5]; 4]) -> crate::mobs::model::Polygon {
-        crate::mobs::model::Polygon {
+    fn face(cells: [[f32; 5]; 4]) -> crate::mobs::Polygon {
+        crate::mobs::Polygon {
             normal: [0.0, 0.0, 1.0],
             vertices: cells,
             cull_back: false,
@@ -623,7 +623,7 @@ mod tests {
         assert!((fill.coverage - 0.5).abs() < 1e-6);
         assert_eq!(fill.painted, [0, 0, 1, 2]);
 
-        let painted = crate::mobs::model::Part {
+        let painted = crate::mobs::Part {
             name: "body".into(),
             pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
             polygons: vec![face([
@@ -639,7 +639,7 @@ mod tests {
         worn(&painted, Mat4::IDENTITY, &poses, &mut piece, &mut mesh);
         assert_eq!(mesh.count(), 1);
 
-        let bare = crate::mobs::model::Part {
+        let bare = crate::mobs::Part {
             name: "hat".into(),
             pose: painted.pose,
             polygons: vec![face([

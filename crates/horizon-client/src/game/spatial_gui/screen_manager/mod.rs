@@ -3,5 +3,4 @@
 pub mod data;
 pub mod screen;
 
-pub use data::{ScreenColumn, ScreenManagerData};
 pub use screen::ScreenManagerScreen;

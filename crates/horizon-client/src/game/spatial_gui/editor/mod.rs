@@ -8,9 +8,6 @@ pub mod profiles;
 pub mod screen;
 pub mod widgets;
 
-pub use gizmo::{EditorGizmo, GizmoHandle};
-pub use history::EditorHistory;
-pub use mode::EditorMode;
 pub use profile_picker::ProfilePicker;
 pub use profiles::EditorProfiles;
 pub use screen::EditorScreen;

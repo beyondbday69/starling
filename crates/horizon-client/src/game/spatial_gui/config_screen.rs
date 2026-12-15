@@ -10,7 +10,7 @@ use std::time::Instant;
 use horizon_client::hud::HudBatch;
 use winit::{event::MouseButton, keyboard::KeyCode};
 
-use super::config::{EasingType, FovOverrideMode, SpatialGuiConfig, ViewMode, WorldEffect};
+use super::config::{FovOverrideMode, SpatialGuiConfig, ViewMode};
 use super::lang;
 use super::presets::PresetManager;
 use crate::game::{

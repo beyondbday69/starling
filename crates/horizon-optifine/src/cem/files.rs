@@ -19,23 +19,21 @@ pub fn jem_files(root: &ResourceSource) -> BTreeMap<String, Vec<String>> {
         "assets/minecraft/optifine/cem".to_string(),
     ];
     for path in root.list("assets/") {
-        if let Some(rest) = path.strip_prefix("assets/") {
-            if let Some((ns, sub)) = rest.split_once('/') {
-                if ns != "minecraft"
-                    && (sub.starts_with("emf/cem/") || sub.starts_with("optifine/cem/"))
-                {
-                    let b = format!(
-                        "assets/{ns}/{}",
-                        if sub.starts_with("emf") {
-                            "emf/cem"
-                        } else {
-                            "optifine/cem"
-                        }
-                    );
-                    if !bases.contains(&b) {
-                        bases.push(b);
-                    }
+        if let Some(rest) = path.strip_prefix("assets/")
+            && let Some((ns, sub)) = rest.split_once('/')
+            && ns != "minecraft"
+            && (sub.starts_with("emf/cem/") || sub.starts_with("optifine/cem/"))
+        {
+            let b = format!(
+                "assets/{ns}/{}",
+                if sub.starts_with("emf") {
+                    "emf/cem"
+                } else {
+                    "optifine/cem"
                 }
+            );
+            if !bases.contains(&b) {
+                bases.push(b);
             }
         }
     }

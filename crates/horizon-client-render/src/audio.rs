@@ -53,7 +53,7 @@ struct Channel {
     /// How much of this channel feeds the reverb, `0..1`.
     send: f32,
     /// The low-pass's last output (`y += a * (x - y)`).
-    filtered: f32,
+    _filtered: f32,
     /// Its sound event plays clearly through a mod's muffle (`Audio::muffle`).
     unmuffled: bool,
 }
@@ -769,7 +769,7 @@ impl Backend for MixerBackend {
                 started: None,
                 cutoff: 1.0,
                 send: 0.0,
-                filtered: 0.0,
+                _filtered: 0.0,
                 unmuffled: false,
             },
         );
@@ -2233,7 +2233,7 @@ impl Audio {
                 started: None,
                 cutoff: 1.0,
                 send: 0.0,
-                filtered: 0.0,
+                _filtered: 0.0,
                 unmuffled: false,
             },
         );
@@ -2837,7 +2837,7 @@ mod tests {
             started: None,
             cutoff: 1.0,
             send: 0.0,
-            filtered: 0.0,
+            _filtered: 0.0,
             unmuffled: false,
         }
     }

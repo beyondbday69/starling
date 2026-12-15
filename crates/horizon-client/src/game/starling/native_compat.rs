@@ -82,7 +82,8 @@ impl Game<'_> {
         // so this frame's input sees a rebind.
         {
             let mod_id = crate::game::spatial_gui::MOD_ID;
-            let bound = |name: &str, default: &str| self.native_mod_key(mod_id, name, default);
+            let mods = &self.settings.mods;
+            let bound = |name: &str, default: &str| mods.binding(mod_id, name, (default, 0)).0;
             self.spatial_gui.refresh_keybinds(bound);
         }
         self.spatial_gui

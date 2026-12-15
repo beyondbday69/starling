@@ -51,7 +51,7 @@ pub struct SpatialGuiGpu {
     offscreen_texture: Option<horizon_vk::Texture>,
     offscreen_view: Option<horizon_vk::TextureView>,
     offscreen_depth: Option<horizon_vk::TextureView>,
-    white_view: horizon_vk::TextureView,
+    _white_view: horizon_vk::TextureView,
     group_textured_nearest: Option<horizon_vk::BindGroup>,
     group_textured_linear: Option<horizon_vk::BindGroup>,
     group_solid: horizon_vk::BindGroup,
@@ -257,7 +257,7 @@ impl SpatialGuiGpu {
             offscreen_texture: None,
             offscreen_view: None,
             offscreen_depth: None,
-            white_view,
+            _white_view: white_view,
             group_textured_nearest: None,
             group_textured_linear: None,
             group_solid,
@@ -342,7 +342,7 @@ impl SpatialGuiGpu {
     }
 
     /// Captures `batch.offscreen_hud` into the offscreen texture and uploads 3D vertices.
-    pub fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         device: &horizon_vk::Device,
         queue: &horizon_vk::Queue,

@@ -3695,7 +3695,7 @@ impl HudRenderer {
     }
     /// Draw part of the prepared batch, preserving its blend/depth runs.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_range(
+    pub(crate) fn draw_range(
         &self,
         encoder: &mut horizon_vk::CommandEncoder,
         target: &horizon_vk::TextureView,

@@ -148,7 +148,7 @@ impl Instance {
             push_if_offered(ash::ext::debug_utils::NAME);
         }
 
-        let ext_ptrs: Vec<*const i8> = ext_names.iter().map(|s| s.as_ptr()).collect();
+        let ext_ptrs: Vec<*const std::ffi::c_char> = ext_names.iter().map(|s| s.as_ptr()).collect();
         let app_name = CString::new("Horizon").expect("static cstr");
         let engine_name = CString::new("horizon-vk").expect("static cstr");
         let app_info = vk::ApplicationInfo::default()
@@ -687,7 +687,8 @@ impl Adapter {
                 enabled_exts.push(e);
             }
         }
-        let ext_ptrs: Vec<*const i8> = enabled_exts.iter().map(|s| s.as_ptr()).collect();
+        let ext_ptrs: Vec<*const std::ffi::c_char> =
+            enabled_exts.iter().map(|s| s.as_ptr()).collect();
 
         let offered = unsafe { inst.get_physical_device_features(self.physical_device) };
         let core_feats = vk::PhysicalDeviceFeatures {

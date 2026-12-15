@@ -94,6 +94,10 @@ impl SpatialGui {
         self.renderer.is_active() && self.config.hide_hotbar
     }
 
+    pub fn should_hide_hud(&self) -> bool {
+        self.renderer.is_active() && self.config.hide_hud
+    }
+
     pub fn should_hide_crosshair(&self) -> bool {
         self.renderer.is_active() && !self.renderer.is_crosshair_mode_active()
     }

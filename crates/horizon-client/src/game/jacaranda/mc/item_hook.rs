@@ -16,10 +16,7 @@ use super::super::{
         rules::{ItemFacts, Resolver},
         style::{GlintMode, Style},
     },
-    geometry::{
-        ItemFoil, LayerDecision, LayerOptions, PackOutlines, QuadSet, RestyledQuads, Silhouettes,
-        SpriteSource,
-    },
+    geometry::{ItemFoil, LayerDecision, LayerOptions, PackOutlines, QuadSet, RestyledQuads},
 };
 use super::batch::Sink;
 use super::glints;
@@ -500,8 +497,8 @@ pub(in crate::game) fn blade(mesh: &Mesh) -> Option<[[f32; 3]; 2]> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::core::fx::{FxQuad, Material};
     use super::*;
+    use crate::game::jacaranda::core::fx::{FxQuad, Material};
     /// Every quad the style's effects emit, in order, as the draw sink sees them.
     #[derive(Default)]
     struct Recorder(Vec<FxQuad>);
@@ -664,6 +661,22 @@ mod tests {
 
             fn has_tag(&self, id: &str) -> bool {
                 self.1.contains(&id)
+            }
+
+            fn enchanted(&self) -> bool {
+                false
+            }
+
+            fn glint(&self) -> bool {
+                false
+            }
+
+            fn rarity(&self) -> i32 {
+                0
+            }
+
+            fn palette_color(&self) -> u32 {
+                0
             }
         }
 

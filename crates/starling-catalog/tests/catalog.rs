@@ -187,7 +187,6 @@ fn removing_deletes_the_file_and_the_row_goes_back_to_installable() {
 }
 
 #[test]
-#[test]
 fn version_metadata_and_filtering() {
     use starling_catalog::browser::{FileRef, Version};
     let v1 = Version {

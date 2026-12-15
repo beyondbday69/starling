@@ -985,6 +985,7 @@ mod tests {
                 (221.0, 122.0, "gui/sprites/friends/friends"),
                 (245.0, 122.0, "gui/sprites/pause_menu/player_reporting"),
             ],
+            modmenu_icon: None,
         };
         state.sync(
             Screen::Paused,
@@ -1010,6 +1011,7 @@ mod tests {
             inputs: PauseInputs::default(),
             buttons: vec![(500.0, 200.0, 204.0, "menu.returnToGame", 0, true)],
             icons: layout.icons,
+            modmenu_icon: None,
         };
         state.sync(
             Screen::Paused,
@@ -1044,6 +1046,7 @@ mod tests {
             },
             buttons: moved.buttons.clone(),
             icons: moved.icons,
+            modmenu_icon: None,
         };
         state.sync(
             Screen::Paused,

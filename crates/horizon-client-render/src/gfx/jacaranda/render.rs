@@ -566,6 +566,7 @@ impl Gpu {
     }
 
     /// Forget every image and draw: a resource reload replaces their pixels.
+    #[allow(dead_code)]
     pub fn clear(&mut self) {
         self.images.clear();
         self.groups.clear();

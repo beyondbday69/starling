@@ -133,7 +133,7 @@ impl Material {
         }
     }
 
-    fn write_depth(self) -> bool {
+    pub fn write_depth(self) -> bool {
         matches!(self, Self::Cutout | Self::BodyTranslucent | Self::Outline)
     }
 

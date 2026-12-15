@@ -10,10 +10,7 @@ use crate::game::spatial_gui::config::{SpatialGuiConfig, ViewMode};
 use crate::game::spatial_gui::lang;
 use crate::game::spatial_gui::profiles::ConfigManager;
 use glam::Mat4;
-use horizon_client::{
-    hud::{HudAtlas, HudBatch, rgba},
-    ui,
-};
+use horizon_client::hud::{HudAtlas, HudBatch, rgba};
 use std::path::Path;
 use winit::keyboard::KeyCode;
 
@@ -347,7 +344,7 @@ impl EditorScreen {
     pub fn mouse_move(
         &mut self,
         mx: f32,
-        my: f32,
+        _my: f32,
         nx: f32,
         ny: f32,
         inv_view_proj: Option<Mat4>,

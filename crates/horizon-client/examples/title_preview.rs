@@ -4,7 +4,8 @@
 extern crate horizon_client_lib as horizon_client;
 
 use horizon_client::{
-    hud::{HudAtlas, HudBatch},
+    hud::{GuiScale, HudAtlas, HudBatch},
+    resource_source::ResourceSource,
     title::Title,
 };
 use std::{
@@ -25,13 +26,20 @@ fn main() {
 
     // Load atlas with graceful fallback to built-in boot atlas
     let pack_dir = Path::new("packaging/lowbudget/pack");
-    let atlas = HudAtlas::build(pack_dir).unwrap_or_else(|_| HudAtlas::boot());
+    let atlas = HudAtlas::build(&ResourceSource::directory(pack_dir.to_path_buf()))
+        .unwrap_or_else(|_| HudAtlas::boot());
 
-    let mut batch = HudBatch::new([width as u32, height as u32]);
-    let title = Title::new(PathBuf::new(), pack_dir);
+    let mut batch = HudBatch::new(
+        [width as u32, height as u32],
+        GuiScale {
+            requested: 0,
+            unicode: false,
+        },
+    );
+    let title = Title::new(PathBuf::new(), pack_dir, "");
 
     // Draw the title screen layout into HudBatch
-    title.draw(&atlas, &mut batch, (0.0, 0.0), false);
+    title.draw(&atlas, &mut batch, (0.0, 0.0), false, &mut |_, _| {});
 
     // 1. Render background: Complementary Reimagined dawn atmosphere (time 23400)
     let mut pixels = vec![0u8; width * height * 4];

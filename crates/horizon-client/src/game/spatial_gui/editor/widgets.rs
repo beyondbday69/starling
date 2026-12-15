@@ -3,10 +3,7 @@
 
 use crate::game::spatial_gui::config::SpatialGuiConfig;
 use crate::game::spatial_gui::lang;
-use horizon_client::{
-    hud::{HudAtlas, HudBatch, rgba},
-    ui,
-};
+use horizon_client::hud::{HudAtlas, HudBatch, rgba};
 
 /// A horizontal slider control for numeric `SpatialGuiConfig` fields in the visual editor.
 #[derive(Clone, Debug)]

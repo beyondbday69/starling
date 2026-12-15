@@ -6,10 +6,7 @@ use crate::game::spatial_gui::config::SpatialGuiConfig;
 use crate::game::spatial_gui::editor::EditorProfiles;
 use crate::game::spatial_gui::lang;
 use crate::game::spatial_gui::profiles::ConfigManager;
-use horizon_client::{
-    hud::{HudAtlas, HudBatch, rgba},
-    ui,
-};
+use horizon_client::hud::{HudAtlas, HudBatch, rgba};
 use std::path::Path;
 use winit::keyboard::KeyCode;
 

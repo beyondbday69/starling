@@ -72,7 +72,7 @@ mod tests {
         let glint = glint();
         let m = transform(&glint);
         for uv in [[0.0, 0.0], [1.0, 0.0], [0.25, 0.75], [0.5, 0.5]] {
-            let mapped = m.transform_point2(glam::Vec2::from(uv));
+            let mapped = m.transform_point3(glam::Vec3::new(uv[0], uv[1], 0.0));
             let expected = glint.uv(uv);
             assert!((mapped.x - expected[0]).abs() < 1e-5);
             assert!((mapped.y - expected[1]).abs() < 1e-5);
