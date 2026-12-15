@@ -2294,7 +2294,6 @@ pub(super) mod initial_history_tests {
             .unwrap();
         let mapped = read.slice(..).get_mapped_range().unwrap();
         let pixel = mapped[..4].try_into().unwrap();
-        drop(mapped);
         read.unmap();
         pixel
     }

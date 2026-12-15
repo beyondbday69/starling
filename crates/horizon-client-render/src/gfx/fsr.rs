@@ -672,7 +672,6 @@ mod tests {
             let start = (row * bytes_per_row) as usize;
             out.extend_from_slice(&data[start..start + (width * 4) as usize]);
         }
-        drop(data);
         staging.unmap();
         out
     }
@@ -798,7 +797,9 @@ mod tests {
 
             let pixels = readback_rgba8(&device, &queue, &dst_tex, dst_size[0], dst_size[1]);
             let has_non_black = pixels
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .any(|px| px[0] > 50 || px[1] > 10 || px[2] > 5);
             assert!(
                 has_non_black,

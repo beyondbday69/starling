@@ -499,6 +499,7 @@ pub(in crate::game) fn blade(mesh: &Mesh) -> Option<[[f32; 3]; 2]> {
 mod tests {
     use super::*;
     use crate::game::jacaranda::core::fx::{FxQuad, Material};
+    use crate::game::jacaranda::geometry::Silhouettes;
     /// Every quad the style's effects emit, in order, as the draw sink sees them.
     #[derive(Default)]
     struct Recorder(Vec<FxQuad>);

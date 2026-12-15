@@ -2838,7 +2838,6 @@ async fn surface_and_adapter(
             power_preference: horizon_vk::PowerPreference::HighPerformance,
             compatible_surface: surface.as_ref(),
             force_fallback_adapter: false,
-            ..Default::default()
         })
         .await
         .map_err(|e| NoDevice::NoAdapter(e.to_string()))?;
@@ -4995,7 +4994,7 @@ impl Renderer {
                 vertex: horizon_vk::VertexState {
                     module: &screen_shader,
                     entry_point: Some("vs_screen"),
-                    compilation_options: compilation_options.clone(),
+                    compilation_options,
                     buffers: &screen_vertex,
                 },
                 primitive: horizon_vk::PrimitiveState {
@@ -13913,7 +13912,6 @@ mod tests {
             luminance: Some(horizon_vk::DisplayLuminance {
                 max_nits: max,
                 sdr_white_nits: white,
-                ..Default::default()
             }),
             ..Default::default()
         };
@@ -13992,7 +13990,6 @@ mod tests {
             headroom: Some(horizon_vk::DisplayHeadroom {
                 current: Some(current),
                 potential,
-                ..Default::default()
             }),
             coarse: Some(horizon_vk::DisplayCoarseRange {
                 high_dynamic_range: Some(current > 1.0),

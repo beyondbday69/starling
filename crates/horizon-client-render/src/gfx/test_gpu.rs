@@ -34,7 +34,6 @@ pub(crate) fn adapter() -> Option<horizon_vk::Adapter> {
             eprintln!("skipped: no adapter: {error}");
             return None;
         }
-        Err(error) => panic!("GPU test adapter request failed: {error}"),
     };
     Some(adapter)
 }

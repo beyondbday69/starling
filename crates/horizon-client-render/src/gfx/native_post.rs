@@ -128,7 +128,7 @@ fn fullscreen_pipeline(
         vertex: horizon_vk::VertexState {
             module,
             entry_point: Some(vertex),
-            compilation_options: options.clone(),
+            compilation_options: options,
             buffers: &[],
         },
         primitive: Default::default(),
@@ -1131,7 +1131,7 @@ impl NativePost {
                 vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some("horizon_vs_post"),
-                    compilation_options: options.clone(),
+                    compilation_options: options,
                     buffers: &[],
                 },
                 primitive: Default::default(),

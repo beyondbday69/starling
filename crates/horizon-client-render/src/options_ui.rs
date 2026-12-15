@@ -5687,7 +5687,7 @@ impl OptionsUi {
                             self.push(Page::NativeMod(*i));
                             events.push(Event::NativeSettings(*i));
                         }
-                        Act::ModScreen(id) => events.push(Event::ModScreen(*id)),
+                        Act::ModScreen(id) => events.push(Event::ModScreen(id)),
                         Act::OpenModFolder => events.push(Event::OpenModFolder),
                         Act::ModKey(i, k) => {
                             self.selected_key = Some(MOD_KEY);

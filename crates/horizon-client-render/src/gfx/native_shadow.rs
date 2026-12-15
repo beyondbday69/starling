@@ -644,7 +644,7 @@ impl NativeShadow {
                 vertex: horizon_vk::VertexState {
                     module: &module,
                     entry_point: Some(vertex),
-                    compilation_options: options.clone(),
+                    compilation_options: options,
                     buffers,
                 },
                 // Both sides: the quads that face the light are drawn (`facing_runs`), and

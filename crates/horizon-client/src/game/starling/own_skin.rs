@@ -647,4 +647,7 @@ impl Game<'_> {
             name: String::new(),
         });
     }
+
+    #[cfg(not(target_os = "android"))]
+    pub(in crate::game) fn draw_wardrobe_preview(&mut self, _batch: &mut HudBatch) {}
 }

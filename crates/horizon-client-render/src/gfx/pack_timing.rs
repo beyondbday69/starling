@@ -570,7 +570,6 @@ impl PassTiming {
             .iter()
             .map(|b| u64::from_le_bytes(*b))
             .collect();
-        drop(data);
         self.read.unmap();
         if self.kind == FrameKind::Counters {
             if self.want_detail {

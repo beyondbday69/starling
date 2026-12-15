@@ -91,7 +91,7 @@ fn stage_input(
             vertex: horizon_vk::VertexState {
                 module: &module,
                 entry_point: Some("test_vs"),
-                compilation_options: options.clone(),
+                compilation_options: options,
                 buffers: &[],
             },
             fragment: Some(horizon_vk::FragmentState {

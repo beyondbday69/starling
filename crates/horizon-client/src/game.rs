@@ -70,14 +70,19 @@ fn pack_files(world_tables: &Option<WorldTables>) -> horizon_world::loot::PackOv
 include!(concat!(env!("OUT_DIR"), "/game_modules.rs"));
 
 pub(crate) mod elytratrails;
+#[allow(dead_code)]
 pub(crate) mod fallingtrees;
 pub(crate) mod holdmyitems;
+#[allow(dead_code)]
 pub(crate) mod jacaranda;
-pub(crate) mod livingmotion;
+pub(in crate::game) mod livingmotion;
 pub(crate) mod mod_loader;
+#[allow(dead_code)]
 pub(crate) mod modmenu;
 pub(crate) mod sodium;
+#[allow(dead_code)]
 pub(crate) mod sound_physics_remastered;
+#[allow(dead_code)]
 pub(in crate::game) mod spatial_gui;
 pub(crate) mod zoom;
 /// Installs the dispatcher of each injection point a mod listens at as its function's entry,

@@ -68,7 +68,7 @@ fn pipeline(
         vertex: horizon_vk::VertexState {
             module,
             entry_point: Some("horizon_sky_vs_sky"),
-            compilation_options: options.clone(),
+            compilation_options: options,
             buffers: &[],
         },
         primitive: Default::default(),

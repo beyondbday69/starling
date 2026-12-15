@@ -74,12 +74,12 @@ impl Uniform {
             band,
             ..
         } = draw;
-        let bits = u32::from(light.is_some()) * LIT
-            | u32::from(material.additive() && !material.projected()) * ADDED_LIGHT
-            | u32::from(material == Material::Premultiplied) * PREMULTIPLIED
-            | u32::from(foil.is_some() && material != Material::Glint) * GLINT
-            | u32::from(band.is_some()) * BAND
-            | u32::from(view.linear) * FRAME_LINEAR;
+        let bits = (u32::from(light.is_some()) * LIT)
+            | (u32::from(material.additive() && !material.projected()) * ADDED_LIGHT)
+            | (u32::from(material == Material::Premultiplied) * PREMULTIPLIED)
+            | (u32::from(foil.is_some() && material != Material::Glint) * GLINT)
+            | (u32::from(band.is_some()) * BAND)
+            | (u32::from(view.linear) * FRAME_LINEAR);
         let [center, scale] = band.unwrap_or([0.0; 2]);
         Self {
             view_proj: view.projection.to_cols_array_2d(),

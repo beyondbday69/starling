@@ -280,7 +280,7 @@ pub(super) fn native_pipeline(
         vertex: horizon_vk::VertexState {
             module: &module,
             entry_point: Some("horizon_weather_vs"),
-            compilation_options: options.clone(),
+            compilation_options: options,
             buffers: &[Some(horizon_vk::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vertex>() as u64,
                 step_mode: horizon_vk::VertexStepMode::Vertex,
