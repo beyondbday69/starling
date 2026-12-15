@@ -65,7 +65,7 @@ fn main() {
     let has_atlas = !atlas_pixels.is_empty() && aw > 0 && ah > 0;
     let scale = batch.scale;
 
-    for quad in batch.vertices.chunks_exact(6) {
+    for quad in batch.vertices.as_chunks::<6>().0 {
         let x0 = quad[0].pos[0].min(quad[2].pos[0]) * scale;
         let x1 = quad[0].pos[0].max(quad[2].pos[0]) * scale;
         let y0 = quad[0].pos[1].min(quad[2].pos[1]) * scale;
