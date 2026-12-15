@@ -9035,7 +9035,7 @@ impl Game<'_> {
             // After this frame's item draws: a silhouette cell a draw captured
             // is in the atlas the renderer uploads before that same frame draws.
             let dir = jacaranda::config_dir();
-            jacaranda::mc::state::Jacaranda::with(&dir, |state| state.sync_images(&mut *images));
+            jacaranda::mc::state::Jacaranda::with(&dir, |state| state.sync_images(&mut images));
         }
         let jacaranda_image_set = self
             .jacaranda_images

@@ -107,7 +107,7 @@ impl Layout {
 
     pub fn link_buttons(&self) -> [Rect; 2] {
         let each = (self.pane_width() / 2.0).floor() - 2.0;
-        let w = each.min(200.0).max(20.0);
+        let w = each.clamp(20.0, 200.0);
         let x = self.right_pane_x();
         [
             Rect::new(

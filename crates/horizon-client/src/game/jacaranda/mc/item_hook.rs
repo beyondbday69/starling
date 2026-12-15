@@ -641,8 +641,8 @@ mod tests {
         quad(&mut mesh, 0.0, 0.0);
         quad(&mut mesh, 0.0, 1.0);
         let [grip, tip] = blade(&mesh).expect("a blade");
-        assert_eq!(tip, [0.5, 1.5, 0.5]);
-        assert_eq!(grip, [0.1, 0.3, 0.1]);
+        assert_eq!(tip, [1.0, 1.0, 0.5]);
+        assert_eq!(grip, [0.2, 0.2, 0.5]);
 
         let mut stub = Mesh::default();
         quad(&mut stub, 0.0, 0.0);

@@ -615,11 +615,11 @@ impl ModsScreenState {
 
             let name_w = HudBatch::text_width(atlas, &name).ceil();
             let mut bx = tx + name_w + 3.0;
-            if m.has_update(&self.config) || m.child_has_update {
-                if bx + 9.0 < row_rect.x + row_rect.w - 4.0 {
-                    draw_update_badge(batch, atlas, bx, iy + 1.0);
-                    bx += 11.0;
-                }
+            if (m.has_update(&self.config) || m.child_has_update)
+                && bx + 9.0 < row_rect.x + row_rect.w - 4.0
+            {
+                draw_update_badge(batch, atlas, bx, iy + 1.0);
+                bx += 11.0;
             }
             if !self.config.hide_badges {
                 draw_badges(batch, atlas, bx, iy + 1.0, row_rect.x + row_rect.w - 4.0, m);

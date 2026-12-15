@@ -28,6 +28,7 @@ fn main() {
                 "holdmyitems",
                 "jacaranda",
                 "livingmotion",
+                "modmenu",
                 "spatial_gui",
             ],
         )

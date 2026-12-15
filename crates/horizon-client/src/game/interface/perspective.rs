@@ -418,24 +418,23 @@ impl Game<'_> {
                 RayBlockMode::Visual,
                 RayFluidMode::None,
                 4096,
-            ) {
-                if !hit.miss {
-                    let hit_loc = [hit.hit.location.x, hit.hit.location.y, hit.hit.location.z];
-                    let dir = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-                    let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
-                    if len > 1e-4 {
-                        let hit_dist = ((hit_loc[0] - from[0]).powi(2)
-                            + (hit_loc[1] - from[1]).powi(2)
-                            + (hit_loc[2] - from[2]).powi(2))
-                        .sqrt();
-                        let factor = (hit_dist / len).clamp(0.0, 1.0);
-                        let safe_factor = (factor - 0.1).max(0.0);
-                        view.position = [
-                            from[0] + dir[0] * safe_factor,
-                            from[1] + dir[1] * safe_factor,
-                            from[2] + dir[2] * safe_factor,
-                        ];
-                    }
+            ) && !hit.miss
+            {
+                let hit_loc = [hit.hit.location.x, hit.hit.location.y, hit.hit.location.z];
+                let dir = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+                let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+                if len > 1e-4 {
+                    let hit_dist = ((hit_loc[0] - from[0]).powi(2)
+                        + (hit_loc[1] - from[1]).powi(2)
+                        + (hit_loc[2] - from[2]).powi(2))
+                    .sqrt();
+                    let factor = (hit_dist / len).clamp(0.0, 1.0);
+                    let safe_factor = (factor - 0.1).max(0.0);
+                    view.position = [
+                        from[0] + dir[0] * safe_factor,
+                        from[1] + dir[1] * safe_factor,
+                        from[2] + dir[2] * safe_factor,
+                    ];
                 }
             }
         }
@@ -454,17 +453,13 @@ impl Game<'_> {
                 .manager
                 .config_for_screen(&self.spatial_gui.config, id.as_deref())
                 .clone();
-            let eye = glam::DVec3::new(
-                p.position.x as f64,
-                p.position.y as f64 + 1.62,
-                p.position.z as f64,
-            );
+            let eye = glam::DVec3::new(p.position.x, p.position.y + 1.62, p.position.z);
             let (mut pos, yaw, pitch) = self.spatial_gui.renderer.third_person_camera(
                 &cfg,
                 eye,
                 self.yaw,
                 self.pitch,
-                self.settings.fov as f32,
+                self.settings.fov,
             );
             if cfg.camera_collision_enabled
                 && let Ok(hit) = clip_world(
@@ -477,11 +472,8 @@ impl Game<'_> {
                 )
                 && !hit.miss
             {
-                let h = glam::DVec3::new(
-                    hit.hit.location.x as f64,
-                    hit.hit.location.y as f64,
-                    hit.hit.location.z as f64,
-                );
+                let h =
+                    glam::DVec3::new(hit.hit.location.x, hit.hit.location.y, hit.hit.location.z);
                 let d = pos - eye;
                 let len = d.length();
                 if len > 1e-4 {

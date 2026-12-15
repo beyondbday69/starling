@@ -17,6 +17,7 @@ pub mod settings_page;
 pub mod text_edit;
 pub mod theme;
 pub mod trims_page;
+#[allow(clippy::module_inception)]
 pub mod ui;
 
 #[cfg(test)]

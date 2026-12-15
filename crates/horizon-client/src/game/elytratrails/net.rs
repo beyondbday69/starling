@@ -41,7 +41,9 @@ fn encode(styles: &HashMap<u128, Style>) -> Vec<u8> {
 }
 
 fn decode(data: &[u8]) -> HashMap<u128, Style> {
-    data.chunks_exact(ENTRY)
+    data.as_chunks::<ENTRY>()
+        .0
+        .iter()
         .filter(|chunk| valid(chunk[16], chunk[17]))
         .map(|chunk| {
             let mut uuid = [0u8; 16];

@@ -258,7 +258,7 @@ pub fn slider(
 }
 
 fn clamp_span(value: i32, min: i32, max: i32) -> i32 {
-    value.clamp(min, max.min(i32::MAX))
+    value.clamp(min, max)
 }
 
 fn track(g: &mut dyn Gfx, a: i32, b: i32, ty: i32, top: Argb, face: Argb) {

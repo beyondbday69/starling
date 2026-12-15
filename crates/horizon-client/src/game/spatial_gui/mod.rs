@@ -577,9 +577,9 @@ impl Game<'_> {
 
         let first_person = cfg.view_mode == ViewMode::FirstPerson;
         let player_eye = DVec3::new(
-            player.position.x as f64,
-            player.position.y as f64 + 1.62,
-            player.position.z as f64,
+            player.position.x,
+            player.position.y + 1.62,
+            player.position.z,
         );
         sg.renderer.touch_input = touch_input;
         let crosshair_mode = sg.renderer.is_crosshair_mode_active();

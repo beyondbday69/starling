@@ -253,8 +253,10 @@ impl Gfx for GfxImpl<'_, '_> {
                 .get(letter % points.len().max(1))
                 .and_then(|point| char::from_u32(*point))
             {
-                let mut style = TextStyle::default();
-                style.font = Some("minecraft:alt".to_owned());
+                let style = TextStyle {
+                    font: Some("minecraft:alt".to_owned()),
+                    ..Default::default()
+                };
                 let text = Text::styled(ch.to_string(), style);
                 let start = self.batch.vertices.len();
                 self.batch.text_styled(

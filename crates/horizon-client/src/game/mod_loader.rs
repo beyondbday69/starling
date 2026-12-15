@@ -144,9 +144,9 @@ impl Host for GameHost<'_, '_> {
         ];
         let water = self.game.native_block(feet) == "minecraft:water";
         let held = |name: &str| {
-            self.game.keys.contains(
-                &crate::keybinds::key_code(name).unwrap_or(winit::keyboard::KeyCode::KeyW),
-            )
+            self.game
+                .keys
+                .raw(&crate::keybinds::key_code(name).unwrap_or(winit::keyboard::KeyCode::KeyW))
         };
         Some(PlayerInfo {
             x: player.x,
@@ -204,7 +204,7 @@ impl Host for GameHost<'_, '_> {
         let Some(code) = crate::keybinds::key_code(&name) else {
             return (false, false);
         };
-        (true, self.game.keys.contains(&code))
+        (true, self.game.keys.raw(&code))
     }
 
     fn data_dir(&self, id: &str) -> String {

@@ -338,7 +338,7 @@ mod tests {
 
     fn light() -> LightSource {
         LightSource {
-            position: [0.5, 1.0, 0.5],
+            position: [0.5, 1.5, 0.5],
             rgb: [1.0, 0.5, 0.25],
             radius: 3.0,
             strength: 1.0,

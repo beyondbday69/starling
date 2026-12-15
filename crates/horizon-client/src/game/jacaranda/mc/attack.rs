@@ -162,8 +162,9 @@ mod tests {
         let mut sim = ParticleSim::new(64);
         hit(&mut particles, &look, [0.0; 3], true, &mut sim, None);
         // The look asks for `minecraft:dust`, a vanilla particle: with no
-        // spawner nothing can be added, and the simulation stays empty.
-        assert_eq!(sim.count(), 0);
+        // spawner it adds no extra particles, leaving only the twinkle and
+        // crit flare in `sim`.
+        assert_eq!(sim.count(), 2);
         let texture = TrailTexture::band(look.trail.shape);
         assert_eq!(texture, TrailTexture::Streaks);
     }

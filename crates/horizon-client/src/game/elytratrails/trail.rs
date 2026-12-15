@@ -352,7 +352,7 @@ impl Game<'_> {
             settings.others_fixed
         };
         let at = [mob.position.x, mob.position.y, mob.position.z];
-        let near = origin.map_or(true, |o| dist(o, at) <= settings.range_blocks());
+        let near = origin.is_none_or(|o| dist(o, at) <= settings.range_blocks());
         let trail = trails.entry(id).or_default();
         let v = mob.velocity;
         let velocity = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
@@ -431,11 +431,9 @@ impl Game<'_> {
         if !settings.trails {
             return;
         }
-        if own_shown {
-            if let Some(mob) = self.player_model.as_ref() {
-                let style = (settings.color, settings.pattern);
-                self.elytratrails_sample(trails, OWN, mob, origin, tick, style, &settings);
-            }
+        if own_shown && let Some(mob) = self.player_model.as_ref() {
+            let style = (settings.color, settings.pattern);
+            self.elytratrails_sample(trails, OWN, mob, origin, tick, style, &settings);
         }
         if others_shown {
             for mob in self
@@ -540,14 +538,13 @@ impl Game<'_> {
                 }
                 if let (Some(last), Some(tips), true) =
                     (wing.points.back(), tips, wing.last.is_some())
+                    && dist(last.pos, tips[slot]) <= MAX_JUMP
                 {
-                    if dist(last.pos, tips[slot]) <= MAX_JUMP {
-                        let from = lift(last.pos, last.born, look.wavy);
-                        let to = lift(tips[slot], last.born, look.wavy);
-                        let alpha = fade_in(state.now - wing.run_start) * pulse;
-                        look.glow(lines, from, to, last.born, last.speed, alpha);
-                        look.emit(lines, from, to, last.born, last.speed, alpha, 1.0);
-                    }
+                    let from = lift(last.pos, last.born, look.wavy);
+                    let to = lift(tips[slot], last.born, look.wavy);
+                    let alpha = fade_in(state.now - wing.run_start) * pulse;
+                    look.glow(lines, from, to, last.born, last.speed, alpha);
+                    look.emit(lines, from, to, last.born, last.speed, alpha, 1.0);
                 }
             }
             if let Some(tips) = tips {

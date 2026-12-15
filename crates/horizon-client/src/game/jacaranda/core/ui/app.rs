@@ -144,8 +144,10 @@ impl JacarandaApp {
     pub fn new(platform: Box<dyn Platform>, current: JacarandaConfig) -> Self {
         let config = current.copy();
         let resolver = Resolver::new(config.clone());
-        let mut preview = Preview::default();
-        preview.config = Some(config.clone());
+        let preview = Preview {
+            config: Some(config.clone()),
+            ..Default::default()
+        };
         let mut presets = IndexMap::new();
         let all = looks::built_ins();
         for id in PRESET_IDS {
@@ -684,7 +686,7 @@ pub(crate) fn tag_name(tag: &str) -> String {
     if folder.is_empty() {
         name
     } else {
-        format!("{name} ({})", folder.replace('/', " ").replace('_', " "))
+        format!("{name} ({})", folder.replace(['/', '_'], " "))
     }
 }
 

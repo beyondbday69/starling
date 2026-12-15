@@ -837,11 +837,10 @@ impl EffectsPage {
             }
         }
         let n = cells.len() as i32;
-        let mut index = 0;
-        for cell in cells {
+        for (index, cell) in cells.into_iter().enumerate() {
+            let index = index as i32;
             let cx = x0 + (index % cols) * (cw + 3);
             let cy = y + (index / cols) * 25;
-            index += 1;
             let hot = app.ui.hover(cx, cy, cx + cw, cy + 22);
             match cell {
                 Cell::All | Cell::Fewer => {

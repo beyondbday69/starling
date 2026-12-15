@@ -493,8 +493,8 @@ impl Game<'_> {
         }
         // Sneak: Shift key or touch sneak cancels whole tree fall, chopping only the single log
         if self.player.as_ref().is_some_and(|p| p.shift_key_down)
-            || self.keys.contains(&KeyCode::ShiftLeft)
-            || self.keys.contains(&KeyCode::ShiftRight)
+            || self.keys.raw(&KeyCode::ShiftLeft)
+            || self.keys.raw(&KeyCode::ShiftRight)
             || self.touch_sneaking()
         {
             return;
