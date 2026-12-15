@@ -645,7 +645,18 @@ mod tests {
         assert_eq!(grip, [0.2, 0.2, 0.5]);
 
         let mut stub = Mesh::default();
-        quad(&mut stub, 0.0, 0.0);
+        stub.add(
+            [
+                [0.0, 0.0, 0.0],
+                [0.05, 0.0, 0.0],
+                [0.05, 0.0, 0.05],
+                [0.0, 0.0, 0.05],
+            ],
+            [[0.0; 2]; 4],
+            [0.0, 0.0, 1.0],
+            false,
+            0,
+        );
         assert!(blade(&stub).is_none());
         assert!(blade(&Mesh::default()).is_none());
     }
